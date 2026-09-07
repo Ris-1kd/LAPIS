@@ -32,12 +32,20 @@ reports/
   Human-readable experiment reports and tables.
 ```
 
-The current CVE case dataset is grouped by the three repair classes:
+## Current Validation Scope
+
+The repository currently contains 100 raw benchmark datasets (excluding
+`_TEMPLATE_CASE` directories) and 12 promoted/runnable cases. The two counts
+must not be treated as equivalent: batch E2E commands discover `case.json`
+under `cases/`, not every raw benchmark directory.
+
+The runnable representative cases are:
 
 ```text
 connectivity_gap:
   CVE-2024-27758 / RPyC
   CVE-2023-24816 / IPython
+  CVE-2023-43804 / urllib3
 
 propagation_gap:
   CVE-2024-36039 / PyMySQL
@@ -49,6 +57,30 @@ mixed_case:
 control:
   CVE-2023-4033 / MLflow
 ```
+
+Validation status:
+
+| Gap class | Representative cases already exercised | New raw-benchmark promotion exercised |
+|---|---|---|
+| `connectivity_gap` | RPyC, IPython | urllib3 |
+| `propagation_gap` | PyMySQL | not yet repeated on a new raw-only benchmark |
+| `mixed_case` | python-multipart, pyLoad | not yet repeated on a new raw-only benchmark |
+| `no_gap_control` | MLflow | not yet repeated on a new raw-only benchmark |
+
+This means all four routing branches have representative case results, while
+manifest-driven promotion and blind E2E execution have not yet been validated
+across all 100 raw datasets.
+
+Manifest-driven blind-run results:
+
+| Declared class | Raw benchmark | Observed route | Result |
+|---|---|---|---|
+| `connectivity_gap` | `cve-2023-43804-urllib3` | CCEC | Materialized run reports a trace; oracle/minimal-edge review remains required. |
+| `propagation_gap` | `cve-2025-68477-langflow` | CTPC | `ctpc.v2` and post-CTPC completed; no final finding. |
+| `mixed_case` | `cve-2023-5752-pip` | CCEC then re-diagnosis | Post-CCEC still diagnosed connectivity, so CTPC was not forced. |
+| `no_gap_control` | `cve-2026-46556-flaskbb` | stop | Baseline reported and no repair was generated. |
+
+These rows validate orchestration coverage, not universal repair success.
 
 ## Benchmarks vs Cases
 
@@ -73,3 +105,61 @@ cases/
 When adding a new CVE dataset, upload raw files to `benchmarks/<gap_type>/<case_id>/`
 first. Then create or update `cases/<gap_type>/<case_id>/case.json` to point to
 that benchmark input.
+
+The benchmark inventory and the runnable case inventory are intentionally
+separate. A benchmark is runnable by the E2E commands only after its `case.json`
+has been created and its manifest paths, rule checker ID, source, sink, and
+entrypoint have been verified. `run-end-to-end-cases` discovers `case.json`
+files under `cases/`; it does not run every directory under `benchmarks/`
+automatically.
+
+For example, run the urllib3 baseline before enabling LLM repair:
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis run-yasa-case \
+  --tool-dir LAPIS-Tool \
+  --case LAPIS-Experiments/cases/connectivity_gap/cve-2023-43804-urllib3/case.json \
+  --out-dir LAPIS-Experiments/reports/urllib3-cve-2023-43804/baseline \
+  --uast-sdk-path external-tools/YASA-Engine-upstream/uast4py-linux-amd64 \
+  --checker-ids taint_flow_python_input \
+  --label baseline \
+  --dump-cg
+```
+
+After the baseline succeeds, use `run-end-to-end-case --llm-auto` with the
+same case and checker ID. First build the oracle-blind evidence pack from the
+baseline artifacts and source anchors:
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis build-evidence \
+  --case LAPIS-Experiments/cases/connectivity_gap/cve-2023-43804-urllib3/case.json \
+  --out LAPIS-Experiments/cases/connectivity_gap/cve-2023-43804-urllib3/evidence/evidence_pack.json
+
+PYTHONPATH=LAPIS-Core/src python3 -m lapis run-end-to-end-case \
+  --tool-dir LAPIS-Tool \
+  --case LAPIS-Experiments/cases/connectivity_gap/cve-2023-43804-urllib3/case.json \
+  --out-dir LAPIS-Experiments/reports/urllib3-cve-2023-43804/e2e-gpt-5 \
+  --uast-sdk-path external-tools/YASA-Engine-upstream/uast4py-linux-amd64 \
+  --checker-ids taint_flow_python_input \
+  --llm-auto \
+  --model gpt-5
+```
+
+Keep generated runs and reports outside `benchmarks/`. The current E2E runner
+does not implicitly run `build-evidence`; omitting this preparation can cause a
+connectivity case whose sink is absent from the baseline to be classified as a
+true negative.
+
+## Interpreting Completion
+
+An automation run is mechanically complete when baseline, diagnosis, contract
+generation (if required), validation, repaired analysis, and final evaluation
+all finish. A repair is consumed only when the repaired report records CCEC or
+CTPC matches and the expected analyzer progress (for example, baseline
+`no_finding` to post-CCEC `finding`).
+
+`reported_without_oracle` means that YASA produced a finding but no independent
+hidden oracle was supplied. It is not equivalent to semantic ground-truth
+validation. Publication-grade acceptance additionally requires a hidden oracle,
+minimal-contract review, duplicate-finding review, and must-flow / must-not-flow
+/ must-kill validation.

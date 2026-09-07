@@ -37,6 +37,49 @@ class LLMConfig:
     max_tokens: int = 4096
 
 
+def _validate_base_url(value: str) -> str:
+    normalized = value.strip().rstrip("/")
+    parsed = urlparse(normalized)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("LLM base URL must be an absolute HTTPS URL")
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("LLM base URL must not contain credentials, query parameters, or fragments")
+    return normalized
+
+
+def _validate_model(value: str) -> str:
+    normalized = value.strip()
+    if not normalized or any(character.isspace() for character in normalized):
+        raise ValueError("LLM model must be a non-empty model ID without whitespace")
+    return normalized
+
+
+def write_local_llm_config(path: Path, *, api_key: str, base_url: str, model: str, overwrite: bool = False) -> Path:
+    """Write one local LLM credential file without exposing the key in command arguments."""
+
+    path = path.expanduser().resolve()
+    key = api_key.strip()
+    if not key or "\n" in key or "\r" in key:
+        raise ValueError("API key must be non-empty and contain no newlines")
+    normalized_url = _validate_base_url(base_url)
+    normalized_model = _validate_model(model)
+    if path.exists() and not overwrite:
+        raise FileExistsError(f"LLM config already exists: {path}; pass --force to replace it")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(
+        "# Local LAPIS LLM credentials; never commit this file.\n"
+        f"LAPIS_LLM_BASE_URL={normalized_url}\n"
+        f"LAPIS_LLM_MODEL={normalized_model}\n"
+        f"LAPIS_LLM_API_KEY={key}\n",
+        encoding="utf-8",
+    )
+    temporary.chmod(0o600)
+    temporary.replace(path)
+    path.chmod(0o600)
+    return path
+
+
 def _parse_env_file(path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
     try:
@@ -73,6 +116,12 @@ def _local_llm_env() -> dict[str, str]:
     return _parse_env_file(path) if path else {}
 
 
+def local_llm_config_path() -> Path | None:
+    """Return the discovered local config path without reading or exposing its key."""
+
+    return _find_local_llm_env_file()
+
+
 def config_from_env(
     *,
     api_key: str | None = None,
@@ -92,10 +141,17 @@ def config_from_env(
     )
     if not key:
         raise ValueError("set LAPIS_LLM_API_KEY or OPENAI_API_KEY, or create .lapis-llm.env")
-    selected_model = model or os.environ.get("LAPIS_LLM_MODEL") or local_env.get("LAPIS_LLM_MODEL") or DEFAULT_LLM_MODEL
+    selected_model = _validate_model(
+        model or os.environ.get("LAPIS_LLM_MODEL") or local_env.get("LAPIS_LLM_MODEL") or DEFAULT_LLM_MODEL
+    )
     return LLMConfig(
         api_key=key,
-        base_url=(base_url or os.environ.get("LAPIS_LLM_BASE_URL") or local_env.get("LAPIS_LLM_BASE_URL") or DEFAULT_LLM_BASE_URL).rstrip("/"),
+        base_url=_validate_base_url(
+            base_url
+            or os.environ.get("LAPIS_LLM_BASE_URL")
+            or local_env.get("LAPIS_LLM_BASE_URL")
+            or DEFAULT_LLM_BASE_URL
+        ),
         model=selected_model,
         timeout_seconds=timeout_seconds,
         temperature=temperature,

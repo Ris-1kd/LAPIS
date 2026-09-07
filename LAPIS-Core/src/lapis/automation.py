@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .e2e import render_end_to_end_markdown, run_end_to_end_cases
-from .llm import DEFAULT_LLM_BASE_URLS, LLMConfig, chat_json, resolve_host_for_llm
+from .llm import LLMConfig, chat_json, resolve_host_for_llm
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:
@@ -39,17 +39,9 @@ def _replace_config_base_url(config: LLMConfig, base_url: str) -> LLMConfig:
 
 
 def _candidate_base_urls(config: LLMConfig) -> list[str]:
-    candidates = [config.base_url]
-    if config.base_url in DEFAULT_LLM_BASE_URLS:
-        candidates.extend(DEFAULT_LLM_BASE_URLS)
-    seen = set()
-    ordered = []
-    for url in candidates:
-        normalized = url.rstrip("/")
-        if normalized not in seen:
-            seen.add(normalized)
-            ordered.append(normalized)
-    return ordered
+    # Never send one credential to a different host implicitly. Operators can
+    # select another endpoint explicitly in their local config or CLI args.
+    return [config.base_url.rstrip("/")]
 
 
 def _resolve_host_worker(host: str, port: int, queue: multiprocessing.Queue) -> None:

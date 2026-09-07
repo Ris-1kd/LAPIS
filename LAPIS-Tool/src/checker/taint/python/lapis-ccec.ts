@@ -60,7 +60,7 @@ function textMatches(text: string, needle: string): boolean {
 
 function compactCallsiteText(value: string): string {
   let text = String(value || '').trim()
-  const locationPrefixed = text.match(/^(?:[\w./\\-]+\.py|\S+):\d+(?::\d+)?\s+(.+)$/)
+  const locationPrefixed = text.match(/^(?:[\w./\\-]+\.py|\S+):\d+(?::\d+)?\s*:?[ \t]+(.+)$/)
   if (locationPrefixed) text = locationPrefixed[1].trim()
   if (text.startsWith('return ')) text = text.slice('return '.length).trim()
   return text

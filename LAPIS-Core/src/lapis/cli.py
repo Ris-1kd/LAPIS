@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +32,9 @@ from .llm import (
     chat_text,
     config_from_env,
     extract_json_object,
+    local_llm_config_path,
     read_api_key_from_stdin,
+    write_local_llm_config,
     write_llm_artifacts,
 )
 from .prompt import build_ccec_prompt, build_ccec_validation_prompt, build_ctpc_prompt, build_validation_prompt
@@ -317,6 +321,11 @@ def _connectivity_candidates_from_scoped(
     if not sink_callee:
         return []
 
+    def canonical_callee(value: Any) -> str:
+        return re.sub(r"super\([^)]*\)", "super", str(value or ""))
+
+    canonical_sink_callee = canonical_callee(sink_callee)
+
     definitions_by_name: dict[str, list[dict[str, Any]]] = {}
     calls_by_function: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
     for function in functions:
@@ -329,11 +338,78 @@ def _connectivity_candidates_from_scoped(
         )
         calls_by_function.setdefault(key, []).append(call)
 
+    definition_by_key = {
+        (str(item.get("file") or ""), str(item.get("name") or ""), int(item.get("line") or 0)): item
+        for item in functions
+    }
+    sink_reaching_keys: set[tuple[str, str, int]] = set()
+    sink_paths: dict[tuple[str, str, int], list[str]] = {}
+    for key, nested_calls in calls_by_function.items():
+        direct = next(
+            (
+                nested
+                for nested in nested_calls
+                if canonical_callee(nested.get("callee")) == canonical_sink_callee
+            ),
+            None,
+        )
+        if direct:
+            sink_reaching_keys.add(key)
+            sink_paths[key] = [str(direct.get("expr") or sink_callee)]
+
+    changed = True
+    while changed:
+        changed = False
+        for key, nested_calls in calls_by_function.items():
+            if key in sink_reaching_keys:
+                continue
+            for nested in nested_calls:
+                nested_name = str(nested.get("callee") or "").rsplit(".", 1)[-1]
+                downstream = next(
+                    (
+                        downstream_key
+                        for downstream_key in sink_reaching_keys
+                        if downstream_key[1] == nested_name
+                    ),
+                    None,
+                )
+                if downstream:
+                    sink_reaching_keys.add(key)
+                    sink_paths[key] = [str(nested.get("expr") or nested_name), *sink_paths.get(downstream, [])]
+                    changed = True
+                    break
+
     candidates: list[dict[str, Any]] = []
     for call in calls:
         callee = str(call.get("callee") or "")
         if not callee:
             continue
+        # The configured final sink is an endpoint, not a missing boundary
+        # callsite that should be repaired back into its own containing method.
+        if canonical_callee(callee) == canonical_sink_callee:
+            continue
+        receiver = callee.split(".", 1)[0] if "." in callee else ""
+        if receiver:
+            concrete_constructor = False
+            for assignment in scoped.get("assignments", []) or []:
+                if assignment.get("file") != call.get("file") or assignment.get("function") != call.get("function"):
+                    continue
+                if int(assignment.get("line") or 0) >= int(call.get("line") or 0):
+                    continue
+                targets = {str(target).strip() for target in assignment.get("targets", []) or []}
+                if receiver not in targets:
+                    continue
+                expression = str(assignment.get("expr") or "")
+                constructor = re.search(r"=\s*([A-Za-z_][\w.]*)\s*\(", expression)
+                constructor_name = constructor.group(1).rsplit(".", 1)[-1] if constructor else ""
+                if constructor_name[:1].isupper():
+                    concrete_constructor = True
+                    break
+            # A receiver created by an explicit class constructor has a known
+            # dispatch family. Do not propose an unrelated same-name method as
+            # a missing edge merely because that method reaches the sink.
+            if concrete_constructor:
+                continue
         callee_name = callee.rsplit(".", 1)[-1]
         if "." in callee:
             candidate_defs = definitions_by_name.get(callee_name, [])
@@ -347,10 +423,17 @@ def _connectivity_candidates_from_scoped(
                 sink_calls = [
                     nested_call
                     for nested_call in calls_by_function.get(key, [])
-                    if nested_call.get("callee") == sink_callee
+                    if canonical_callee(nested_call.get("callee")) == canonical_sink_callee
                 ]
-                if sink_calls:
-                    sink_defs.append({**definition, "sink_calls": sink_calls})
+                if key in sink_reaching_keys:
+                    sink_defs.append(
+                        {
+                            **definition,
+                            "sink_calls": sink_calls,
+                            "sink_reachability": "direct" if sink_calls else "transitive",
+                            "sink_path": sink_paths.get(key, []),
+                        }
+                    )
             if sink_defs:
                 candidates.append(
                     {
@@ -406,7 +489,7 @@ def _connectivity_candidates_from_scoped(
             sink_calls = [
                 nested_call
                 for nested_call in calls_by_function.get(key, [])
-                if nested_call.get("callee") == sink_callee
+                if canonical_callee(nested_call.get("callee")) == canonical_sink_callee
             ]
             if sink_calls:
                 sink_defs.append({**definition, "sink_calls": sink_calls})
@@ -469,7 +552,10 @@ def _connectivity_candidates_from_scoped(
 
 
 def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: dict[str, Any]) -> dict[str, Any]:
-    function_names = set(case.get("analysis_scope", {}).get("functions_of_interest", []) or [])
+    requested_functions = set(case.get("analysis_scope", {}).get("functions_of_interest", []) or [])
+    # AST FunctionDef nodes expose simple names (``request``), while case
+    # metadata commonly uses qualified names (``HTTPConnection.request``).
+    function_names = {name.rsplit(".", 1)[-1] for name in requested_functions}
     source_files = set(case.get("analysis_scope", {}).get("source_files", []) or [])
     sink_files = set(case.get("analysis_scope", {}).get("sink_files", []) or [])
     relative_files = sorted(source_files | sink_files)
@@ -481,6 +567,24 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
             }
             - {""}
         )
+
+    # Qualified functions of interest often live between the PoC and final
+    # sink files. Discover their definitions across the source snapshot so a
+    # raw benchmark can produce connectivity evidence without hand-seeded
+    # candidate edges.
+    if requested_functions:
+        discovered_files: set[str] = set(relative_files)
+        for candidate in sorted(dataset_dir.rglob("*.py")):
+            try:
+                module, _ = _parse_python(candidate)
+            except (OSError, SyntaxError, UnicodeError):
+                continue
+            if any(
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in function_names
+                for node in ast.walk(module)
+            ):
+                discovered_files.add(_safe_dataset_relative(candidate, dataset_dir, case_dir))
+        relative_files = sorted(discovered_files)
 
     functions: list[dict[str, Any]] = []
     assignments: list[dict[str, Any]] = []
@@ -1147,6 +1251,76 @@ def build_evidence(
     return evidence
 
 
+def _manifest_case_file(value: str, source_dir: Path) -> str:
+    path = Path(value)
+    parts = path.parts
+    if parts and parts[0] == "source":
+        path = Path(*parts[1:])
+    direct = source_dir / path
+    if direct.exists():
+        return str(path)
+    matches = sorted(source_dir.rglob(path.name))
+    return str(matches[0].relative_to(source_dir)) if matches else str(path)
+
+
+def _relative_case_path(path: Path, case_dir: Path) -> str:
+    """Store generated paths relative to case.json so promoted cases remain portable."""
+
+    return Path(os.path.relpath(path.resolve(), case_dir.resolve())).as_posix()
+
+
+def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Path, str]:
+    """Create portable LAPIS case metadata from one raw benchmark manifest."""
+
+    benchmark_dir = benchmark_dir.resolve()
+    manifest = _load_json(benchmark_dir / "manifest.json")
+    source_dir = benchmark_dir / str(manifest.get("source_dir") or "source")
+    rule_file = benchmark_dir / str(manifest["rule_file"])
+    if not source_dir.is_dir() or not rule_file.is_file():
+        raise FileNotFoundError(f"incomplete benchmark: source={source_dir}, rule={rule_file}")
+    rules = _load_json(rule_file)
+    checker_ids = [str(item) for rule in rules for item in (rule.get("checkerIds") or [])]
+    if not checker_ids:
+        raise ValueError(f"rule file contains no checkerIds: {rule_file}")
+
+    source = dict(manifest["source"])
+    sink = dict(manifest["sink"])
+    source["file"] = _manifest_case_file(str(source["file"]), source_dir)
+    sink["file"] = _manifest_case_file(str(sink["file"]), source_dir)
+    source["expr"] = _read_line(source_dir / source["file"], int(source["line"]))
+    sink["expr"] = _read_line(source_dir / sink["file"], int(sink["line"]))
+    entrypoint = manifest.get("entrypoint") or {}
+    case = {
+        "case_id": manifest["case_id"],
+        "project": manifest.get("project"),
+        "cve": manifest.get("cve"),
+        "affected_version": manifest.get("affected_version") or "manifest_unspecified",
+        "vulnerability": manifest.get("vulnerability") or manifest.get("cve"),
+        "gap_type": manifest["gap_type"],
+        "repair_branch": manifest["repair_branch"],
+        "category": "manifest_promoted_blind_case",
+        "dataset_dir": _relative_case_path(source_dir, case_dir),
+        "rule_file": _relative_case_path(rule_file, case_dir),
+        "source": source,
+        "sink": sink,
+        "analysis_scope": {
+            "source_files": [source["file"]],
+            "sink_files": [sink["file"]],
+            "functions_of_interest": [],
+            "manifest_entrypoint": entrypoint.get("function"),
+        },
+        "promotion": {
+            "source": "manifest.json",
+            "oracle_blind": True,
+            "benchmark_dir": _relative_case_path(benchmark_dir, case_dir),
+        },
+    }
+    case_dir.mkdir(parents=True, exist_ok=True)
+    case_path = case_dir / "case.json"
+    case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return case_path, checker_ids[0]
+
+
 def plan_ctpc_repair(evidence_path: Path, out_path: Path, top_k: int = 5) -> dict[str, Any]:
     evidence = _load_json(evidence_path.resolve())
     candidates = sorted(
@@ -1360,11 +1534,38 @@ def main() -> None:
     )
     _add_llm_args(llm_feasibility_cmd, max_tokens=8192)
 
+    benchmark_e2e_cmd = subparsers.add_parser(
+        "run-benchmark-end-to-end",
+        help="Promote one raw benchmark manifest, prepare evidence, and run the routed E2E workflow",
+    )
+    benchmark_e2e_cmd.add_argument("--benchmark", required=True, type=Path, help="Raw benchmark case directory")
+    benchmark_e2e_cmd.add_argument("--case-dir", required=True, type=Path, help="Promoted case/evidence directory")
+    benchmark_e2e_cmd.add_argument("--out-dir", required=True, type=Path, help="Preparation and E2E report directory")
+    benchmark_e2e_cmd.add_argument("--tool-dir", required=True, type=Path, help="YASA/LAPIS-Tool directory")
+    benchmark_e2e_cmd.add_argument("--uast-sdk-path", required=True, type=Path, help="Path to uast4py binary")
+    benchmark_e2e_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per YASA run")
+    benchmark_e2e_cmd.add_argument("--llm-auto", action="store_true", help="Use the configured LLM when repair synthesis is required")
+    _add_llm_args(benchmark_e2e_cmd, max_tokens=16000)
+
     llm_smoke_cmd = subparsers.add_parser(
         "llm-smoke-test",
         help="Call an OpenAI-compatible LLM API and parse a tiny JSON response",
     )
     _add_llm_args(llm_smoke_cmd, max_tokens=256)
+
+    configure_llm_cmd = subparsers.add_parser(
+        "configure-llm",
+        help="Store one API key in a local mode-0600 .lapis-llm.env file",
+    )
+    configure_llm_cmd.add_argument("--base-url", default=DEFAULT_LLM_BASE_URL, help="Authorized HTTPS API base URL")
+    configure_llm_cmd.add_argument("--model", default=DEFAULT_LLM_MODEL, help="Default API model ID")
+    configure_llm_cmd.add_argument("--config", default=Path(".lapis-llm.env"), type=Path, help="Local config path")
+    configure_llm_cmd.add_argument("--force", action="store_true", help="Replace an existing local config")
+
+    subparsers.add_parser(
+        "llm-config-check",
+        help="Validate the local LLM config without making a network request or printing the key",
+    )
 
     llm_ccec_cmd = subparsers.add_parser(
         "llm-generate-ccec",
@@ -1734,6 +1935,53 @@ def main() -> None:
         )
         print(f"wrote={args.out_dir.resolve() / 'llm_feasibility_report.json'}")
         print(f"wrote={args.out_dir.resolve() / 'llm_feasibility_report.md'}")
+    elif args.command == "run-benchmark-end-to-end":
+        case_path, checker_id = promote_benchmark_manifest(args.benchmark, args.case_dir)
+        preparation_dir = args.out_dir.resolve() / "preparation"
+        baseline = run_yasa_case(
+            tool_dir=args.tool_dir,
+            case_path=case_path,
+            out_dir=preparation_dir,
+            uast_sdk_path=args.uast_sdk_path,
+            label="baseline",
+            timeout_seconds=args.timeout_seconds,
+            checker_ids=checker_id,
+            dump_cg=True,
+        )
+        baseline_summary = preparation_dir / "baseline" / "scan_summary.json"
+        case = _load_json(case_path)
+        case["baseline_summary"] = _relative_case_path(baseline_summary, case_path.parent)
+        case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        if baseline.get("result") != "finding":
+            build_evidence(case_path, args.case_dir / "evidence" / "evidence_pack.json")
+        llm_config = _llm_config_from_args(args) if args.llm_auto else None
+        report = run_end_to_end_case(
+            tool_dir=args.tool_dir,
+            case_path=case_path,
+            out_dir=args.out_dir.resolve() / "e2e",
+            uast_sdk_path=args.uast_sdk_path,
+            timeout_seconds=args.timeout_seconds,
+            checker_ids=checker_id,
+            llm_config=llm_config,
+        )
+        wrapper = {
+            "schema_version": "lapis.manifest_benchmark_e2e.v1",
+            "benchmark": str(args.benchmark.resolve()),
+            "case": str(case_path.resolve()),
+            "checker_id": checker_id,
+            "baseline_result": baseline.get("result"),
+            "final_result": report["evaluation"]["final_result"],
+            "evaluation_status": report["evaluation"]["status"],
+            "e2e_report": str(args.out_dir.resolve() / "e2e" / "end_to_end_report.json"),
+        }
+        wrapper_path = args.out_dir.resolve() / "benchmark_end_to_end_report.json"
+        wrapper_path.write_text(json.dumps(wrapper, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"case_id={case.get('case_id')}")
+        print(f"checker_id={checker_id}")
+        print(f"baseline_result={wrapper['baseline_result']}")
+        print(f"final_result={wrapper['final_result']}")
+        print(f"evaluation={wrapper['evaluation_status']}")
+        print(f"wrote={wrapper_path}")
     elif args.command == "llm-smoke-test":
         config = _llm_config_from_args(args)
         prompt_text = (
@@ -1745,6 +1993,36 @@ def main() -> None:
         print(f"model={config.model}")
         print(f"ok={response.get('ok')}")
         print(f"message={response.get('message')}")
+    elif args.command == "configure-llm":
+        api_key = read_api_key_from_stdin()
+        path = write_local_llm_config(
+            args.config,
+            api_key=api_key,
+            base_url=args.base_url,
+            model=args.model,
+            overwrite=args.force,
+        )
+        print(f"wrote={path}")
+        print("permissions=0600")
+        print(f"base_url={args.base_url.rstrip('/')}")
+        print(f"model={args.model}")
+    elif args.command == "llm-config-check":
+        config = config_from_env()
+        config_path = local_llm_config_path()
+        permissions = None
+        if config_path:
+            permissions = config_path.stat().st_mode & 0o777
+            if permissions & 0o077:
+                raise ValueError(
+                    f"LLM config permissions are too broad ({permissions:04o}); run chmod 600 {config_path}"
+                )
+        print("status=valid")
+        print(f"config={config_path or 'environment'}")
+        if permissions is not None:
+            print(f"permissions={permissions:04o}")
+        print(f"base_url={config.base_url}")
+        print(f"model={config.model}")
+        print("api_key=configured")
     elif args.command == "llm-generate-ccec":
         config = _llm_config_from_args(args)
         case = _load_json(args.case)

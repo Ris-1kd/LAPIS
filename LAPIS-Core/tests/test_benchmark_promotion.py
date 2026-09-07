@@ -1,0 +1,45 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from lapis.cli import promote_benchmark_manifest
+
+
+class BenchmarkPromotionTests(TestCase):
+    def test_promoted_case_uses_portable_relative_paths(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            benchmark = root / "benchmarks" / "sample"
+            source = benchmark / "source"
+            rules = benchmark / "rules"
+            source.mkdir(parents=True)
+            rules.mkdir()
+            (source / "sample.py").write_text("source = value\nsink(source)\n", encoding="utf-8")
+            (rules / "final-sink-only.json").write_text(
+                json.dumps([{"checkerIds": ["sample_checker"]}]), encoding="utf-8"
+            )
+            (benchmark / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "case_id": "sample",
+                        "project": "sample",
+                        "gap_type": "connectivity_gap",
+                        "repair_branch": "ccec",
+                        "rule_file": "rules/final-sink-only.json",
+                        "source": {"file": "source/sample.py", "line": 1},
+                        "sink": {"file": "source/sample.py", "line": 2},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            case_dir = root / "cases" / "sample"
+
+            case_path, checker_id = promote_benchmark_manifest(benchmark, case_dir)
+            case = json.loads(case_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(checker_id, "sample_checker")
+        self.assertFalse(Path(case["dataset_dir"]).is_absolute())
+        self.assertFalse(Path(case["rule_file"]).is_absolute())
+        self.assertFalse(Path(case["promotion"]["benchmark_dir"]).is_absolute())
+        self.assertEqual((case_dir / case["dataset_dir"]).resolve(), source.resolve())

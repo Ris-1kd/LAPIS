@@ -98,7 +98,7 @@ function textMatches(text: string, needle: string): boolean {
 
 function compactCallsiteText(value: string): string {
   let text = String(value || '').trim()
-  const locationPrefixed = text.match(/^(?:[\w./\\-]+\.py|\S+):\d+(?::\d+)?\s+(.+)$/)
+  const locationPrefixed = text.match(/^(?:[\w./\\-]+\.py|\S+):\d+(?::\d+)?\s*:?[ \t]+(.+)$/)
   if (locationPrefixed) text = locationPrefixed[1].trim()
   if (text.startsWith('return ')) text = text.slice('return '.length).trim()
   return text
@@ -109,6 +109,15 @@ function sourceMatches(actual: string | undefined, expected: string): boolean {
   const normalizedActual = path.normalize(actual)
   const normalizedExpected = path.normalize(expected)
   return normalizedActual === normalizedExpected || normalizedActual.endsWith(normalizedExpected)
+}
+
+function boundaryLocationMatches(node: any, boundary: string): boolean {
+  const match = String(boundary || '').match(/^(.+\.py):(\d+)(?::\d+)?:/)
+  if (!match) return false
+  return (
+    sourceMatches(node?.loc?.sourcefile, match[1]) &&
+    Number(node?.loc?.start?.line) === Number(match[2])
+  )
 }
 
 function fclosFunctionName(fclos: any): string | undefined {
@@ -197,7 +206,9 @@ function findMaterializedCcecFclos(analyzer: any, node: any): any | null {
   }
   const edge = edges.find((candidate: any) => {
     const boundary = candidate.boundary_callsite || candidate.boundary || candidate.frontier_callsite || candidate.callsite
-    return typeof boundary === 'string' && textMatches(callText, boundary)
+    return typeof boundary === 'string' && (
+      boundaryLocationMatches(node, boundary) || textMatches(callText, boundary)
+    )
   })
   if (!edge?.target) return null
 
@@ -485,6 +496,10 @@ class PythonAnalyzer extends Analyzer {
       })
 
     let fclos = this.processInstruction(scope, node.callee, state)
+    const materializedCcecFclos = findMaterializedCcecFclos(this, node)
+    if (materializedCcecFclos) {
+      fclos = materializedCcecFclos
+    }
     if (!fclos) return new UndefinedValue()
 
     const argvalues: any[] = []
@@ -496,11 +511,6 @@ class PythonAnalyzer extends Analyzer {
       if (logger.isTraceEnabled()) logger.trace(`arg: ${this.formatScope(argv)}`)
       if (Array.isArray(argv)) argvalues.push(...argv)
       else argvalues.push(argv)
-    }
-
-    const materializedCcecFclos = findMaterializedCcecFclos(this, node)
-    if (materializedCcecFclos) {
-      fclos = materializedCcecFclos
     }
 
     // 构建结构化 callInfo，携带 keyword/spread/kwspread 信息

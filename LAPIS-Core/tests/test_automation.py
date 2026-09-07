@@ -33,7 +33,7 @@ class LLMFeasibilitySuiteTests(TestCase):
             self.assertTrue((out_dir / "llm_feasibility_report.json").exists())
             self.assertTrue((out_dir / "llm_feasibility_report.md").exists())
 
-    def test_falls_back_to_global_base_url_for_dataset_run(self) -> None:
+    def test_does_not_send_key_to_an_implicit_fallback_host(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             out_dir = root / "out"
@@ -50,8 +50,8 @@ class LLMFeasibilitySuiteTests(TestCase):
 
             with patch(
                 "lapis.automation.chat_json",
-                side_effect=[RuntimeError("dns failure"), {"ok": True, "message": "ready"}],
-            ), patch(
+                side_effect=RuntimeError("dns failure"),
+            ) as chat, patch(
                 "lapis.automation._dns_preflight",
                 return_value={"status": "passed", "addresses": ["203.0.113.10"]},
             ), patch("lapis.automation.run_end_to_end_cases", return_value=suite_report) as run_suite:
@@ -63,6 +63,7 @@ class LLMFeasibilitySuiteTests(TestCase):
                     llm_config=config,
                 )
 
-            self.assertEqual(report["status"], "completed")
-            self.assertEqual(report["llm"]["selected_base_url"], "https://api.n1n.ai/v1")
-            self.assertEqual(run_suite.call_args.kwargs["llm_config"].base_url, "https://api.n1n.ai/v1")
+            self.assertEqual(report["status"], "blocked_llm_unreachable")
+            self.assertIsNone(report["llm"]["selected_base_url"])
+            self.assertEqual(chat.call_count, 1)
+            run_suite.assert_not_called()

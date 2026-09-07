@@ -17,7 +17,41 @@ src/lapis/
 The core package should avoid hard-coding a specific CVE. Case-specific rules,
 baseline artifacts, and reports belong in `../LAPIS-Experiments`.
 
-## Three-Class CVE Workflow
+## Four-Class CVE Workflow
+
+The front door routes cases as follows:
+
+```text
+connectivity_gap -> CCEC -> re-analysis
+propagation_gap  -> CTPC -> re-analysis
+mixed_case       -> CCEC -> re-diagnosis -> optional CTPC -> re-analysis
+no_gap_control   -> stop after the baseline finding; do not force a repair
+```
+
+The current batch commands operate on promoted cases under
+`LAPIS-Experiments/cases`. They do not automatically run all 100 raw benchmark
+directories. Representative cases have exercised all four branches; blind
+promotion from a new raw benchmark has currently been exercised for the
+urllib3 connectivity case.
+
+### Manifest-driven single-benchmark runner
+
+`run-benchmark-end-to-end` promotes one raw `manifest.json`, reads the checker
+ID from its rule file, runs a preparation baseline, builds oracle-blind evidence
+when repair is needed, and executes the normal routed E2E workflow:
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-end-to-end \
+  --benchmark LAPIS-Experiments/benchmarks/<gap_type>/<case_id> \
+  --case-dir LAPIS-Experiments/cases/<gap_type>/<case_id> \
+  --out-dir LAPIS-Experiments/reports/manifest-runs/<case_id> \
+  --tool-dir LAPIS-Tool \
+  --uast-sdk-path external-tools/YASA-Engine-upstream/uast4py-linux-amd64 \
+  --llm-auto --model gpt-5
+```
+
+The runner does not force the manifest label. Evidence Gate and Gap Diagnosis
+route from observed baseline facts.
 
 List the current CVE case dataset:
 
@@ -47,6 +81,13 @@ ccec/validation_report.json     structural CCEC validation
 ```
 
 Run the full end-to-end loop for one case:
+
+For a newly promoted raw benchmark, run its baseline first and create
+`cases/<gap_type>/<case_id>/evidence/evidence_pack.json` with `build-evidence`.
+The E2E runner consumes this evidence pack but does not create it implicitly.
+This is required in particular for connectivity cases where the baseline does
+not reach the configured final sink; without verified source/sink anchors the
+Evidence Gate intentionally stops rather than exposing benchmark oracle data.
 
 ```bash
 PYTHONPATH=/home/ubuntu/llm-yasa-repair/LAPIS/LAPIS-Core/src \
@@ -88,17 +129,48 @@ through `--oracle` or `--oracle-root`. If no oracle exists, the report records
 `reported_without_oracle` or `not_reported_without_oracle` based on the final
 full-case YASA result.
 
+Treat these statuses carefully:
+
+```text
+matched_oracle
+  Final result was compared with an independent hidden oracle.
+
+reported_without_oracle
+  YASA reported a finding, but semantic ground truth was not independently
+  checked. Review the concrete trace, contract minimality, and duplicate paths.
+
+not_reported_without_oracle
+  No final finding and no oracle; this alone cannot distinguish an expected
+  safe result from a failed repair.
+```
+
 Optional LLM automation is configured for the Asia OpenAI-compatible
 chat-completions endpoint documented at https://llm-api.apifox.cn/llm-api-quickstart.
-Keep API keys out of the repository:
+Configure the authorized endpoint, model, and API key once. The command reads
+the key from a hidden prompt, writes `.lapis-llm.env` with mode `0600`, and
+never places the key in command-line arguments:
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis configure-llm \
+  --base-url https://llm-api.net/v1 \
+  --model gpt-5 \
+  --force
+
+PYTHONPATH=LAPIS-Core/src python3 -m lapis llm-config-check
+PYTHONPATH=LAPIS-Core/src python3 -m lapis llm-smoke-test
+```
+
+`.lapis-llm.env` is ignored by Git. The automation sends the credential only
+to the configured host. It does not implicitly retry a different regional or
+global domain; changing hosts requires an explicit configuration or
+`--base-url` selection.
+
+Environment variables remain available for ephemeral CI configuration:
 
 ```bash
 export LAPIS_LLM_BASE_URL=https://llm-api.net/v1
 export LAPIS_LLM_MODEL=gpt-5
 export LAPIS_LLM_API_KEY=...
-
-PYTHONPATH=/home/ubuntu/llm-yasa-repair/LAPIS/LAPIS-Core/src \
-python3 -m lapis llm-smoke-test
 ```
 
 For one-off tests without exporting a key:
@@ -126,10 +198,9 @@ python3 -m lapis run-end-to-end-case \
 
 To validate LLM-backed automation across the whole dataset, use the feasibility
 suite. It first smoke-tests the configured LLM API, then runs the full E2E case
-suite with LLM synthesis enabled. The API key is read from stdin here and is not
-written to the report. When the default Asia endpoint is used, the command also
-tries the global fallback endpoint `https://api.n1n.ai/v1` before marking the
-LLM unreachable:
+suite with LLM synthesis enabled. It uses the locally configured key and does
+not write the key to the report. Only the explicitly configured endpoint is
+contacted:
 
 ```bash
 PYTHONPATH=/home/ubuntu/llm-yasa-repair/LAPIS/LAPIS-Core/src \
@@ -138,10 +209,8 @@ python3 -m lapis run-llm-feasibility-suite \
   --cases-root /home/ubuntu/llm-yasa-repair/LAPIS/LAPIS-Experiments/cases \
   --out-dir /home/ubuntu/llm-yasa-repair/LAPIS/LAPIS-Experiments/reports/llm-feasibility \
   --uast-sdk-path /home/ubuntu/llm-yasa-repair/YASA-Engine-upstream/uast4py-linux-amd64 \
-  --base-url https://llm-api.net/v1 \
   --model gpt-5 \
-  --llm-connectivity-timeout-seconds 3 \
-  --api-key-stdin
+  --llm-connectivity-timeout-seconds 3
 ```
 
 The command writes `llm_feasibility_report.json`,

@@ -184,11 +184,52 @@ def _oracle_safe_structure(structure: dict[str, Any] | None) -> dict[str, Any] |
     items = structure.get("items") or {}
     connectivity_candidates = items.get("connectivity_candidates") or []
     scoped = items.get("scoped_function_evidence") or {}
+
+    def compact_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
+        definitions = candidate.get("sink_reaching_definitions") or []
+        materialized = candidate.get("suggested_materialized_edges") or []
+        ranked_indexes = sorted(
+            range(len(definitions)),
+            key=lambda index: (
+                len(definitions[index].get("sink_path") or []),
+                str(definitions[index].get("file") or ""),
+                int(definitions[index].get("line") or 0),
+            ),
+        )
+        selected_indexes = ranked_indexes[:2]
+        return {
+            "kind": candidate.get("kind"),
+            "boundary_callsite": candidate.get("boundary_callsite"),
+            "suggested_materialized_edges": [
+                materialized[index] for index in selected_indexes if index < len(materialized)
+            ],
+            "sink_reaching_definitions": [
+                {
+                    "file": definitions[index].get("file"),
+                    "line": definitions[index].get("line"),
+                    "name": definitions[index].get("name"),
+                    "args": definitions[index].get("args"),
+                    "sink_reachability": definitions[index].get("sink_reachability"),
+                    "sink_path": definitions[index].get("sink_path"),
+                }
+                for index in selected_indexes
+            ],
+            "reason": candidate.get("reason"),
+        }
+
+    def boundary_priority(candidate: dict[str, Any]) -> tuple[int, str, int]:
+        boundary = candidate.get("boundary_callsite") or {}
+        callee = str(boundary.get("callee_symbol") or "")
+        priority = 0 if callee.startswith("conn.") else 1 if callee.startswith("http.") else 2
+        return priority, str(boundary.get("file") or ""), int(boundary.get("line") or 0)
+
+    selected_candidates = sorted(connectivity_candidates, key=boundary_priority)[:5]
+
     return {
         "available": structure.get("available"),
         "kinds": structure.get("kinds", []),
-        "connectivity_candidates": connectivity_candidates[:5],
-        "scoped_calls": (scoped.get("calls") or [])[:20],
+        "connectivity_candidates": [compact_candidate(candidate) for candidate in selected_candidates],
+        "scoped_calls": (scoped.get("calls") or [])[:10],
         "scoped_functions": (scoped.get("functions") or [])[:20],
         "note": (
             "Only scoped AST facts and automatically detected connectivity candidates are exposed. "
@@ -805,7 +846,7 @@ def _suggest_dynamic_virtual_edges(
                 "callsite": boundary_callsite,
                 "boundary_callsite": boundary_callsite,
                 "callee": generated,
-                "callee_kind": "real_function",
+                "callee_kind": "materialized_factory_method",
                 "target": {
                     "file": branch.get("file"),
                     "line": inner.get("line"),
@@ -855,7 +896,52 @@ def _suggest_dynamic_virtual_edges(
                     f"{branch.get('file')}:{sink_call.get('line')} target body calls final sink {sink_call['expr']}",
                 ]
             )
-            edges.append(first_edge)
+            sink_edge = {
+                "edge_id": f"{attribute_name.strip('_') or 'dynamic'}-generated-method-to-{sink_call['callee'].replace('.', '-')}",
+                "caller": generated,
+                "callsite": sink_call["expr"],
+                "callee": sink_call["callee"],
+                "callee_kind": "builtin_sink",
+                "confidence": 0.94,
+                "guards": [
+                    f"generated {attribute_name} body contains {sink_call['callee']}",
+                    f"the configured final sink fsig is {sink_call['callee']}",
+                ],
+                "guard_evidence": [
+                    {
+                        "condition": f"generated {attribute_name} reaches final sink {sink_call['callee']}",
+                        "derived_from": "local_static_factory_inner_body",
+                        "evidence": {
+                            "file": branch.get("file"),
+                            "line": sink_call.get("line"),
+                            "code": sink_call.get("expr"),
+                        },
+                    }
+                ],
+                "evidence": [
+                    f"{branch.get('file')}:{inner.get('line')} defines generated {inner.get('name')} inside {branch['factory_function']}",
+                    f"{branch.get('file')}:{sink_call.get('line')} calls final sink {sink_call['expr']}",
+                ],
+                "contract": {
+                    "preconditions": [
+                        f"execution is inside generated {attribute_name}",
+                        f"the configured final sink fsig is {sink_call['callee']}",
+                    ],
+                    "effects": [
+                        {
+                            "kind": "add_call_edge",
+                            "from": generated,
+                            "to": sink_call["callee"],
+                            "at": f"{branch.get('file')}:{sink_call.get('line')}",
+                        }
+                    ],
+                    "must_not_apply_when": [
+                        f"the generated closure is not {attribute_name}",
+                        f"the sink call is not {sink_call['callee']}",
+                    ],
+                },
+            }
+            edges.extend([first_edge, sink_edge])
     return edges
 
 
@@ -975,12 +1061,25 @@ def _compact_oracle_safe_ccec_payload(
 ) -> dict[str, Any]:
     gate_payload = None
     if gate:
+        symbolic = gate.get("symbolic_callee") or {}
+        callgraph = symbolic.get("callgraph") or {}
         gate_payload = {
             "gate_status": gate.get("gate_status"),
             "baseline_status": gate.get("baseline_status"),
             "source_forward_frontier": _oracle_safe_frontier(gate.get("source_forward_frontier")),
             "sink_backward_dependency": _oracle_safe_sink_dependency(gate.get("sink_backward_dependency")),
-            "symbolic_callee": gate.get("symbolic_callee"),
+            "symbolic_callee": {
+                "present": symbolic.get("present"),
+                "callgraph": {
+                    "available": callgraph.get("available"),
+                    "node_count": callgraph.get("node_count"),
+                    "edge_count": callgraph.get("edge_count"),
+                    "symbolic_node_count": callgraph.get("symbolic_node_count"),
+                    "dangling_edge_count": callgraph.get("dangling_edge_count"),
+                    "symbolic_samples": (callgraph.get("symbolic_samples") or [])[:2],
+                    "dangling_edge_samples": (callgraph.get("dangling_edge_samples") or [])[:2],
+                },
+            },
             "local_structure_evidence": _oracle_safe_structure(gate.get("local_structure_evidence")),
             "negative_evidence": gate.get("negative_evidence"),
             "explosion_risk": gate.get("explosion_risk"),

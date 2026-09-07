@@ -69,7 +69,13 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             "reason": [f"Evidence Gate status is {gate_status!r}, not 'candidate_fn'"],
         }
 
-    connectivity = _has_symbolic_callee(gate) or _has_connectivity_structure(gate)
+    baseline = gate.get("baseline_status") or {}
+    branch = gate.get("declared_repair_branch")
+    connectivity_structure = _has_connectivity_structure(gate)
+    global_symbolic_supports_connectivity = _has_symbolic_callee(gate) and (
+        branch in {"ccec", "ccec_then_ctpc"} or not bool(baseline.get("sink_hit"))
+    )
+    connectivity = connectivity_structure or global_symbolic_supports_connectivity
     propagation = _has_propagation_evidence(gate)
     reasons: list[str] = []
     if connectivity:
