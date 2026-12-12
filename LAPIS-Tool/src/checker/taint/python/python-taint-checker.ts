@@ -115,12 +115,21 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
 
     // 构建 fclos 索引，一次遍历替代多次查找
     const fclosIndex = buildFclosIndex(moduleManager, dir, extractRelativePath)
+    logger.warn('[DEBUG-EP] maindir=' + dir)
+    logger.warn('[DEBUG-EP] fclos_total_keys=' + fclosIndex.size)
+    const dbgKeys = Array.from(fclosIndex.keys()).filter((k: string) => k.includes('dataset') || k.includes('validation') || k.includes('autolabel'))
+    logger.warn('[DEBUG-EP] autolabel_keys=' + JSON.stringify(dbgKeys))
+    logger.warn('[DEBUG-EP] has_dataset_init=' + fclosIndex.has('/src/autolabel/dataset/dataset.py::__init__'))
+    const dkeys = Array.from(fclosIndex.keys()).filter((k: string) => k.includes('/src/autolabel/dataset/'))
+    logger.warn('[DEBUG-EP] dataset_dir_keys=' + JSON.stringify(dkeys))
 
     for (const funCallEntryPoint of funCallEntryPoints) {
       // 使用索引查找，O(1) 操作
       let valFuncs = lookupFclos(fclosIndex, funCallEntryPoint.filePath, funCallEntryPoint.functionName)
 
       if (_.isEmpty(valFuncs)) {
+        const similar = Array.from(fclosIndex.keys()).filter((k: string) => k.includes(funCallEntryPoint.filePath.split('/').pop() || ''))
+        logger.warn('[DEBUG-EP] lookup_fail filePath=' + funCallEntryPoint.filePath + ' func=' + funCallEntryPoint.functionName + ' similar=' + JSON.stringify(similar).slice(0, 2000))
         logger.info('match entryPoint fail')
         continue
       }
@@ -187,8 +196,11 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
 
     for (const fileEntryPoint of fileEntryPoints) {
       const fullFilePath = `${Config.maindir}${fileEntryPoint.filePath}`.replace('//', '/')
-      const fileUuid = fileManager[fullFilePath]
+      const fileUuid = (fileManager[fullFilePath]?.uuid) || fileManager[fullFilePath]
       const file = analyzer.symbolTable.get(fileUuid)
+      logger.warn('[DEBUG-EP] fileEP fullPath=' + fullFilePath + ' uuid=' + fileUuid + ' nodeType=' + (file?.ast?.node?.type || 'null'))
+      const allKeys = Object.keys(fileManager).filter((k: string) => k.includes('poc') || k.includes('autolabel')).slice(0, 20)
+      logger.warn('[DEBUG-EP] fileManager keys sample=' + JSON.stringify(allKeys))
       if (file?.ast?.node?.type === 'CompileUnit') {
         const entryPoint = new EntryPoint(Constant.ENGIN_START_FILE_BEGIN)
         entryPoint.scopeVal = file

@@ -422,7 +422,7 @@ def build_yasa_validation_rules(validation_dir: Path, out_dir: Path) -> dict[str
         module = ast.parse(case_path.read_text(encoding="utf-8"))
         function_names = [node.name for node in ast.walk(module) if isinstance(node, ast.FunctionDef)]
         source_fsig = next((name for name in function_names if name == "source" or name.endswith("_source")), "source")
-        entrypoint = "test" if "test" in function_names else ("main" if "main" in function_names else function_names[-1])
+        entrypoint = "test" if "test" in function_names else ("main" if "main" in function_names else None)
         sink_fsig = "sink"
         sink_arg = "0"
         for node in ast.walk(module):
@@ -462,8 +462,8 @@ def build_yasa_validation_rules(validation_dir: Path, out_dir: Path) -> dict[str
                 "entrypoints": [
                     {
                         "filePath": "/case.py",
-                        "functionName": entrypoint,
                         "attribute": f"lapis-{sample}",
+                        **({"functionName": entrypoint} if entrypoint else {}),
                     }
                 ],
                 "outputAtTaint": {

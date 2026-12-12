@@ -263,7 +263,11 @@ function genericPropagationRules(event: string): any[] {
   const edges = Array.isArray(ctpc.propagation_edges) ? ctpc.propagation_edges : []
   const summaries = Array.isArray(ctpc.function_summaries) ? ctpc.function_summaries : []
   const upgrades = Array.isArray(ctpc.risk_upgrades) ? ctpc.risk_upgrades : []
-  return [...edges, ...summaries, ...upgrades].filter((rule: any) => rule.event === event)
+  // 兼容：LLM/materialize 可能把 sink_argument 边的 event 标成 function_call，
+  // 只要带 virtual_final_sink 就按 sink 边处理
+  return [...edges, ...summaries, ...upgrades].filter(
+    (rule: any) => rule.event === event || (event === 'sink' && rule.pattern?.virtual_final_sink)
+  )
 }
 
 function allGenericRules(): any[] {
@@ -339,8 +343,8 @@ function evaluatePythonVirtualFinalSinkBoundary(node: any, configuredSinkRules: 
     appendDiagnostics(decision, node, { fsig: finalSink || '<virtual-final-sink>' })
     return decision
   }
-  const sqlFacts = globalFactValues('sqlStructureVars')
-  const genericRiskFacts = globalFactValues('genericFacts').filter((fact) => !!fact.riskKind)
+  const sqlFacts = globalFactValues('sqlStructureVars').filter((fact) => fact.source === 'ctpc')
+  const genericRiskFacts = globalFactValues('genericFacts').filter((fact) => !!fact.riskKind && fact.source === 'ctpc')
   const riskFacts = [...sqlFacts, ...genericRiskFacts]
   let decision: CtpcDecision
   if (facts.killGuards.length > 0) {
@@ -396,7 +400,9 @@ function callArgsByName(callText: string): Record<string, string> {
 
 function calleeMatches(actual: string, expected: string | undefined): boolean {
   if (!expected) return false
-  return actual === expected || actual.endsWith(`.${expected}`) || actual.split('.').pop() === expected
+  // virtual_final_sink 可能是带参表达式（如 "map(str, self)"），先提取函数名再匹配
+  const base = String(actual).split('(')[0].trim()
+  return base === expected || base.endsWith(`.${expected}`) || base.split('.').pop() === expected
 }
 
 function factFromCallReturnSummary(facts: FileFacts, callText: string, node: any, evidence: string): AccessPathFact | undefined {
@@ -540,6 +546,7 @@ function recordIdentifier(analyzer: any, scope: any, node: any, state: any, info
     riskKind: riskKind(),
     sourceLine: lineOf(node),
     evidence,
+    source: 'core',
   }
   addFact(facts.taintedSymbols, name, fact)
   addGenericFact(facts, name, fact)
@@ -555,8 +562,22 @@ function recordGenericAssignment(
 ): void {
   for (const rule of genericPropagationRules('assignment')) {
     const kind = rule.pattern?.kind || ''
-    const sourceFact = sourceFactForExpression(facts, rightText) ||
-      (isTainted(info?.rvalue)
+    const fromExpr = String(rule?.from?.expr || rule?.from?.access_path || '')
+    const matchedFact = sourceFactForExpression(facts, rightText)
+    const sourceMatchesFrom =
+      !fromExpr ||
+      !matchedFact ||
+      textContainsSymbol(fromExpr, matchedFact.symbol) ||
+      textContainsSymbol(matchedFact.symbol, fromExpr) ||
+      String(matchedFact.accessPath || '').includes(fromExpr)
+    const fallbackAllowed =
+      !fromExpr ||
+      target === fromExpr ||
+      textContainsSymbol(rightText, fromExpr) ||
+      textContainsSymbol(rightText, target)
+    const sourceFact =
+      (matchedFact && sourceMatchesFrom) ||
+      (isTainted(info?.rvalue) && fallbackAllowed
         ? {
             fact: ruleFactName(rule.from, 'tainted_symbol'),
             symbol: target,
@@ -587,6 +608,7 @@ function recordGenericAssignment(
       riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence,
+      source: 'ctpc',
     }
     addGenericFact(facts, key, propagated)
     if (propagated.riskKind) {
@@ -749,6 +771,7 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
       riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence: callText,
+      source: 'ctpc',
     }
     addGenericFact(facts, key, propagated)
     if (propagated.riskKind) {
@@ -773,6 +796,7 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
       riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence: callText,
+      source: 'ctpc',
     }
     addGenericFact(facts, key, riskFact)
     addFact(facts.sqlStructureVars, key, riskFact)
@@ -787,7 +811,24 @@ function recordIfCondition(analyzer: any, scope: any, node: any, state: any, inf
   const operator = String(node?.operator || '').replace(/\s/g, '').toLowerCase()
   const hasNotInGuard = hasPattern('if_condition', 'membership_rejection_guard') &&
     (/\bnot\s*in\b/.test(text) || operator === 'notin' || operator === 'not_in')
-  if (!hasNotInGuard) return
+  // 接受式白名单守卫：if <tainted> in {literal set}: return/raise（与 not-in 拒绝式方向相反）
+  // node 是 if 的 test（BinaryExpression），语句体在 node.parent.consequent（JS AST 风格，
+  // 常为 BlockStatement 包裹单条 return），需递归查找 Return/Raise/Throw
+  const parent = node?.parent
+  const consequent = parent && Array.isArray(parent.consequent)
+    ? parent.consequent
+    : (parent?.consequent ? [parent.consequent] : [])
+  const stmtHasReturnOrRaise = (stmt: any): boolean => {
+    if (!stmt) return false
+    const t = String(stmt.type || '')
+    if (t.includes('Return') || t.includes('Raise') || t.includes('Throw')) return true
+    if (Array.isArray(stmt.body)) return stmt.body.some((s: any) => stmtHasReturnOrRaise(s))
+    return false
+  }
+  const bodyHasReturnOrRaise = consequent.some(stmtHasReturnOrRaise)
+  const hasAcceptInGuard = hasPattern('if_condition', 'membership_rejection_guard') &&
+    !hasNotInGuard && (operator === 'in' || operator === 'in_') && bodyHasReturnOrRaise
+  if (!hasNotInGuard && !hasAcceptInGuard) return
   const guardedSymbol = symbolName(node?.left)
   for (const sourceSymbol of facts.taintedSymbols.keys()) {
     if (guardedSymbol && guardedSymbol !== sourceSymbol) continue
@@ -812,6 +853,16 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
   const riskFacts = [...sqlFacts, ...genericRiskFacts]
   const currentSinkRules = rulesForCurrentSink(node, rule)
   const virtualBoundaryRule = currentSinkRules.find((item: any) => item.pattern?.virtual_final_sink)
+  const virtualFromExpr = String(virtualBoundaryRule?.from?.expr || virtualBoundaryRule?.from?.access_path || '')
+  const boundaryRiskFacts = virtualFromExpr
+    ? riskFacts.filter(
+        (fact: any) =>
+          fact.symbol === virtualFromExpr ||
+          textContainsSymbol(fact.symbol || '', virtualFromExpr) ||
+          textContainsSymbol(virtualFromExpr, fact.symbol || '') ||
+          String(fact.accessPath || '').includes(virtualFromExpr)
+      )
+    : []
   const call = callExpressionParts(pretty(node))
   const argIndex = Number(rule?.args?.[0] || 0)
   const sinkArgText = call?.args?.[argIndex] || call?.args?.[0] || ''
@@ -825,8 +876,12 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
       reason: 'ctpc kill condition matched',
       sourceLine: facts.killGuards[0].sourceLine,
     }
-  } else if (sinkArgRiskFact || (virtualBoundaryRule && riskFacts.length > 0)) {
-    const fact = sinkArgRiskFact || riskFacts[0]
+  } else if ((virtualBoundaryRule && evidenceMatchesNode(virtualBoundaryRule, node)) || sinkArgRiskFact || boundaryRiskFacts.length > 0) {
+    const fact = sinkArgRiskFact || boundaryRiskFacts[0] || {
+      riskKind: 'ctpc-virtual-sink',
+      symbol: String(virtualBoundaryRule?.pattern?.virtual_final_sink || virtualBoundaryRule?.to?.expr || rule?.fsig || 'ctpc'),
+      sourceLine: node?.loc?.start?.line || 0,
+    }
     const finalSink = currentSinkRules.find((item: any) => item.pattern?.virtual_final_sink)?.pattern?.virtual_final_sink
       || currentSinkRules.find((item: any) => item.to?.expr)?.to?.expr
       || rule?.fsig

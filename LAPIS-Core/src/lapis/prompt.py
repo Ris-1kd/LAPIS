@@ -58,6 +58,24 @@ Goal:
   static evidence, but only when the Evidence Pack exposes that boundary and
   local final sink.
 
+SINK EDGE REQUIREMENT (MANDATORY):
+- The Evidence Pack exposes the case sink in the "sink" field
+  (file / line / callee / expr).
+- You MUST emit exactly one propagation edge with:
+  event = "sink",
+  pattern.kind = "sink_argument",
+  pattern.callee = the sink callee name from the "sink" field,
+  pattern.argument_index = 0,
+  pattern.virtual_final_sink = the sink callee name from the "sink" field,
+  evidence.file / evidence.line / evidence.code = the sink location from the "sink" field,
+  description = "Sink boundary reached by the repaired access-path chain".
+- If the repaired chain reaches the sink through a different final call
+  (e.g. an attribute call or builtin), set pattern.callee and
+  pattern.virtual_final_sink to that observed final call name instead, and keep
+  evidence pointing at the actual sink file/line.
+- This sink edge is what allows the analyzer to report a forced finding when the
+  repaired chain reaches the sink. Omitting it means the repair cannot be reported.
+
 Return one JSON object with this exact top-level shape. Conditions must be
 machine-readable: use event + pattern + effect fields. Keep natural-language
 explanations only in description/evidence fields.
@@ -1411,6 +1429,23 @@ Goal:
   not produce a finding.
 - Generate one must-kill sample where a guard/sanitizer should prevent the risky
   flow.
+
+MANDATORY CODE SHAPE (the structural validator only recognizes these forms):
+- The attacker-controlled value MUST be produced by a call named exactly
+  `source(...)` (or a stub whose name ends with `_source`, e.g. `user_source()`).
+  Write it as: `d = source()` or `x = user_source()`.
+- The dangerous sink call MUST be a direct call named exactly `sink(...)` or
+  `open(...)`. Do not wrap it inside your own functions that hide the call;
+  call `sink(tainted_value)` directly at top level or inside a small helper
+  that is actually invoked.
+- Keep the semantic structure of the case (the access path / guard / sanitizer
+  the CTPC models), but express source and sink with the stub names above.
+- Example of an acceptable must-flow sample:
+  def source():
+      return ["evil.Class"]
+  d = source()
+  classname = d[0]
+  sink(classname)
 
 Return one JSON object with this exact top-level shape:
 
