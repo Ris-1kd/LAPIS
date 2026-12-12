@@ -1,7 +1,8 @@
 const fs = require('fs')
-const path = require('path')
 const AstUtil = require('../../../util/ast-util')
 const Config = require('../../../config')
+const Matching = require('../../../engine/analyzer/python/common/ccec-matching')
+const { appendCcecDiagnostic } = require('../../../util/ccec-diagnostics')
 
 type CcecDecision = {
   enabled: boolean
@@ -26,6 +27,13 @@ function loadCcec(): any {
   try {
     cachedPath = ccecPath
     cachedCcec = JSON.parse(fs.readFileSync(ccecPath, 'utf8'))
+    const validationMode = cachedCcec?.validation_mode === 'strict' ? 'strict' : 'legacy_compatibility'
+    if (Array.isArray(cachedCcec?.candidate_edges)) {
+      cachedCcec.candidate_edges = cachedCcec.candidate_edges.map((edge: any) => ({
+        ...edge,
+        _lapis_validation_mode: validationMode,
+      }))
+    }
     return cachedCcec
   } catch (error) {
     cachedCcec = null
@@ -48,14 +56,7 @@ function pretty(node: any): string {
 
 function textMatches(text: string, needle: string): boolean {
   if (!text || !needle) return false
-  const compactText = compactCallsiteText(text)
-  const compactNeedle = compactCallsiteText(needle)
-  if (compactText === compactNeedle || compactText.includes(compactNeedle) || compactNeedle.includes(compactText)) {
-    return true
-  }
-  if (text === needle || text.includes(needle) || needle.includes(text)) return true
-  const last = compactNeedle.split('.').pop() || compactNeedle
-  return compactText === last || compactText.includes(last)
+  return Matching.callTokens(compactCallsiteText(text)) === Matching.callTokens(compactCallsiteText(needle))
 }
 
 function compactCallsiteText(value: string): string {
@@ -77,10 +78,6 @@ function generatedFactoryMatches(fsig: string, edge: any): boolean {
   return callee.includes(`${fsig}.<generated`) || callee.includes(`.${fsig}.<generated`)
 }
 
-function looksLikeFinalSink(name: string): boolean {
-  return ['os.system', 'pickle.loads', 'open'].some((sink) => name === sink || name.endsWith(`.${sink}`))
-}
-
 function edgeMatchesSink(edge: any, sinkRule: any, callText: string): boolean {
   if (edge?.virtual_boundary_sink === true) return false
   if ((edge?.boundary_callsite || edge?.boundary || edge?.frontier_callsite) && isVirtualSinkEdge(edge)) return false
@@ -96,30 +93,11 @@ function isVirtualSinkEdge(edge: any, ccec?: any): boolean {
   if (edge.virtual_sink === true || edge.virtual_boundary_sink === true) return true
   const effects = edge.contract?.effects
   if (Array.isArray(effects) && effects.some((effect: any) => effect?.kind === 'add_virtual_sink_edge')) return true
-  if (
-    (edge.boundary_callsite || edge.boundary || edge.frontier_callsite) &&
-    edge.callee_kind === 'rebound_function' &&
-    looksLikeFinalSink(String(edge.callee || '')) &&
-    Array.isArray(effects) &&
-    effects.some((effect: any) => effect?.kind === 'add_call_edge' && effect?.to === edge.callee)
-  ) {
-    return true
-  }
-  const joinedEvidence = Array.isArray(edge.evidence) ? edge.evidence.join('\n') : ''
-  const joinedGuards = Array.isArray(edge.guards) ? edge.guards.join('\n') : ''
-  const direct = (
-    edge.callee_kind === 'builtin_sink' &&
-    (String(edge.caller || '').includes('<generated') ||
-      joinedEvidence.includes('inner function') ||
-      joinedEvidence.includes('factory') ||
-      joinedGuards.includes('generated'))
-  )
-  if (direct) return true
+  if (edge.callee_kind === 'builtin_sink') return true
   const edges = Array.isArray(ccec?.candidate_edges) ? ccec.candidate_edges : []
-  return (
-    edge.callee_kind === 'materialized_factory_method' &&
-    edges.some((next: any) => next.callee_kind === 'builtin_sink' && next.caller === edge.callee)
-  )
+  const chain = Matching.declaredChain(edges, edge)
+  return edge.callee_kind === 'materialized_factory_method' && chain.length > 1 &&
+    chain[chain.length - 1].callee_kind === 'builtin_sink'
 }
 
 function edgeMatchesVirtualBoundary(edge: any, ccec: any, sinkRule: any, callText: string): boolean {
@@ -132,8 +110,7 @@ function edgeMatchesVirtualBoundary(edge: any, ccec: any, sinkRule: any, callTex
 
 function chainEdges(ccec: any, edge: any): any[] {
   const edges = Array.isArray(ccec?.candidate_edges) ? ccec.candidate_edges : []
-  const next = edges.find((candidate: any) => candidate.caller === edge?.callee && candidate.callee_kind === 'builtin_sink')
-  return next ? [edge, next] : [edge]
+  return Matching.declaredChain(edges, edge)
 }
 
 function finalSinkFromChain(ccec: any, edge: any): string | undefined {
@@ -199,23 +176,10 @@ function buildTraces(edge: any, node: any, ccec?: any): any[] {
   return traces
 }
 
-function boundaryTargetLine(boundary: string): number | null {
-  const m = String(boundary || '').match(/(?:^|[\/])([\w.-]+\.py):(\d+)(?::\d+)?\s/)
-  if (!m) return null
-  return parseInt(m[2], 10)
-}
-
-function edgeMatchesBoundary(edge: any, ccec: any, callText: string, node?: any): boolean {
+function edgeMatchesBoundary(edge: any, ccec: any, callText: string, node: any): boolean {
   if (!isVirtualSinkEdge(edge, ccec)) return false
-  const boundary = edge.boundary_callsite || edge.boundary || edge.frontier_callsite
-  if (typeof boundary === 'string') {
-    const targetLine = boundaryTargetLine(boundary)
-    if (targetLine !== null && node && node?.loc?.start?.line && node.loc.start.line !== targetLine) {
-      return false
-    }
-    if (textMatches(callText, boundary)) return true
-  }
-  return typeof edge.callsite === 'string' && textMatches(callText, edge.callsite)
+  const boundary = edge.boundary_callsite || edge.boundary || edge.frontier_callsite || edge.callsite
+  return Matching.boundaryMatches(node, callText, boundary, edge) && Matching.guardDecision(edge, node).passed
 }
 
 function evaluatePythonBoundary(node: any): CcecDecision {
@@ -225,7 +189,8 @@ function evaluatePythonBoundary(node: any): CcecDecision {
   }
   const edges = Array.isArray(ccec.candidate_edges) ? ccec.candidate_edges : []
   const callText = pretty(node)
-  const matched = edges.find((edge: any) => edgeMatchesBoundary(edge, ccec, callText, node))
+  const candidates = edges.filter((edge: any) => edgeMatchesBoundary(edge, ccec, callText, node))
+  const matched = candidates.length === 1 ? candidates[0] : undefined
   let decision: CcecDecision
   if (matched) {
     decision = {
@@ -245,7 +210,7 @@ function evaluatePythonBoundary(node: any): CcecDecision {
       enabled: true,
       matched: false,
       action: 'none',
-      reason: 'no ccec boundary matched current call',
+      reason: candidates.length > 1 ? 'ambiguous ccec boundaries' : 'no ccec boundary matched current call',
     }
   }
   appendDiagnostics(decision, node, { fsig: decision.finalSink || '<ccec-boundary>' }, matched)
@@ -259,8 +224,13 @@ function evaluatePythonSink(node: any, rule: any): CcecDecision {
   }
   const edges = Array.isArray(ccec.candidate_edges) ? ccec.candidate_edges : []
   const callText = pretty(node)
-  const matched = edges.find((edge: any) => edgeMatchesSink(edge, rule, callText))
-    || edges.find((edge: any) => edgeMatchesVirtualBoundary(edge, ccec, rule, callText))
+  const candidates = edges.filter((edge: any) => {
+    const boundary = edge.boundary_callsite || edge.boundary || edge.frontier_callsite
+    if (boundary && !Matching.boundaryMatches(node, callText, boundary, edge)) return false
+    return Matching.guardDecision(edge, node).passed &&
+      (edgeMatchesSink(edge, rule, callText) || edgeMatchesVirtualBoundary(edge, ccec, rule, callText))
+  })
+  const matched = candidates.length === 1 ? candidates[0] : undefined
   let decision: CcecDecision
   if (matched) {
     decision = {
@@ -278,7 +248,7 @@ function evaluatePythonSink(node: any, rule: any): CcecDecision {
       enabled: true,
       matched: false,
       action: 'none',
-      reason: 'no ccec edge matched current sink',
+      reason: candidates.length > 1 ? 'ambiguous ccec sink edges' : 'no ccec edge matched current sink',
     }
   }
   appendDiagnostics(decision, node, rule, matched)
@@ -288,7 +258,6 @@ function evaluatePythonSink(node: any, rule: any): CcecDecision {
 function appendDiagnostics(decision: CcecDecision, node: any, rule: any, edge: any): void {
   if (!Config.reportDir) return
   try {
-    fs.mkdirSync(Config.reportDir, { recursive: true })
     const diagnostic = {
       file: node?.loc?.sourcefile,
       line: node?.loc?.start?.line,
@@ -297,12 +266,9 @@ function appendDiagnostics(decision: CcecDecision, node: any, rule: any, edge: a
       matched: decision.matched,
       reason: decision.reason,
       edge: edge || null,
+      guardVerification: edge?.guard_predicates ? 'structured' : 'legacy_prose_not_verified',
     }
-    fs.appendFileSync(
-      path.join(Config.reportDir, 'lapis-ccec-diagnostics.jsonl'),
-      JSON.stringify(diagnostic) + '\n',
-      'utf8'
-    )
+    appendCcecDiagnostic(Config.reportDir, 'lapis-ccec-diagnostics.jsonl', diagnostic)
   } catch (error) {
     // Diagnostics must never affect analysis.
   }

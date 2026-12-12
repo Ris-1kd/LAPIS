@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lapis.local/schema/ccec-candidates.v1.schema.json",
+  "title": "LAPIS Candidate Call-Edge Contract v1",
+  "type": "object",
+  "required": ["schema_version", "validation_mode", "candidate_edges"],
+  "properties": {
+    "schema_version": {"const": "lapis.ccec_candidates.v1"},
+    "validation_mode": {"enum": ["strict", "legacy_compatibility"]},
+    "contract_purpose": {"enum": ["repair", "validation_sample"], "default": "repair", "description": "validation_sample is reserved for isolated runtime fixtures whose false guards or true kill predicates are intentional."},
+    "case_id": {"type": ["string", "null"]},
+    "candidate_edges": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/edge"}
+    }
+  },
+  "$defs": {
+    "location": {
+      "type": "object",
+      "required": ["file", "line"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1, "description": "Repository-relative POSIX path"},
+        "line": {"type": "integer", "minimum": 1, "description": "One-based line"},
+        "column": {"type": "integer", "minimum": 0, "description": "Zero-based column"},
+        "expr": {"type": "string", "description": "Original source expression for audit. Strict runtime identity uses location plus executable structural guards; legacy contracts still token-match this text."},
+        "function": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": true
+    },
+    "target": {
+      "allOf": [
+        {"$ref": "#/$defs/location"},
+        {
+          "required": ["function"],
+          "properties": {
+            "end_line": {"type": "integer", "minimum": 1}
+          }
+        }
+      ]
+    },
+    "predicate": {
+      "type": "object",
+      "required": ["fact", "op", "value"],
+      "properties": {
+        "fact": {
+          "enum": ["callee_symbol", "receiver_symbol", "receiver_member", "callee_member", "argument_count", "source_file", "source_line", "source_column", "enclosing_function"]
+        },
+        "op": {"enum": ["eq", "neq"]},
+        "value": {"type": ["string", "integer"]}
+      },
+      "additionalProperties": false
+    },
+    "edge": {
+      "type": "object",
+      "required": ["edge_id", "caller", "callsite", "callee", "callee_kind", "boundary_callsite", "confidence", "guards", "guard_evidence", "evidence"],
+      "properties": {
+        "edge_id": {"type": "string", "minLength": 1},
+        "caller": {"type": "string", "minLength": 1},
+        "callsite": {"type": "string", "minLength": 1},
+        "callee": {"type": "string", "minLength": 1},
+        "callee_kind": {"enum": ["real_function", "rebound_function", "callback", "materialized_factory_method", "builtin_sink"]},
+        "boundary_callsite": {"$ref": "#/$defs/location"},
+        "target": {"$ref": "#/$defs/target"},
+        "confidence": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "guards": {"type": "array", "items": {"type": "string"}},
+        "guard_evidence": {"type": "array", "items": {"type": "object"}},
+        "evidence": {"type": "array", "items": {"type": "string"}},
+        "guard_predicates": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/predicate"}},
+        "kill_predicates": {"type": "array", "items": {"$ref": "#/$defs/predicate"}},
+        "virtual_sink": {"type": "boolean"},
+        "virtual_boundary_sink": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

@@ -58,24 +58,6 @@ Goal:
   static evidence, but only when the Evidence Pack exposes that boundary and
   local final sink.
 
-SINK EDGE REQUIREMENT (MANDATORY):
-- The Evidence Pack exposes the case sink in the "sink" field
-  (file / line / callee / expr).
-- You MUST emit exactly one propagation edge with:
-  event = "sink",
-  pattern.kind = "sink_argument",
-  pattern.callee = the sink callee name from the "sink" field,
-  pattern.argument_index = 0,
-  pattern.virtual_final_sink = the sink callee name from the "sink" field,
-  evidence.file / evidence.line / evidence.code = the sink location from the "sink" field,
-  description = "Sink boundary reached by the repaired access-path chain".
-- If the repaired chain reaches the sink through a different final call
-  (e.g. an attribute call or builtin), set pattern.callee and
-  pattern.virtual_final_sink to that observed final call name instead, and keep
-  evidence pointing at the actual sink file/line.
-- This sink edge is what allows the analyzer to report a forced finding when the
-  repaired chain reaches the sink. Omitting it means the repair cannot be reported.
-
 Return one JSON object with this exact top-level shape. Conditions must be
 machine-readable: use event + pattern + effect fields. Keep natural-language
 explanations only in description/evidence fields.
@@ -196,12 +178,18 @@ def _oracle_safe_sink_dependency(dependency: dict[str, Any] | None) -> dict[str,
     }
 
 
-def _oracle_safe_structure(structure: dict[str, Any] | None) -> dict[str, Any] | None:
+def _oracle_safe_structure(structure: dict[str, Any] | None, limits: dict[str, int] | None = None) -> dict[str, Any] | None:
     if not structure:
         return None
     items = structure.get("items") or {}
     connectivity_candidates = items.get("connectivity_candidates") or []
     scoped = items.get("scoped_function_evidence") or {}
+    limits = limits or {}
+    def budget(key: str, default: int) -> int:
+        value = limits.get(key, default)
+        if type(value) is not int or not 1 <= value <= 500:
+            raise ValueError(f"CCEC evidence limit {key} must be an integer in [1, 500]")
+        return value
 
     def compact_candidate(candidate: dict[str, Any]) -> dict[str, Any]:
         definitions = candidate.get("sink_reaching_definitions") or []
@@ -214,10 +202,12 @@ def _oracle_safe_structure(structure: dict[str, Any] | None) -> dict[str, Any] |
                 int(definitions[index].get("line") or 0),
             ),
         )
-        selected_indexes = ranked_indexes[:2]
+        selected_indexes = ranked_indexes[:budget("definitions", 2)]
         return {
             "kind": candidate.get("kind"),
             "boundary_callsite": candidate.get("boundary_callsite"),
+            "baseline_reachability": candidate.get("baseline_reachability"),
+            "observed_guard_facts": candidate.get("observed_guard_facts"),
             "suggested_materialized_edges": [
                 materialized[index] for index in selected_indexes if index < len(materialized)
             ],
@@ -235,20 +225,36 @@ def _oracle_safe_structure(structure: dict[str, Any] | None) -> dict[str, Any] |
             "reason": candidate.get("reason"),
         }
 
-    def boundary_priority(candidate: dict[str, Any]) -> tuple[int, str, int]:
+    def boundary_priority(candidate: dict[str, Any]) -> tuple[int, int, str, int]:
         boundary = candidate.get("boundary_callsite") or {}
-        callee = str(boundary.get("callee_symbol") or "")
-        priority = 0 if callee.startswith("conn.") else 1 if callee.startswith("http.") else 2
-        return priority, str(boundary.get("file") or ""), int(boundary.get("line") or 0)
+        reachability = candidate.get("baseline_reachability") or {}
+        # The first useful repair boundary must already have a reachable caller.
+        # Within the same reachability class, prefer independently derived short
+        # sink paths rather than API names.
+        reachability_priority = (
+            0 if reachability.get("boundary_observed") and not reachability.get("boundary_resolved")
+            else 1 if reachability.get("caller_reachable") and not reachability.get("boundary_resolved")
+            else 2 if reachability.get("boundary_resolved")
+            else 3
+        )
+        paths = [len(d["sink_path"]) for d in candidate.get("sink_reaching_definitions", [])
+                 if d.get("sink_path")]
+        priority = min(paths) if paths else 10**9
+        return reachability_priority, priority, str(boundary.get("file") or ""), int(boundary.get("line") or 0)
 
-    selected_candidates = sorted(connectivity_candidates, key=boundary_priority)[:5]
+    selected_candidates = sorted(connectivity_candidates, key=boundary_priority)[:budget("candidates", 5)]
 
     return {
         "available": structure.get("available"),
         "kinds": structure.get("kinds", []),
         "connectivity_candidates": [compact_candidate(candidate) for candidate in selected_candidates],
-        "scoped_calls": (scoped.get("calls") or [])[:10],
-        "scoped_functions": (scoped.get("functions") or [])[:20],
+        "scoped_calls": (scoped.get("calls") or [])[:budget("calls", 10)],
+        "scoped_functions": (scoped.get("functions") or [])[:budget("functions", 20)],
+        "evidence_counts": {
+            "calls_available": len(scoped.get("calls") or []),
+            "functions_available": len(scoped.get("functions") or []),
+            "candidates_available": len(connectivity_candidates),
+        },
         "note": (
             "Only scoped AST facts and automatically detected connectivity candidates are exposed. "
             "Case metadata summaries/frontier arrays are omitted in oracle-safe mode."
@@ -862,7 +868,12 @@ def _suggest_dynamic_virtual_edges(
                 "edge_id": f"{attribute_name.strip('_') or 'dynamic'}-boundary-to-materialized-{inner.get('name')}-line-{inner.get('line')}",
                 "caller": caller,
                 "callsite": boundary_callsite,
-                "boundary_callsite": boundary_callsite,
+                "boundary_callsite": {
+                    "file": file_name,
+                    "line": line,
+                    "function": enclosing,
+                    "expr": boundary_callsite,
+                },
                 "callee": generated,
                 "callee_kind": "materialized_factory_method",
                 "target": {
@@ -873,6 +884,15 @@ def _suggest_dynamic_virtual_edges(
                 },
                 "confidence": 0.91,
                 "guards": guards,
+                "guard_predicates": [
+                    {"fact": "source_file", "op": "eq", "value": file_name},
+                    {"fact": "source_line", "op": "eq", "value": line},
+                    *(
+                        [{"fact": "callee_symbol", "op": "eq", "value": callback_symbol}]
+                        if callback_symbol else []
+                    ),
+                ],
+                "kill_predicates": [],
                 "guard_evidence": guard_evidence,
                 "evidence": [
                     f"{file_name}:{observed_callsite.get('getattr_line') or line} obtains {attribute_name} with getattr",
@@ -918,6 +938,12 @@ def _suggest_dynamic_virtual_edges(
                 "edge_id": f"{attribute_name.strip('_') or 'dynamic'}-generated-method-to-{sink_call['callee'].replace('.', '-')}",
                 "caller": generated,
                 "callsite": sink_call["expr"],
+                "boundary_callsite": {
+                    "file": branch.get("file"),
+                    "line": sink_call.get("line"),
+                    "function": inner.get("name"),
+                    "expr": sink_call.get("expr"),
+                },
                 "callee": sink_call["callee"],
                 "callee_kind": "builtin_sink",
                 "confidence": 0.94,
@@ -925,6 +951,12 @@ def _suggest_dynamic_virtual_edges(
                     f"generated {attribute_name} body contains {sink_call['callee']}",
                     f"the configured final sink fsig is {sink_call['callee']}",
                 ],
+                "guard_predicates": [
+                    {"fact": "callee_symbol", "op": "eq", "value": sink_call["callee"]},
+                    {"fact": "source_file", "op": "eq", "value": branch.get("file")},
+                    {"fact": "source_line", "op": "eq", "value": sink_call.get("line")},
+                ],
+                "kill_predicates": [],
                 "guard_evidence": [
                     {
                         "condition": f"generated {attribute_name} reaches final sink {sink_call['callee']}",
@@ -1098,7 +1130,7 @@ def _compact_oracle_safe_ccec_payload(
                     "dangling_edge_samples": (callgraph.get("dangling_edge_samples") or [])[:2],
                 },
             },
-            "local_structure_evidence": _oracle_safe_structure(gate.get("local_structure_evidence")),
+            "local_structure_evidence": _oracle_safe_structure(gate.get("local_structure_evidence"), case.get("ccec_evidence_limits")),
             "negative_evidence": gate.get("negative_evidence"),
             "explosion_risk": gate.get("explosion_risk"),
             "decision_reason": gate.get("decision_reason"),
@@ -1178,6 +1210,12 @@ Goal:
 - Every guard must be derived from baseline/static evidence and must include
   derived_from + evidence. Do not use benchmark oracle, known final chain, or
   case metadata breakpoint fields to create guards.
+- At one boundary_callsite, emit at most one target unless executable
+  guard_predicates make the alternatives mutually exclusive using facts the
+  consumer can observe. Natural-language receiver-type guards do not
+  disambiguate targets. If no supported fact separates alternatives, select an
+  evidence-supported strict subset or return no edge; never rely on confidence
+  or candidate ordering as runtime dispatch.
 - Keep candidates inside the observed callee universe or explicitly mark
   materialized factory-generated callees.
 - If static_call_evidence.suggested_virtual_edges is non-empty, candidate_edges
@@ -1188,6 +1226,15 @@ Goal:
   synthesize CCEC edges from those automatically extracted AST facts. Treat
   module rebinding / guarded fallback definitions as callgraph connectivity
   evidence, not CTPC propagation evidence.
+- Prefer candidates whose baseline_reachability.boundary_observed is true,
+  followed by candidates whose caller_reachable is true. A candidate whose
+  caller is not reachable cannot be the first repair edge. Do not emit an
+  orphan chain made only of unreachable downstream boundaries when a reachable
+  unresolved boundary is exposed.
+- Do not emit CCEC for a candidate whose baseline_reachability.boundary_resolved
+  is true: the baseline already materialized that call target. Select the first
+  observed-but-unresolved boundary, rerun, and then repair newly reachable
+  downstream boundaries in a later iteration.
 - If a connectivity candidate exposes suggested_materialized_edges, prefer a
   real/materialized rebound edge to the concrete target function definition
   (callee like module.function#line_N, callee_kind=rebound_function) over a
@@ -1202,12 +1249,40 @@ Goal:
   generation is handled by a separate validator stage.
 - If Gap Diagnosis reports possible_propagation_gap, repair only call edges
   first. Mark dataflow as pending until the post-CCEC rerun confirms it.
+- Encode executable guard_predicates using op=eq or op=neq and facts
+  callee_symbol, receiver_symbol, receiver_member, callee_member, argument_count (number of
+  syntactic call arguments), source_file, source_line, source_column, or
+  enclosing_function.
+  When a connectivity candidate provides observed_guard_facts, copy only
+  applicable facts and their values exactly into guard_predicates. Never put
+  the callee_member value into receiver_member. callee_symbol is allowed only
+  when the consumer can observe an exact dotted
+  identifier such as utils.load or client.validate. Never use ellipses,
+  wildcards, inferred runtime types, or display strings such as
+  factory(...).validate. For calls on a call-result or another non-symbolic
+  receiver, use receiver_member for the immediate identifier/member to the left
+  of the final callee: client in client.validate, self in self._run_command,
+  PackageIndex in PackageIndex()._download_url, and workbooks in
+  factory(...).workbooks.validate. The exact method name belongs in
+  callee_member. A simple lexical receiver such as client, self, backend, or
+  handler need not equal the target module basename; its target must instead
+  be supported by the exposed type/assignment/candidate evidence. A nested
+  selector such as workbooks must remain consistent with the exposed target
+  owner. Never attach the same receiver selector guard to contradictory targets.
+  Every positive guard must evaluate true for its declared boundary_callsite.
+  kill_predicates use the same format: any true kill suppresses this edge.
+  Unsupported or unknown predicates fail closed. Keep richer natural-language
+  conditions in guard_evidence as unverified evidence; do not claim they were executed.
+  Target file/line/function must identify a real definition for real_function,
+  rebound_function, callback, and non-virtual materialized_factory_method
+  edges. Do not use placeholder zero lines or confidence.
 {oracle_safe_note}
 
 Return one JSON object with this exact top-level shape:
 
 {{
   "schema_version": "lapis.ccec_candidates.v1",
+  "validation_mode": "strict",
   "case_id": "string",
   "gap_type": "connectivity_gap",
   "repair_branch": "ccec | ccec_then_ctpc",
@@ -1219,12 +1294,14 @@ Return one JSON object with this exact top-level shape:
       "edge_id": "string",
       "caller": "string",
       "callsite": "string",
-      "boundary_callsite": "string | optional, required for virtual/materialized boundary edges",
+      "boundary_callsite": {{"file": "repository-relative path", "line": 1, "function": "optional enclosing function", "expr": "original source call expression for audit; runtime identity uses location plus executable structural guards"}},
       "callee": "string",
       "callee_kind": "real_function | materialized_factory_method | callback | rebound_function | builtin_sink",
-      "target": {{"file": "string", "line": 0, "function": "string", "args": ["string"]}},
-      "confidence": 0.0,
+      "target": {{"file": "repository-relative path", "line": 1, "function": "string", "args": ["string"]}},
+      "confidence": 0.8,
       "guards": ["string"],
+      "guard_predicates": [{{"fact": "receiver_member", "op": "eq", "value": "exact immediate receiver member"}}, {{"fact": "callee_member", "op": "eq", "value": "exact observed member name"}}, {{"fact": "source_line", "op": "eq", "value": 1}}],
+      "kill_predicates": [],
       "guard_evidence": [
         {{
           "condition": "string",
@@ -1265,6 +1342,9 @@ Important distinction:
 - They must not contain CTPC dataflow propagation edges.
 - must / must-not / must-kill validation samples are produced later by the
   validator, not by this candidate synthesis prompt.
+- line is one-based and column, when present, is zero-based. boundary_callsite
+  is always a structured object in v1. target may be omitted only for a
+  builtin_sink or an explicitly virtual sink edge.
 
 Evidence:
 
@@ -1430,22 +1510,25 @@ Goal:
 - Generate one must-kill sample where a guard/sanitizer should prevent the risky
   flow.
 
-MANDATORY CODE SHAPE (the structural validator only recognizes these forms):
-- The attacker-controlled value MUST be produced by a call named exactly
-  `source(...)` (or a stub whose name ends with `_source`, e.g. `user_source()`).
-  Write it as: `d = source()` or `x = user_source()`.
-- The dangerous sink call MUST be a direct call named exactly `sink(...)` or
-  `open(...)`. Do not wrap it inside your own functions that hide the call;
-  call `sink(tainted_value)` directly at top level or inside a small helper
-  that is actually invoked.
-- Keep the semantic structure of the case (the access path / guard / sanitizer
-  the CTPC models), but express source and sink with the stub names above.
-- Example of an acceptable must-flow sample:
-  def source():
-      return ["evil.Class"]
-  d = source()
-  classname = d[0]
-  sink(classname)
+Runtime requirements:
+- Each sample must have one reachable top-level driver (not a class method). Put
+  that driver after helper functions/classes so automated rule generation can
+  select it as the entrypoint.
+- The must-flow driver must call the configured source and reach the configured
+  sink through every required CTPC pattern.
+- The must-not-flow driver must call the source but must remove at least one
+  machine-observable prerequisite of the CTPC before the sink. Do not copy the
+  must-flow chain into another function, do not rely only on changing a string
+  literal or mapping placeholder, and do not merely make the risky function a
+  different entrypoint.
+- The must-kill driver must call the source and use a statically decidable guard
+  or sanitizer that prevents the dangerous sink path. If the CTPC declares no
+  kill_conditions, do not pretend that an undeclared runtime predicate is a CTPC
+  kill condition: make the guarded risky call unreachable and keep any executed
+  sink input independent of the source.
+- Inspect the actual CTPC implementation vocabulary. Negative samples must not
+  still satisfy the same dict-key, percent-format, constructor, path, or sink
+  shapes as must-flow.
 
 Return one JSON object with this exact top-level shape:
 

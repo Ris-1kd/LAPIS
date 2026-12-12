@@ -359,10 +359,11 @@ function fillSourceScope(fclos: any, sourceScope: any): void {
 
   // 确定函数名（处理匿名函数）
   let scpFunc
-  if (fclos.ast?.node?.name?.includes('<anonymous')) {
+  const rawName = fclos.ast?.node?.name
+  if (typeof rawName === 'string' && rawName.includes('<anonymous')) {
     scpFunc = getAnonymousFunctionName(fclos)
   } else {
-    scpFunc = fclos.ast?.node?.id?.name
+    scpFunc = fclos.ast?.node?.id?.name ?? rawName
   }
 
   // 获取函数定义位置信息

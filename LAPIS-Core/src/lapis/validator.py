@@ -203,6 +203,26 @@ def analyze_validation_code(path: Path) -> dict[str, Any]:
                 formatted_query_vars.add(target)
                 evidence.append({"kind": "percent_format_mapping_key", "line": stmt.lineno, "expr": _segment(text, stmt)})
 
+    # Mapping-preserving helpers commonly return a dict comprehension directly
+    # instead of assigning it first (for example PyMySQL ``_escape_args``).
+    # Treat that return value as the contract's ``$return`` access path so
+    # structural coverage agrees with the runtime CTPC consumer.
+    for node in ast.walk(module):
+        if not isinstance(node, ast.Return) or not isinstance(node.value, ast.DictComp):
+            continue
+        source_dicts = {
+            _name(generator.iter.func.value)
+            for generator in node.value.generators
+            if isinstance(generator.iter, ast.Call)
+            and isinstance(generator.iter.func, ast.Attribute)
+            and generator.iter.func.attr == "items"
+        }
+        if source_dicts.intersection(dict_vars_with_tainted_key) and _names_in(node.value.key):
+            escaped_vars_preserving_keys.add("$return")
+            evidence.append(
+                {"kind": "dict_comprehension_key_preserved", "line": node.lineno, "expr": _segment(text, node)}
+            )
+
     for node in ast.walk(module):
         if isinstance(node, ast.Call):
             call_name = _name(node.func)
@@ -308,7 +328,6 @@ def _edge_coverage(ctpc: dict[str, Any], sample_analyses: dict[str, dict[str, An
             "path_join_keep_filename",
             "filesystem_path_assignment",
             "filesystem_sink_argument",
-            "sink_argument",
         }:
             filesystem_features = features.get("filesystem_features") or {}
             covered = bool(
@@ -317,6 +336,16 @@ def _edge_coverage(ctpc: dict[str, Any], sample_analyses: dict[str, dict[str, An
                 or any(filesystem_features.values())
             )
             reason = "filesystem validation sample propagates source-derived filename/path into sink argument"
+        elif edge_kind == "sink_argument":
+            covered = bool(
+                features.get("sink_hit")
+                and (
+                    features.get("formatted_query_vars")
+                    or features.get("filesystem_sink_hit")
+                    or features.get("filesystem_path_vars")
+                )
+            )
+            reason = "validation sample carries a contract-derived risk value into the configured sink argument"
         coverage.append(
             {
                 "edge_id": edge.get("edge_id"),
@@ -414,66 +443,92 @@ def build_yasa_validation_rules(validation_dir: Path, out_dir: Path) -> dict[str
 
     out_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
-    for sample in REQUIRED_SAMPLES:
-        sample_dir = validation_dir / sample
-        case_path = sample_dir / "case.py"
-        if not case_path.exists():
-            raise FileNotFoundError(case_path)
-        module = ast.parse(case_path.read_text(encoding="utf-8"))
-        function_names = [node.name for node in ast.walk(module) if isinstance(node, ast.FunctionDef)]
-        source_fsig = next((name for name in function_names if name == "source" or name.endswith("_source")), "source")
-        entrypoint = "test" if "test" in function_names else ("main" if "main" in function_names else None)
-        sink_fsig = "sink"
-        sink_arg = "0"
-        for node in ast.walk(module):
-            if not isinstance(node, ast.Call):
-                continue
-            call_name = _name(node.func)
-            if call_name in {"_query", "self._query"}:
-                sink_fsig = "_query"
-                sink_arg = "0"
-                break
-            if call_name == "open":
-                sink_fsig = "open"
-                sink_arg = "0"
-                break
-        rule = [
-            {
-                "checkerIds": ["taint_flow_python_input_inner"],
-                "sources": {
-                    "FuncCallReturnValueTaintSource": [
+    sample_names = (
+        ("must-link", "must-not-link", "must-kill")
+        if (validation_dir / "must-link").exists()
+        else tuple(REQUIRED_SAMPLES)
+    )
+    for sample in sample_names:
+        sample_root = validation_dir / sample
+        nested = [path for path in sorted(sample_root.iterdir()) if path.is_dir()] if sample_root.exists() else []
+        sample_dirs = nested or [sample_root]
+        for sample_dir in sample_dirs:
+            runtime_dir = sample_dir / "runtime" if (sample_dir / "runtime" / "case.py").exists() else sample_dir
+            case_path = runtime_dir / "case.py"
+            if not case_path.exists():
+                raise FileNotFoundError(case_path)
+            module = ast.parse(case_path.read_text(encoding="utf-8"))
+            function_names = [node.name for node in ast.walk(module) if isinstance(node, ast.FunctionDef)]
+            top_level_functions = [
+                node.name for node in module.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            ]
+            source_fsig = next((name for name in function_names if name == "source" or name.endswith("_source")), "source")
+            entrypoint_candidates = [name for name in top_level_functions if name != source_fsig]
+            entrypoint = (
+                "test"
+                if "test" in top_level_functions
+                else "main"
+                if "main" in top_level_functions
+                else entrypoint_candidates[-1]
+                if entrypoint_candidates
+                else function_names[-1]
+            )
+            sink_fsig = "sink"
+            sink_arg = "0"
+            for node in ast.walk(module):
+                if not isinstance(node, ast.Call):
+                    continue
+                call_name = _name(node.func)
+                if call_name in {"_query", "self._query"}:
+                    # YASA's Python call sink matcher distinguishes an
+                    # explicit receiver expression from the bare method name.
+                    # Preserve the form present in the validation program so
+                    # ``self._query(...)`` is actually matched at runtime.
+                    sink_fsig = call_name
+                    sink_arg = "0"
+                    break
+                if call_name == "open":
+                    sink_fsig = "open"
+                    sink_arg = "0"
+                    break
+            rule = [
+                {
+                    "checkerIds": ["taint_flow_python_input_inner"],
+                    "sources": {
+                        "FuncCallReturnValueTaintSource": [
+                            {
+                                "fsig": source_fsig,
+                                "values": ["0"],
+                                "scopeFile": "all",
+                                "scopeFunc": "all",
+                            }
+                        ]
+                    },
+                    "sinks": {
+                        "FuncCallTaintSink": [
+                            {
+                                "args": [sink_arg],
+                                "attribute": f"lapis-{sample}-sink",
+                                "fsig": sink_fsig,
+                            }
+                        ]
+                    },
+                    "entrypoints": [
                         {
-                            "fsig": source_fsig,
-                            "values": ["0"],
-                            "scopeFile": "all",
-                            "scopeFunc": "all",
+                            "filePath": "/case.py",
+                            "functionName": entrypoint,
+                            "attribute": f"lapis-{sample}",
                         }
-                    ]
-                },
-                "sinks": {
-                    "FuncCallTaintSink": [
-                        {
-                            "args": [sink_arg],
-                            "attribute": f"lapis-{sample}-sink",
-                            "fsig": sink_fsig,
-                        }
-                    ]
-                },
-                "entrypoints": [
-                    {
-                        "filePath": "/case.py",
-                        "attribute": f"lapis-{sample}",
-                        **({"functionName": entrypoint} if entrypoint else {}),
-                    }
-                ],
-                "outputAtTaint": {
-                    "traceStrategy": "full",
-                },
-            }
-        ]
-        out_path = out_dir / f"{sample}.json"
-        out_path.write_text(json.dumps(rule, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        written[sample] = out_path
+                    ],
+                    "outputAtTaint": {
+                        "traceStrategy": "full",
+                    },
+                }
+            ]
+            out_path = out_dir / sample / f"{sample_dir.name}.json"
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(rule, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            written[f"{sample}/{sample_dir.name}"] = out_path
     return written
 
 

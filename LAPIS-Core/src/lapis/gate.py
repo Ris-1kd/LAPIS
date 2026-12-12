@@ -60,6 +60,9 @@ def summarize_callgraph(callgraph_path: Path | None, max_samples: int = 25) -> d
     callgraph = load_json(callgraph_path)
     nodes = callgraph.get("nodes", {}) or {}
     edges = callgraph.get("edges", {}) or {}
+    # Exported contract declarations are not observed analysis edges.
+    nodes = {k: v for k, v in nodes.items() if not isinstance(v, dict) or not v.get("lapisCcec")}
+    edges = {k: v for k, v in edges.items() if not isinstance(v, dict) or not v.get("lapisCcec")}
     symbolic_ids = {node_id for node_id, node in nodes.items() if isinstance(node, dict) and _is_symbolic_node(node)}
     dangling_edges = [
         edge
@@ -171,26 +174,34 @@ def _decide_gate(
     explosion_risk: dict[str, Any],
     declared_repair_branch: str | None = None,
     evidence: dict[str, Any] | None = None,
+    static_ccec_evidence: dict[str, Any] | None = None,
 ) -> tuple[str, list[str]]:
     reasons: list[str] = []
     if baseline["complete_taint_path_found"]:
         return "already_reported", ["baseline already produced a finding"]
     if not baseline["source_hit"]:
-        return "true_negative", ["source was not marked by baseline"]
+        return "deferred", ["source was not marked; inspect source rules and frontend evidence before repair"]
     if not baseline["sink_hit"]:
         branch = declared_repair_branch or ""
         sink_anchor = (evidence or {}).get("sink") or {}
         source_anchor = (evidence or {}).get("source") or {}
-        if (
-            branch in {"ccec", "ccec_then_ctpc"}
-            and bool(source_anchor.get("matches_anchor"))
-            and bool(sink_anchor.get("matches_anchor"))
+        extracted_candidates = bool((local_structure.get("items") or {}).get("connectivity_candidates"))
+        static_support = bool(
+            static_ccec_evidence
+            and (
+                static_ccec_evidence.get("suggested_virtual_edges")
+                or static_ccec_evidence.get("candidate_definitions")
+                or static_ccec_evidence.get("observed_callsite")
+            )
+        )
+        if branch.startswith("ccec") and (extracted_candidates or static_support) and (
+            bool(source_anchor.get("matches_anchor")) and bool(sink_anchor.get("matches_anchor"))
         ):
             return "candidate_fn", [
                 "final sink anchor exists in source but was not matched by baseline",
-                f"declared repair branch is {branch}, so treat this as a callgraph/connectivity candidate",
+                "independently extracted static connectivity evidence supports a CCEC attempt",
             ]
-        return "true_negative", ["sink was not matched by baseline"]
+        return "deferred", ["sink was not matched and no concrete connectivity candidate is available"]
     if not baseline["call_context_related"]:
         return "infeasible", ["source and sink do not share an observed entrypoint/call context"]
     if negative_evidence and not symbolic_present and not local_structure.get("available"):
@@ -220,6 +231,16 @@ def build_evidence_gate_report(
     case_path = case_path.resolve()
     case_dir = case_path.parent
     case = load_json(case_path)
+    static_case = dict(case)
+    for key in ("dataset_dir", "rule_file"):
+        resolved = _resolve_case_file(case_dir, static_case.get(key))
+        if resolved is not None:
+            static_case[key] = str(resolved.resolve())
+    # Use the same oracle-blind AST extractor as CCEC planning.  Previously the
+    # gate ignored this evidence and could stop before a valid repair candidate
+    # was ever generated.
+    from .prompt import _static_ccec_evidence
+    static_ccec_evidence = _static_ccec_evidence(static_case)
     baseline_path = baseline_summary_path or _resolve_case_file(case_dir, case["baseline_summary"])
     if baseline_path is None:
         raise ValueError("case.json must contain baseline_summary")
@@ -229,6 +250,23 @@ def build_evidence_gate_report(
     evidence_file = evidence_path or _resolve_case_file(case_dir, "evidence/evidence_pack.json")
     evidence = load_json(evidence_file) if evidence_file and evidence_file.exists() else None
     cg_file = callgraph_path or _resolve_case_file(case_dir, case.get("callgraph"))
+    # Re-evaluate candidate reachability on every post-CCEC callgraph.  The
+    # static candidates remain oracle-blind, while their reachable/unresolved
+    # ordering must evolve after each consumed repair edge.
+    if evidence and cg_file and cg_file.exists():
+        structure = evidence.get("local_structure_evidence") or {}
+        candidates = structure.get("connectivity_candidates") or []
+        if candidates:
+            # Imported lazily because cli owns the AST evidence builder and
+            # imports this gate module for command dispatch.
+            from .cli import _annotate_connectivity_reachability
+
+            structure["connectivity_candidates"] = _annotate_connectivity_reachability(
+                candidates,
+                cg_file,
+                case,
+            )
+            evidence["local_structure_evidence"] = structure
     callgraph_summary = summarize_callgraph(cg_file)
     frontier = _source_frontier(evidence, callgraph_summary)
     backward = _sink_backward(evidence)
@@ -246,6 +284,7 @@ def build_evidence_gate_report(
         risk,
         case.get("repair_branch"),
         evidence,
+        static_ccec_evidence,
     )
     report = {
         "schema_version": "lapis.evidence_gate.v1",
@@ -255,6 +294,7 @@ def build_evidence_gate_report(
         "declared_case_group": case.get("gap_type"),
         "declared_repair_branch": case.get("repair_branch"),
         "gate_status": status,
+        "static_ccec_evidence": static_ccec_evidence,
         "baseline_status": baseline,
         "source_forward_frontier": frontier,
         "sink_backward_dependency": backward,

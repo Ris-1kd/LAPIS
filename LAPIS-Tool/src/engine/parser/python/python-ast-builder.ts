@@ -164,28 +164,40 @@ function parsePackages(pyAstParseManager: any, rootDir: string, options?: BuildO
     buildUASTPython(rootDir, options)
 
     const uastJsonFiles = FileUtil.loadAllFileTextGlobby(['**/*.(json)'], uastFilePath)
+    const invalidUastFiles: string[] = []
 
     for (const uastFile of uastJsonFiles) {
       const data = uastFile.content
 
-      if (data.startsWith('Syntax error in file') || data.startsWith('UnicodeDecodeError in file')) {
-        handleException(
-          null,
-          `[python-ast-builder] parsePackage error: get python ast failed. ${rootDir}`,
-          `[python-ast-builder] parsePackage error: get python ast failed. ${rootDir}`
-        )
-        if (fs.existsSync(uastFile.file)) {
-          deleteUASTPython(uastFile.file)
-        }
+      if (data.startsWith('Syntax error in file') || data.startsWith('UnicodeDecodeError in file') ||
+          data.startsWith('Error processing')) {
+        invalidUastFiles.push(uastFile.file)
         continue
       }
 
-      const obj = JSON.parse(data)
+      let obj: any
+      try {
+        obj = JSON.parse(data)
+      } catch (error) {
+        // One unsupported or malformed source file must not discard every AST
+        // already produced for the project. Keep the failure isolated and
+        // report a bounded summary after loading all valid documents.
+        invalidUastFiles.push(uastFile.file)
+        continue
+      }
 
       const filename = obj?.loc?.sourcefile
       if (filename) {
         pyAstParseManager[filename] = obj
       }
+    }
+    if (invalidUastFiles.length > 0) {
+      const samples = invalidUastFiles.slice(0, 5).join(', ')
+      handleException(
+        new Error(`Skipped ${invalidUastFiles.length} invalid UAST document(s); samples: ${samples}`),
+        `[python-ast-builder] partial parse: ${rootDir}`,
+        `[python-ast-builder] partial parse: ${rootDir}`
+      )
     }
   } catch (e) {
     handleException(

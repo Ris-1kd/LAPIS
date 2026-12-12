@@ -64,6 +64,8 @@ class CallgraphOutputStrategy extends OutputStrategy {
         callSite: edge.callsite || '',
         lapisCcec: true,
         edgeId: edge.edge_id || '',
+        observed: false,
+        provenance: 'contract_declaration',
         confidence: edge.confidence || 0,
         guards: edge.guards || [],
         evidence: edge.evidence || [],

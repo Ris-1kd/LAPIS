@@ -120,7 +120,7 @@ def run_llm_feasibility_suite(
     uast_sdk_path: Path,
     llm_config: LLMConfig,
     timeout_seconds: int = 180,
-    checker_ids: str = "taint_flow_python_input_inner",
+    checker_ids: str | None = None,
     oracle_root: Path | None = None,
     connectivity_timeout_seconds: int = 5,
 ) -> dict[str, Any]:

@@ -8,6 +8,7 @@ import re
 import socket
 import ssl
 import sys
+import time
 import http.client
 import urllib.error
 import urllib.request
@@ -296,29 +297,43 @@ def _post_json_via_resolved_ip(url: str, payload: dict[str, Any], config: LLMCon
 
 def _post_json(url: str, payload: dict[str, Any], config: LLMConfig) -> dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=data,
-        headers={
-            "Authorization": f"Bearer {config.api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=config.timeout_seconds) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"LLM API HTTP {exc.code}: {body[:1000]}") from exc
-    except urllib.error.URLError as exc:
-        reason = getattr(exc, "reason", None)
-        if isinstance(reason, socket.gaierror):
-            try:
-                return _post_json_via_resolved_ip(url, payload, config)
-            except Exception as retry_exc:
-                raise RuntimeError(f"LLM API request failed after DoH retry: {retry_exc}") from retry_exc
-        raise RuntimeError(f"LLM API request failed: {exc}") from exc
+    retryable_http = {429, 500, 502, 503, 504}
+    last_error: Exception | None = None
+    for attempt in range(3):
+        request = urllib.request.Request(
+            url,
+            data=data,
+            headers={
+                "Authorization": f"Bearer {config.api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=config.timeout_seconds) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            if exc.code not in retryable_http or attempt == 2:
+                raise RuntimeError(f"LLM API HTTP {exc.code}: {body[:1000]}") from exc
+            last_error = exc
+        except urllib.error.URLError as exc:
+            reason = getattr(exc, "reason", None)
+            if isinstance(reason, socket.gaierror):
+                try:
+                    return _post_json_via_resolved_ip(url, payload, config)
+                except Exception as retry_exc:
+                    last_error = retry_exc
+            else:
+                last_error = exc
+            if attempt == 2:
+                raise RuntimeError(f"LLM API request failed after 3 attempts: {last_error}") from exc
+        except (http.client.HTTPException, ssl.SSLError, TimeoutError, OSError) as exc:
+            last_error = exc
+            if attempt == 2:
+                raise RuntimeError(f"LLM API request failed after 3 attempts: {last_error}") from exc
+        time.sleep(1 << attempt)
+    raise RuntimeError(f"LLM API request failed after 3 attempts: {last_error}")
 
 
 def chat_text(

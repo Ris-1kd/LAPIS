@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import ast
 import json
+import math
+import sys
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +19,232 @@ CCEC_REQUIRED_SAMPLES = {
     "must-kill": "edge_suppressed",
 }
 
+CCEC_CANDIDATE_SCHEMA = "lapis.ccec_candidates.v1"
+CCEC_SUPPORTED_FACTS = {
+    "callee_symbol": str,
+    "receiver_symbol": str,
+    "receiver_member": str,
+    "callee_member": str,
+    "argument_count": int,
+    "source_file": str,
+    "source_line": int,
+    "source_column": int,
+    "enclosing_function": str,
+}
+
+
+def _contains_placeholder(value: str) -> bool:
+    """Reject prose/wildcards in executable identity predicates."""
+
+    lowered = value.strip().lower()
+    return (
+        not lowered
+        or "..." in lowered
+        or "<unknown>" in lowered
+        or lowered in {"unknown", "any", "*", "n/a", "none"}
+    )
+
+
+def _consumer_symbol(node: ast.AST | None) -> str | None:
+    """Mirror LAPIS-Tool's conservative UAST symbol helper."""
+
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        base = _consumer_symbol(node.value)
+        return f"{base}.{node.attr}" if base else None
+    return None
+
+
+def _first_call(expr: str) -> ast.Call | None:
+    if not expr.strip():
+        return None
+    try:
+        module = ast.parse(expr)
+    except SyntaxError:
+        return None
+    calls = [node for node in ast.walk(module) if isinstance(node, ast.Call)]
+    return min(calls, key=lambda node: (node.lineno, node.col_offset)) if calls else None
+
+
+def _observable_boundary_facts(boundary: Any) -> dict[str, Any]:
+    if not isinstance(boundary, dict):
+        return {}
+    facts: dict[str, Any] = {
+        "source_file": boundary.get("file"),
+        "source_line": boundary.get("line"),
+        "source_column": boundary.get("column"),
+        "enclosing_function": boundary.get("function"),
+    }
+    call = _first_call(str(boundary.get("expr") or ""))
+    if call:
+        facts["callee_symbol"] = _consumer_symbol(call.func)
+        facts["argument_count"] = len(call.args) + len(call.keywords)
+        if isinstance(call.func, ast.Attribute):
+            facts["receiver_symbol"] = _consumer_symbol(call.func.value)
+            facts["callee_member"] = call.func.attr
+            if isinstance(call.func.value, ast.Attribute):
+                facts["receiver_member"] = call.func.value.attr
+            elif isinstance(call.func.value, ast.Name):
+                facts["receiver_member"] = call.func.value.id
+            elif isinstance(call.func.value, ast.Call):
+                facts["receiver_member"] = _consumer_symbol(call.func.value.func)
+    return facts
+
+
+def _predicate_diagnostic(item: Any, boundary: Any, *, kill: bool = False) -> dict[str, Any]:
+    result: dict[str, Any] = {"predicate": item, "valid": False, "executable": False}
+    if not isinstance(item, dict) or item.get("op") not in {"eq", "neq"}:
+        result["reason"] = "predicate must be an object with op=eq or op=neq"
+        return result
+    fact, value = item.get("fact"), item.get("value")
+    expected_type = CCEC_SUPPORTED_FACTS.get(fact)
+    if expected_type is str:
+        type_valid = isinstance(value, str) and not _contains_placeholder(value)
+    elif expected_type is int:
+        minimum = 0 if fact in {"argument_count", "source_column"} else 1
+        type_valid = type(value) is int and value >= minimum
+    else:
+        type_valid = False
+    if not type_valid:
+        result["reason"] = "unsupported fact, invalid value type, or placeholder value"
+        return result
+
+    actual = _observable_boundary_facts(boundary).get(str(fact))
+    result["observable_value"] = actual
+    if actual is None:
+        result["reason"] = f"fact {fact!r} is not observable at the declared boundary"
+        return result
+    if fact == "source_file":
+        lhs = str(actual).replace("\\", "/")
+        rhs = str(value).replace("\\", "/")
+        equal = lhs == rhs or lhs.endswith("/" + rhs)
+    else:
+        equal = actual == value
+    evaluates_true = equal if item["op"] == "eq" else not equal
+    result.update(valid=True, executable=True, evaluates_at_boundary=evaluates_true)
+    result["reason"] = "executable boundary fact"
+    return result
+
+
+def _receiver_member_target_consistent(edge: dict[str, Any], diagnostics: list[dict[str, Any]]) -> tuple[bool, str]:
+    """Require a new receiver-member dispatch fact to identify its target owner.
+
+    A guard saying ``receiver_member == workbooks`` proves that the call went
+    through the ``workbooks`` service, but does not by itself justify redirecting
+    it to an unrelated ``actions.py`` definition.  Existing contracts that do
+    not use this new fact are deliberately unaffected.
+    """
+
+    members = {
+        str(item.get("predicate", {}).get("value"))
+        for item in diagnostics
+        if item.get("predicate", {}).get("fact") == "receiver_member"
+        and item.get("predicate", {}).get("op") == "eq"
+        and item.get("evaluates_at_boundary")
+    }
+    if not members:
+        return True, "receiver_member predicate not used"
+    if edge.get("callee_kind") in {"rebound_function", "callback"}:
+        return True, "dynamic dispatch receiver may be an alias for the materialized target"
+    call = _first_call(str((edge.get("boundary_callsite") or {}).get("expr") or "")) \
+        if isinstance(edge.get("boundary_callsite"), dict) else None
+    receiver = call.func.value if call and isinstance(call.func, ast.Attribute) else None
+    # ``obj.method`` and ``Class().method`` expose a local binding/constructor,
+    # not a module or service selector.  Exact file/line/callee guards still
+    # constrain the edge; target ownership must come from the static candidate
+    # evidence.  By contrast, ``factory().service.method`` exposes ``service``
+    # as a meaningful selector and retains the stricter owner check below.
+    if isinstance(receiver, (ast.Name, ast.Call)):
+        return True, "simple receiver is a lexical alias or explicit constructor"
+    # ``self.config.backend.run()`` and ``cls.config.backend.run()`` expose an
+    # instance/class field path.  The immediate member (``backend``) describes
+    # the dependency's role, not the implementation module or class name.  It
+    # is therefore not a valid owner selector.  Keep the exact location,
+    # enclosing function, callee and argument guards, but do not require a
+    # field named ``serializer`` to target a module/class also named
+    # ``serializer``.  Factory selectors such as
+    # ``factory().workbooks.validate()`` retain the owner check below.
+    def root_name(node: ast.AST | None) -> str | None:
+        current = node
+        while isinstance(current, ast.Attribute):
+            current = current.value
+        return current.id if isinstance(current, ast.Name) else None
+
+    if root_name(receiver) in {"self", "cls"}:
+        return True, "self/cls-rooted receiver member is an injected field role, not a target owner"
+    target = edge.get("target") or {}
+    target_file = str(target.get("file") or "").replace("\\", "/")
+    owner = str(target.get("owner") or target.get("class") or "")
+    target_tokens = {
+        Path(target_file).stem.lower(),
+        owner.lower(),
+    } - {""}
+    expected = {member.lower() for member in members}
+    if expected.intersection(target_tokens):
+        return True, "receiver member matches target module/owner"
+    return False, (
+        f"receiver_member {sorted(members)!r} does not identify target module/owner "
+        f"{sorted(target_tokens)!r}"
+    )
+
+
+def _stdlib_callee_target_consistent(
+    edge: dict[str, Any], diagnostics: list[dict[str, Any]]
+) -> tuple[bool, str]:
+    """Reject a project target that contradicts an explicit stdlib callee.
+
+    This is deliberately proof-based and narrow: arbitrary dotted receivers
+    may be project aliases or facades, while a root in ``sys.stdlib_module_names``
+    has stable language-level meaning.  For example, ``json.load`` cannot be
+    redirected to an unrelated project's ``load`` method.
+    """
+
+    if edge.get("callee_kind") == "builtin_sink" or edge.get("virtual_sink") is True \
+            or edge.get("virtual_boundary_sink") is True:
+        return True, "explicit builtin/virtual sink does not redirect to a project definition"
+
+    symbols = {
+        str(item.get("predicate", {}).get("value"))
+        for item in diagnostics
+        if item.get("predicate", {}).get("fact") == "callee_symbol"
+        and item.get("predicate", {}).get("op") == "eq"
+        and item.get("evaluates_at_boundary")
+    }
+    observed_symbol = _observable_boundary_facts(edge.get("boundary_callsite")).get("callee_symbol")
+    if isinstance(observed_symbol, str):
+        symbols.add(observed_symbol)
+    roots = {symbol.split(".", 1)[0] for symbol in symbols if "." in symbol}
+    stdlib_roots = roots.intersection(getattr(sys, "stdlib_module_names", set()))
+    if not stdlib_roots:
+        return True, "no explicit standard-library callee binding"
+    target = edge.get("target") or {}
+    target_file = str(target.get("file") or "").replace("\\", "/")
+    target_parts = {part.removesuffix(".py").lower() for part in target_file.split("/")}
+    if {root.lower() for root in stdlib_roots}.intersection(target_parts):
+        return True, "target belongs to the declared standard-library module"
+    return False, (
+        f"callee_symbol roots {sorted(stdlib_roots)!r} are standard-library modules "
+        f"but target {target_file!r} is an unrelated project definition"
+    )
+
 
 def load_json(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def resolve_case_runtime_paths(case: dict[str, Any], case_path: Path) -> dict[str, Any]:
+    """Resolve portable case inputs relative to case.json, never process cwd."""
+
+    resolved = deepcopy(case)
+    for key in ("dataset_dir", "rule_file", "baseline_summary"):
+        value = resolved.get(key)
+        if not value:
+            continue
+        path = Path(str(value))
+        resolved[key] = str(path if path.is_absolute() else (case_path.parent / path).resolve())
+    return resolved
 
 
 def _module_hint(file_name: str) -> str:
@@ -194,9 +419,18 @@ def _static_candidates(case: dict[str, Any]) -> list[dict[str, Any]]:
                 "callsite": callsite.get("expr"),
                 "callee": f"{definition.get('qualified_hint')}.line_{definition.get('line')}",
                 "callee_kind": "rebound_function",
+                "boundary_callsite": {"file": file_name, "line": callsite.get("line"), "expr": callsite.get("expr")},
+                "target": {"file": definition.get("file"), "line": definition.get("line"), "function": definition.get("function")},
                 "repair_mechanism": "direct_static_edge",
                 "confidence": 0.86 if branch_guards else 0.76,
                 "guards": [_guard_text(guard) for guard in guard_objects],
+                "guard_predicates": [
+                    {"fact": "callee_symbol", "op": "eq", "value": callee_symbol},
+                    {"fact": "argument_count", "op": "eq", "value": len(args)},
+                    {"fact": "source_file", "op": "eq", "value": file_name},
+                    {"fact": "source_line", "op": "eq", "value": callsite.get("line")},
+                ],
+                "kill_predicates": [],
                 "guard_evidence": guard_objects,
                 "evidence": evidence_items,
                 "contract": {
@@ -224,7 +458,7 @@ def plan_ccec_repair(case_path: Path, out_path: Path, top_k: int = 5) -> dict[st
     """Classify a CCEC case into easy/middle/hard and choose rule/LLM routing."""
 
     case_path = case_path.resolve()
-    case = load_json(case_path)
+    case = resolve_case_runtime_paths(load_json(case_path), case_path)
     evidence = _static_ccec_evidence(case)
     static_candidates = _static_candidates(case)
     evidence_kind = evidence.get("kind") if evidence else None
@@ -307,7 +541,7 @@ def build_ccec_candidates(
     strategy: str = "static",
 ) -> dict[str, Any]:
     case_path = case_path.resolve()
-    case = load_json(case_path)
+    case = resolve_case_runtime_paths(load_json(case_path), case_path)
     if strategy != "static":
         raise ValueError(f"unknown CCEC generation strategy: {strategy}")
     evidence = _static_ccec_evidence(case)
@@ -319,6 +553,7 @@ def build_ccec_candidates(
         edge["repair_mechanism"] = edge.get("repair_mechanism") or classification["profile"]["mechanism"]
     report = {
         "schema_version": "lapis.ccec_candidates.v1",
+        "validation_mode": "strict",
         "case_id": case.get("case_id"),
         "case": str(case_path),
         "candidate_gap_type": "connectivity_gap",
@@ -348,15 +583,101 @@ def build_ccec_candidates(
 
 def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str, Any]:
     candidates = load_json(candidates_path)
+    validation_mode = candidates.get("validation_mode", "legacy_compatibility") if isinstance(candidates, dict) else "unsupported"
+    contract_purpose = candidates.get("contract_purpose", "repair") if isinstance(candidates, dict) else "repair"
+    contract_purpose_supported = contract_purpose in {"repair", "validation_sample"}
+    validation_mode_supported = validation_mode in {"strict", "legacy_compatibility"}
     results = []
-    for edge in candidates.get("candidate_edges", []):
+    edges = candidates.get("candidate_edges", []) if isinstance(candidates, dict) else []
+    if not isinstance(edges, list):
+        edges = []
+    ids = [e.get("edge_id") for e in edges if isinstance(e, dict)]
+    for edge in edges:
+        if not isinstance(edge, dict):
+            results.append({"passed": False, "reason": "edge must be an object"})
+            continue
         missing = [
             key
             for key in ("edge_id", "caller", "callsite", "callee", "guards", "guard_evidence", "evidence")
             if not edge.get(key)
         ]
-        confidence = float(edge.get("confidence", 0) or 0)
-        passed = not missing and confidence > 0
+        boundary = edge.get("boundary_callsite")
+        boundary_is_string = isinstance(boundary, str) and bool(boundary.strip())
+        boundary_is_object = (
+            isinstance(boundary, dict)
+            and isinstance(boundary.get("file"), str)
+            and bool(boundary.get("file"))
+            and type(boundary.get("line")) is int
+            and boundary.get("line", 0) > 0
+            and (boundary.get("column") is None or type(boundary.get("column")) is int and boundary["column"] >= 0)
+            and (boundary.get("expr") is None or isinstance(boundary.get("expr"), str))
+            and (boundary.get("function") is None or isinstance(boundary.get("function"), str))
+        )
+        # v1 contracts use a location-bearing object. A missing schema version
+        # is treated as legacy input and may still use a string callsite.
+        schema_version = candidates.get("schema_version") if isinstance(candidates, dict) else None
+        boundary_type_valid = boundary_is_object if schema_version == CCEC_CANDIDATE_SCHEMA else (
+            boundary is None or boundary_is_string or boundary_is_object
+        )
+        try:
+            confidence = float(edge.get("confidence", 0) or 0)
+        except (ValueError, TypeError):
+            confidence = 0.0
+        confidence_valid = not isinstance(edge.get("confidence"), bool) and math.isfinite(confidence) and 0 < confidence <= 1
+        target = edge.get("target")
+        kind = edge.get("callee_kind")
+        kind_valid = isinstance(kind, str) and kind in {"real_function", "rebound_function", "callback", "materialized_factory_method", "builtin_sink"}
+        needs_target = kind in ("real_function", "rebound_function", "callback", "materialized_factory_method") and not (
+            edge.get("virtual_sink") is True or edge.get("virtual_boundary_sink") is True
+        )
+        target_valid = not needs_target or (
+            isinstance(target, dict) and isinstance(target.get("file"), str) and bool(target["file"])
+            and type(target.get("line")) is int and target["line"] > 0
+            and isinstance(target.get("function"), str) and bool(target["function"])
+            and (target.get("column") is None or type(target.get("column")) is int and target["column"] >= 0)
+            and (target.get("end_line") is None or type(target.get("end_line")) is int and target["end_line"] >= target["line"])
+        )
+        predicates = edge.get("guard_predicates")
+        kills = edge.get("kill_predicates")
+        predicate_diagnostics = (
+            [_predicate_diagnostic(item, boundary) for item in predicates]
+            if isinstance(predicates, list) else []
+        )
+        kill_diagnostics = (
+            [_predicate_diagnostic(item, boundary, kill=True) for item in kills]
+            if isinstance(kills, list) else []
+        )
+        receiver_target_valid, receiver_target_reason = _receiver_member_target_consistent(
+            edge, predicate_diagnostics
+        )
+        stdlib_target_valid, stdlib_target_reason = _stdlib_callee_target_consistent(
+            edge, predicate_diagnostics
+        )
+        predicate_truth_valid = contract_purpose == "validation_sample" or all(
+            item.get("evaluates_at_boundary") is True for item in predicate_diagnostics
+        )
+        kill_truth_valid = contract_purpose == "validation_sample" or all(
+            item.get("evaluates_at_boundary") is False for item in kill_diagnostics
+        )
+        predicates_valid = (validation_mode == "legacy_compatibility" and predicates is None and kills is None) or (
+            isinstance(predicates, list) and bool(predicates)
+            and all(
+                item["valid"] and item["executable"]
+                for item in predicate_diagnostics
+            )
+            and predicate_truth_valid
+            and (kills is None or isinstance(kills, list)
+                 and all(
+                     item["valid"] and item["executable"]
+                     for item in kill_diagnostics
+                 ) and kill_truth_valid)
+        )
+        predicates_valid = predicates_valid and receiver_target_valid and stdlib_target_valid
+        unique_id = isinstance(edge.get("edge_id"), str) and ids.count(edge.get("edge_id")) == 1
+        guards_valid = isinstance(edge.get("guards"), list) and all(isinstance(g, str) for g in edge["guards"])
+        evidence_valid = isinstance(edge.get("evidence"), list) and isinstance(edge.get("guard_evidence"), list) and all(
+            isinstance(g, dict) and isinstance(g.get("evidence", {}), dict) for g in edge["guard_evidence"])
+        passed = not missing and confidence_valid and boundary_type_valid and target_valid and predicates_valid and unique_id and guards_valid and evidence_valid and kind_valid
         results.append(
             {
                 "edge_id": edge.get("edge_id"),
@@ -370,15 +691,89 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
                     "has_guards": bool(edge.get("guards")),
                     "has_guard_evidence": bool(edge.get("guard_evidence")),
                     "has_evidence": bool(edge.get("evidence")),
-                    "has_positive_confidence": confidence > 0,
+                    "has_positive_confidence": confidence_valid,
+                    "boundary_callsite_type_valid": boundary_type_valid,
+                    "consumer_target_valid": bool(target_valid),
+                    "callee_kind_supported": kind_valid,
+                    "guard_predicates_valid": bool(predicates_valid),
+                    "guard_predicates_executable": bool(predicates_valid),
+                    "receiver_member_target_consistent": receiver_target_valid,
+                    "stdlib_callee_target_consistent": stdlib_target_valid,
+                    "unique_edge_id": unique_id,
+                    "guard_evidence_structure_valid": bool(evidence_valid and guards_valid),
+                    "runtime_guard_verification": "required" if predicates is not None else "legacy_prose_not_verified",
+                    "protocol_boundary_identity": "strict_location" if schema_version == CCEC_CANDIDATE_SCHEMA else "legacy_compatible",
                 },
+                "predicate_diagnostics": predicate_diagnostics,
+                "kill_predicate_diagnostics": kill_diagnostics,
+                "receiver_member_target_reason": receiver_target_reason,
+                "stdlib_callee_target_reason": stdlib_target_reason,
             }
         )
+    # The runtime consumer requires one concrete definition per boundary.  Do
+    # the same decision with the exact observable facts during preflight so a
+    # legacy/prose-only alternative set cannot reach YASA and fail later as
+    # ``ambiguous targets``.  This preserves single-target legacy contracts and
+    # strict alternatives whose executable predicates select at most one
+    # target at the declared boundary.
+    boundary_groups: dict[str, list[int]] = {}
+    for index, edge in enumerate(edges):
+        if not isinstance(edge, dict) or not isinstance(edge.get("boundary_callsite"), (dict, str)):
+            continue
+        boundary_key = json.dumps(edge["boundary_callsite"], sort_keys=True, ensure_ascii=False)
+        boundary_groups.setdefault(boundary_key, []).append(index)
+    for group in boundary_groups.values():
+        applicable: list[int] = []
+        for index in group:
+            edge = edges[index]
+            predicates = edge.get("guard_predicates")
+            kills = edge.get("kill_predicates") or []
+            if predicates is None:
+                applies = True
+            else:
+                guard_checks = results[index].get("predicate_diagnostics", [])
+                kill_checks = results[index].get("kill_predicate_diagnostics", [])
+                applies = bool(guard_checks) and all(
+                    item.get("executable") and item.get("evaluates_at_boundary") for item in guard_checks
+                ) and not any(
+                    item.get("executable") and item.get("evaluates_at_boundary") for item in kill_checks
+                )
+            if applies:
+                applicable.append(index)
+        targets = {
+            json.dumps(edges[index].get("target"), sort_keys=True, ensure_ascii=False)
+            for index in applicable
+        }
+        ambiguous = len(targets) > 1
+        for index in group:
+            results[index]["checks"]["boundary_target_unambiguous"] = not ambiguous
+        if ambiguous:
+            for index in applicable:
+                results[index]["passed"] = False
+                results[index]["ambiguity_reason"] = (
+                    "multiple distinct targets are simultaneously applicable at one boundary; "
+                    "add executable mutually exclusive guards or emit an evidence-supported subset"
+                )
+    schema_version = candidates.get("schema_version") if isinstance(candidates, dict) else None
+    protocol_supported = (
+        schema_version in {None, CCEC_CANDIDATE_SCHEMA}
+        and validation_mode_supported
+        and contract_purpose_supported
+    )
+    protocol_mode = validation_mode if protocol_supported else "unsupported"
     report = {
         "schema_version": "lapis.ccec_validation.v1",
-        "case_id": candidates.get("case_id"),
+        "case_id": candidates.get("case_id") if isinstance(candidates, dict) else None,
         "candidates": str(candidates_path),
-        "status": "accepted" if results and all(item["passed"] for item in results) else "rejected",
+        "status": "accepted" if protocol_supported and results and all(item["passed"] for item in results) else "rejected",
+        "protocol": {
+            "input_schema_version": schema_version,
+            "supported_schema_versions": [CCEC_CANDIDATE_SCHEMA],
+            "mode": protocol_mode,
+            "contract_purpose": contract_purpose,
+            "passed": protocol_supported,
+            "legacy_guards_unverified": validation_mode == "legacy_compatibility",
+        },
         "edge_results": results,
         "note": (
             "This is the structural CCEC validation stage. "
@@ -769,7 +1164,7 @@ def _validation_specs_for_edge(edge: dict[str, Any]) -> dict[str, dict[str, Any]
         kill_callsite = "other_callback()"
 
     base_name = _slug(edge_id)
-    return {
+    specs = {
         "must-link": {
             "name": f"{base_name}_must_link",
             "expected": "edge_present",
@@ -811,6 +1206,76 @@ def _validation_specs_for_edge(edge: dict[str, Any]) -> dict[str, dict[str, Any]
             "evidence": evidence,
         },
     }
+    for sample_kind, spec in specs.items():
+        spec["runtime_fixture"] = _runtime_fixture_for_edge(edge, sample_kind)
+    return specs
+
+
+def _runtime_fixture_for_edge(edge: dict[str, Any], sample_kind: str) -> dict[str, Any]:
+    """Build an isolated YASA fixture for the actual CCEC consumer.
+
+    Link/local validation retains the original edge identity and evidence.  A
+    runtime fixture cannot reuse project file/line identities in a synthetic
+    directory, so it uses a protocol-equivalent localized edge and records the
+    original edge id.  No project or vulnerability names influence the code.
+    """
+
+    receiver = "other" if sample_kind == "must-not-link" else "service"
+    case_code = (
+        'def source():\n'
+        '    return "attacker-input"\n\n'
+        'def wrapper(value):\n'
+        f'    return factory().{receiver}.unknown_dispatch(value)\n\n'
+        'def driver():\n'
+        '    value = source()\n'
+        '    return wrapper(value)\n'
+    )
+    target_code = (
+        'def sink(value):\n'
+        '    return value\n\n'
+        'def ccec_target(value):\n'
+        '    return sink(value)\n'
+    )
+    localized_edge = {
+        "edge_id": edge.get("edge_id"),
+        "caller": "wrapper",
+        "callee": "target.ccec_target",
+        "callee_kind": "rebound_function",
+        "callsite": "factory().service.unknown_dispatch(value)",
+        "boundary_callsite": {
+            "file": "case.py",
+            "line": 5,
+            "function": "wrapper",
+            "expr": "factory().service.unknown_dispatch(value)",
+        },
+        "target": {"file": "target.py", "line": 4, "function": "ccec_target"},
+        "confidence": 1.0,
+        "guards": ["isolated runtime protocol fixture"],
+        "guard_evidence": [{"evidence": {"file": "case.py", "line": 5}}],
+        "evidence": [f"runtime fixture for original edge {edge.get('edge_id') or 'unknown'}"],
+        "guard_predicates": [
+            {"fact": "receiver_member", "op": "eq", "value": "service"},
+            {"fact": "callee_member", "op": "eq", "value": "unknown_dispatch"},
+            {"fact": "argument_count", "op": "eq", "value": 1},
+            {"fact": "source_file", "op": "eq", "value": "case.py"},
+            {"fact": "source_line", "op": "eq", "value": 5},
+        ],
+        "kill_predicates": (
+            [{"fact": "receiver_member", "op": "eq", "value": "service"}]
+            if sample_kind == "must-kill" else []
+        ),
+    }
+    return {
+        "case_code": case_code,
+        "target_code": target_code,
+        "ccec": {
+            "schema_version": CCEC_CANDIDATE_SCHEMA,
+            "validation_mode": "strict",
+            "contract_purpose": "validation_sample",
+            "case_id": f"runtime-validation-{edge.get('edge_id') or 'edge'}-{sample_kind}",
+            "candidate_edges": [localized_edge],
+        },
+    }
 
 
 def generate_ccec_validation_contract(candidates_path: Path, out_path: Path) -> dict[str, Any]:
@@ -827,13 +1292,13 @@ def generate_ccec_validation_contract(candidates_path: Path, out_path: Path) -> 
         "schema_version": "lapis.ccec_validation_contract.v1",
         "case_id": candidates.get("case_id"),
         "validated_ccec_edges": edge_ids,
-        "must_link": [{k: v for k, v in spec["must-link"].items() if k not in {"code", "edge_id", "guards"}} for spec in per_edge],
+        "must_link": [{k: v for k, v in spec["must-link"].items() if k not in {"code", "edge_id", "guards", "runtime_fixture"}} for spec in per_edge],
         "must_not_link": [
-            {k: v for k, v in spec["must-not-link"].items() if k not in {"code", "edge_id"}}
+            {k: v for k, v in spec["must-not-link"].items() if k not in {"code", "edge_id", "runtime_fixture"}}
             for spec in per_edge
         ],
         "must_kill": [
-            {k: v for k, v in spec["must-kill"].items() if k not in {"code", "edge_id"}}
+            {k: v for k, v in spec["must-kill"].items() if k not in {"code", "edge_id", "runtime_fixture"}}
             for spec in per_edge
         ],
         "local_samples": {
@@ -918,6 +1383,22 @@ def materialize_ccec_validation(response_path: Path, out_dir: Path) -> dict[str,
             )
             written[f"{sample_key}_{sample_name}_code"] = code_path
             written[f"{sample_key}_{sample_name}_expected"] = expected_path
+            fixture = sample.get("runtime_fixture")
+            if isinstance(fixture, dict):
+                runtime_dir = sample_dir / "runtime"
+                runtime_dir.mkdir(parents=True, exist_ok=True)
+                runtime_case = runtime_dir / "case.py"
+                runtime_target = runtime_dir / "target.py"
+                runtime_ccec = runtime_dir / "ccec.json"
+                runtime_case.write_text(str(fixture.get("case_code") or "").rstrip() + "\n", encoding="utf-8")
+                runtime_target.write_text(str(fixture.get("target_code") or "").rstrip() + "\n", encoding="utf-8")
+                runtime_ccec.write_text(
+                    json.dumps(fixture.get("ccec") or {}, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+                written[f"{sample_key}_{sample_name}_runtime_case"] = runtime_case
+                written[f"{sample_key}_{sample_name}_runtime_target"] = runtime_target
+                written[f"{sample_key}_{sample_name}_runtime_ccec"] = runtime_ccec
 
     return written
 

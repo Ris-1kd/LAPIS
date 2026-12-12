@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 from .cases import discover_cases
-from .ccec import build_ccec_candidates, validate_ccec_candidates
+from .ccec import build_ccec_candidates, resolve_case_runtime_paths, validate_ccec_candidates
 from .diagnosis import build_gap_diagnosis_report
 from .gate import build_evidence_gate_report
 from .llm import LLMConfig, chat_text, extract_json_object, write_llm_artifacts
@@ -92,6 +93,8 @@ def _llm_generate_ccec(
     config: LLMConfig,
 ) -> dict[str, Any]:
     prompt_text = build_ccec_prompt(case, gate, diagnosis, oracle_safe=True)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.with_suffix(".prompt.txt").write_text(prompt_text, encoding="utf-8")
     raw_text = chat_text(prompt_text, config)
     response = extract_json_object(raw_text)
     write_llm_artifacts(out_path, response, raw_text)
@@ -155,6 +158,46 @@ def _write_report(report: dict[str, Any], out_path: Path) -> None:
     out_path.with_suffix(".md").write_text(render_end_to_end_markdown(report), encoding="utf-8")
 
 
+def _classify_runtime_edges(
+    previous: dict[str, Any], diagnostic_path: Path
+) -> tuple[list[dict[str, Any]], dict[str, str], list[str]]:
+    """Keep consumed and unresolved edges; remove only explicit consumer rejections.
+
+    A valid first edge in a multi-gap chain may not be observed until a later
+    edge is added. Treating absence of a diagnostic as rejection makes those
+    repairs impossible, so pending is a first-class state.
+    """
+
+    edges = [edge for edge in previous.get("candidate_edges", []) if isinstance(edge, dict)]
+    states = {str(edge.get("edge_id")): "pending" for edge in edges if edge.get("edge_id")}
+    rejection_reasons: set[str] = set()
+    if diagnostic_path.exists():
+        with diagnostic_path.open(encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                edge_id = str((row.get("edge") or {}).get("edge_id") or "")
+                if not edge_id or edge_id not in states:
+                    continue
+                if row.get("matched"):
+                    states[edge_id] = "consumed"
+                elif states[edge_id] != "consumed" and row.get("reason"):
+                    reason = str(row["reason"])
+                    if reason.startswith("guard unknown") or reason.startswith("kill condition unknown"):
+                        states[edge_id] = "guard_unknown"
+                    elif reason.startswith("guard false") or reason.startswith("kill condition matched"):
+                        states[edge_id] = "guard_failed"
+                    elif reason == "target not materialized":
+                        states[edge_id] = "target_not_materialized"
+                    else:
+                        states[edge_id] = "rejected"
+                    rejection_reasons.add(f"{edge_id}: {reason}")
+    retained = [edge for edge in edges if states.get(str(edge.get("edge_id"))) in {"pending", "consumed"}]
+    return retained, states, sorted(rejection_reasons)
+
+
 def run_end_to_end_case(
     *,
     tool_dir: Path,
@@ -162,15 +205,18 @@ def run_end_to_end_case(
     out_dir: Path,
     uast_sdk_path: Path,
     timeout_seconds: int = 180,
-    checker_ids: str = "taint_flow_python_input_inner",
+    checker_ids: str | None = None,
     oracle_path: Path | None = None,
     llm_config: LLMConfig | None = None,
+    max_ccec_rounds: int = 1,
 ) -> dict[str, Any]:
     """Run baseline -> CCEC -> post-CCEC rediagnosis -> optional CTPC -> final evaluation."""
 
+    if type(max_ccec_rounds) is not int or not 1 <= max_ccec_rounds <= 3:
+        raise ValueError("max_ccec_rounds must be in [1, 3]")
     case_path = case_path.resolve()
     case_dir = case_path.parent
-    case = load_json(case_path)
+    case = resolve_case_runtime_paths(load_json(case_path), case_path)
     out_dir = out_dir.resolve()
     evidence_dir = out_dir / "evidence"
     ccec_dir = out_dir / "ccec"
@@ -191,6 +237,17 @@ def run_end_to_end_case(
     )
     stages.append({"name": "baseline_rerun", "status": baseline_run["status"], "result": baseline_run["result"]})
     artifacts["baseline_run"] = str(runs_dir / "baseline_full_cve_report.json")
+    if baseline_run.get("result") == "error":
+        report = {
+            "schema_version": "lapis.end_to_end_repair.v1", "case_id": case.get("case_id"),
+            "case": str(case_path), "out_dir": str(out_dir), "tool_dir": str(tool_dir.resolve()),
+            "uast_sdk_path": str(uast_sdk_path.resolve()), "declared_case_group": case.get("gap_type"),
+            "declared_repair_branch": case.get("repair_branch"), "stages": stages, "artifacts": artifacts,
+            "evaluation": _evaluate_final(case, baseline_run, oracle_path or _default_oracle(case_dir)),
+            "repair_status": "blocked", "stop_reason": "yasa_engine_error",
+        }
+        _write_report(report, out_dir / "end_to_end_report.json")
+        return report
 
     baseline_summary = _summary_from_run(baseline_run)
     baseline_callgraph = _callgraph_from_run(baseline_run)
@@ -238,6 +295,37 @@ def run_end_to_end_case(
             )
         ccec_validation_path = ccec_dir / "validation_report.json"
         ccec_validation = validate_ccec_candidates(ccec_path, ccec_validation_path)
+        contract_round = 1
+        # A rejected model contract is actionable feedback, not a terminal
+        # analysis result.  Retry within the same global round budget without
+        # exposing the benchmark oracle or executing an invalid contract.
+        while ccec_validation.get("status") != "accepted" and llm_config and contract_round < max_ccec_rounds:
+            contract_round += 1
+            rejected = [item for item in ccec_validation.get("edge_results", []) if not item.get("passed")]
+            correction_diagnosis = deepcopy(initial_diagnosis)
+            correction_diagnosis["diagnosis"]["repair_feedback"] = {
+                "round": contract_round,
+                "previous_result": "ccec_validation_rejected",
+                "validation_errors": rejected,
+                "instruction": (
+                    "Replace invalid edges with predicates observable at their exact boundary. "
+                    "Do not repeat placeholder or unobservable predicates. If several targets "
+                    "share a boundary, make them provably mutually exclusive or return an "
+                    "evidence-supported strict subset."
+                ),
+            }
+            correction_dir = ccec_dir / f"round-{contract_round}"
+            ccec_path = correction_dir / "candidate_edges.llm.json"
+            ccec_report = _llm_generate_ccec(
+                case=case, gate=initial_gate, diagnosis=correction_diagnosis,
+                out_path=ccec_path, config=llm_config,
+            )
+            ccec_validation_path = correction_dir / "validation.json"
+            ccec_validation = validate_ccec_candidates(ccec_path, ccec_validation_path)
+            stages.append({
+                "name": "llm_ccec_validation_correction", "round": contract_round,
+                "validation_status": ccec_validation.get("status"), "response": str(ccec_path),
+            })
         stages.append(
             {
                 "name": "ccec_generation",
@@ -248,6 +336,20 @@ def run_end_to_end_case(
         )
         artifacts["ccec_candidates"] = str(ccec_path)
         artifacts["ccec_validation"] = str(ccec_validation_path)
+
+        if ccec_validation.get("status") != "accepted":
+            stages.append({"name": "post_ccec_rerun", "status": "blocked", "reason": "ccec_validation_rejected"})
+            report = {
+                "schema_version": "lapis.end_to_end_repair.v1", "case_id": case.get("case_id"),
+                "case": str(case_path), "out_dir": str(out_dir),
+                "tool_dir": str(tool_dir.resolve()), "uast_sdk_path": str(uast_sdk_path.resolve()),
+                "declared_case_group": case.get("gap_type"), "declared_repair_branch": case.get("repair_branch"),
+                "stages": stages, "artifacts": artifacts,
+                "evaluation": _evaluate_final(case, baseline_run, oracle_path or _default_oracle(case_dir)),
+                "repair_status": "blocked", "stop_reason": "ccec_validation_rejected",
+            }
+            _write_report(report, out_dir / "end_to_end_report.json")
+            return report
 
         post_ccec_run = run_yasa_case(
             tool_dir=tool_dir,
@@ -262,6 +364,17 @@ def run_end_to_end_case(
         )
         stages.append({"name": "post_ccec_rerun", "status": post_ccec_run["status"], "result": post_ccec_run["result"]})
         artifacts["post_ccec_run"] = str(runs_dir / "post-ccec_full_cve_report.json")
+        if post_ccec_run.get("result") == "error":
+            report = {
+                "schema_version": "lapis.end_to_end_repair.v1", "case_id": case.get("case_id"),
+                "case": str(case_path), "out_dir": str(out_dir), "tool_dir": str(tool_dir.resolve()),
+                "uast_sdk_path": str(uast_sdk_path.resolve()), "declared_case_group": case.get("gap_type"),
+                "declared_repair_branch": case.get("repair_branch"), "stages": stages, "artifacts": artifacts,
+                "evaluation": _evaluate_final(case, post_ccec_run, oracle_path or _default_oracle(case_dir)),
+                "repair_status": "blocked", "stop_reason": "yasa_engine_error",
+            }
+            _write_report(report, out_dir / "end_to_end_report.json")
+            return report
 
         post_ccec_summary = _summary_from_run(post_ccec_run)
         post_ccec_callgraph = _callgraph_from_run(post_ccec_run)
@@ -283,6 +396,84 @@ def run_end_to_end_case(
             }
         )
         artifacts["post_ccec_diagnosis"] = str(post_ccec_diagnosis_path)
+
+    # Opt-in bounded retries. Only runtime evidence is fed back; the oracle is
+    # read by final evaluation after every model response has been frozen.
+    for round_index in range((contract_round if ccec_path else 1) + 1, max_ccec_rounds + 1):
+        if not llm_config or not post_ccec_run or not post_ccec_diagnosis:
+            break
+        if post_ccec_run.get("result") != "no_finding":
+            break
+        if post_ccec_diagnosis["diagnosis"].get("next_step") not in {"run_ccec", "run_ccec_first"}:
+            break
+        runtime_dir = Path(post_ccec_run["report_dir"])
+        diagnostic_path = runtime_dir / "lapis-ccec-materialized-diagnostics.jsonl"
+        previous = load_json(ccec_path)
+        retained, edge_states, rejection_reasons = _classify_runtime_edges(previous, diagnostic_path)
+        consumed_ids = {edge_id for edge_id, state in edge_states.items() if state == "consumed"}
+        current_gate = load_json(post_ccec_gate_path)
+        round_case = deepcopy(case)
+        # Increase exposure from the existing independently derived evidence.
+        round_case["ccec_evidence_limits"] = {
+            "calls": 10 * round_index, "functions": 20 * round_index,
+            "candidates": 5 * round_index, "definitions": 2 * round_index,
+        }
+        round_diagnosis = deepcopy(post_ccec_diagnosis)
+        round_diagnosis["diagnosis"]["repair_feedback"] = {
+            "round": round_index, "previous_result": post_ccec_run.get("result"),
+            "consumed_edge_ids": sorted(consumed_ids), "consumer_rejections": sorted(rejection_reasons),
+            "edge_states": edge_states,
+            "retained_edges": retained,
+        }
+        round_dir = ccec_dir / f"round-{round_index}"
+        response_path = round_dir / "candidate_edges.llm.json"
+        response = _llm_generate_ccec(case=round_case, gate=current_gate, diagnosis=round_diagnosis,
+                                      out_path=response_path, config=llm_config)
+        validation_path = round_dir / "validation.json"
+        validation = validate_ccec_candidates(response_path, validation_path)
+        stages.append({"name": "llm_ccec_iteration", "round": round_index,
+                       "validation_status": validation["status"], "response": str(response_path)})
+        if validation["status"] != "accepted":
+            break
+        # Preserve frozen responses. A separate cumulative contract records the
+        # exact set tested; retain consumed and still-pending edges. Only an
+        # explicit consumer rejection removes an earlier hypothesis.
+        merged = deepcopy(response)
+        merged_edges = deepcopy(retained)
+        for index, edge in enumerate(response.get("candidate_edges", [])):
+            copied = deepcopy(edge)
+            if any({k: v for k, v in old.items() if k != "edge_id"} ==
+                   {k: v for k, v in copied.items() if k != "edge_id"} for old in merged_edges):
+                continue
+            copied["edge_id"] = f"round-{round_index}-{index}-{edge['edge_id']}"
+            merged_edges.append(copied)
+        merged["candidate_edges"] = merged_edges
+        def semantic_edges(payload: dict[str, Any]) -> set[str]:
+            return {json.dumps({k: v for k, v in e.items() if k not in {"edge_id", "confidence"}}, sort_keys=True)
+                    for e in payload.get("candidate_edges", [])}
+        if semantic_edges(merged) == semantic_edges(previous):
+            stages.append({"name": "ccec_iteration_stop", "reason": "unchanged_contract", "round": round_index})
+            break
+        cumulative_path = round_dir / "candidate_edges.cumulative.json"
+        cumulative_path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if validate_ccec_candidates(cumulative_path, round_dir / "cumulative_validation.json")["status"] != "accepted":
+            break
+        ccec_path = cumulative_path
+        label = f"post-ccec-round-{round_index}"
+        post_ccec_run = run_yasa_case(tool_dir=tool_dir, case_path=case_path, out_dir=runs_dir,
+                                     uast_sdk_path=uast_sdk_path, label=label, timeout_seconds=timeout_seconds,
+                                     ccec_file=ccec_path, checker_ids=checker_ids, dump_cg=True)
+        stages.append({"name": "post_ccec_rerun", "round": round_index, "result": post_ccec_run["result"]})
+        artifacts[f"round_{round_index}_ccec"] = str(ccec_path)
+        artifacts[f"round_{round_index}_run"] = str(runs_dir / f"{label}_full_cve_report.json")
+        if not _summary_from_run(post_ccec_run):
+            break
+        post_ccec_gate_path = evidence_dir / f"round-{round_index}_evidence_gate.json"
+        build_evidence_gate_report(case_path=case_path, out_path=post_ccec_gate_path,
+            evidence_path=case_dir / "evidence" / "evidence_pack.json",
+            callgraph_path=_callgraph_from_run(post_ccec_run), baseline_summary_path=_summary_from_run(post_ccec_run))
+        post_ccec_diagnosis = build_gap_diagnosis_report(post_ccec_gate_path,
+            evidence_dir / f"round-{round_index}_gap_diagnosis.json")
 
     ctpc_path = _existing_ctpc(case_dir)
     final_run = post_ccec_run or baseline_run
@@ -395,7 +586,7 @@ def run_end_to_end_cases(
     out_dir: Path,
     uast_sdk_path: Path,
     timeout_seconds: int = 180,
-    checker_ids: str = "taint_flow_python_input_inner",
+    checker_ids: str | None = None,
     oracle_root: Path | None = None,
     llm_config: LLMConfig | None = None,
 ) -> dict[str, Any]:

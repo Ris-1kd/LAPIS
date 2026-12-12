@@ -120,8 +120,17 @@ class PythonDefaultTaintChecker extends PythonTaintAbstractChecker {
         continue
       }
 
-      // 去重
-      valFuncs = _.uniqBy(valFuncs, (value: any) => value.ast.fdef)
+      // Invalid wrappers must not hide executable definitions during dedupe.
+      valFuncs = valFuncs.filter((value: any) => value?.ast?.node != null || value?.ast?.fdef != null)
+      valFuncs = _.uniqBy(valFuncs, (value: any) => {
+        const definition = value.ast?.fdef || value.ast?.node
+        return [
+          definition?.loc?.sourcefile,
+          definition?.loc?.start?.line,
+          definition?.loc?.start?.column,
+          definition?.id?.name || definition?.name,
+        ].join(':')
+      })
 
       for (const valFunc of valFuncs) {
         const entryPoint = new EntryPoint(Constant.ENGIN_START_FUNCALL)

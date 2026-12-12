@@ -20,19 +20,31 @@ def _has_symbolic_callee(gate: dict[str, Any]) -> bool:
 
 def _has_connectivity_structure(gate: dict[str, Any]) -> bool:
     local = gate.get("local_structure_evidence") or {}
-    kinds = set(local.get("kinds", []) or [])
     items = local.get("items") or {}
-    if "connectivity_candidates" in kinds:
-        return True
-    baseline = gate.get("baseline_status") or {}
-    branch = gate.get("declared_repair_branch")
-    if (
-        branch in {"ccec", "ccec_then_ctpc"}
-        and bool(baseline.get("source_hit"))
-        and not bool(baseline.get("sink_hit"))
-    ):
-        return True
-    return bool(items.get("connectivity_candidates"))
+    static = gate.get("static_ccec_evidence") or {}
+    candidates = items.get("connectivity_candidates") or []
+    # Static extraction is intentionally broad and can include calls from
+    # functions that the configured source never reaches.  Such orphan
+    # candidates are useful prompt context, but they are not evidence that a
+    # no-finding source path has a connectivity gap.  Only let a candidate
+    # affect routing after the baseline callgraph has tied its caller or exact
+    # boundary to the source-rooted reachable region.
+    source_rooted_candidates = [
+        candidate
+        for candidate in candidates
+        if isinstance(candidate, dict)
+        and (
+            (candidate.get("baseline_reachability") or {}).get("caller_reachable") is True
+            or (candidate.get("baseline_reachability") or {}).get("boundary_observed") is True
+        )
+        and (candidate.get("baseline_reachability") or {}).get("boundary_resolved") is not True
+    ]
+    return bool(
+        source_rooted_candidates
+        or static.get("suggested_virtual_edges")
+        or static.get("candidate_definitions")
+        or static.get("observed_callsite")
+    )
 
 
 def _has_propagation_evidence(gate: dict[str, Any]) -> bool:
@@ -72,8 +84,8 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
     baseline = gate.get("baseline_status") or {}
     branch = gate.get("declared_repair_branch")
     connectivity_structure = _has_connectivity_structure(gate)
-    global_symbolic_supports_connectivity = _has_symbolic_callee(gate) and (
-        branch in {"ccec", "ccec_then_ctpc"} or not bool(baseline.get("sink_hit"))
+    global_symbolic_supports_connectivity = _has_symbolic_callee(gate) and bool(
+        (gate.get("source_forward_frontier") or {}).get("source_rooted")
     )
     connectivity = connectivity_structure or global_symbolic_supports_connectivity
     propagation = _has_propagation_evidence(gate)

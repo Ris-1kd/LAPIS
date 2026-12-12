@@ -97,6 +97,37 @@ def _contract_rule_count(path: Path | None, keys: tuple[str, ...]) -> int:
     return count
 
 
+def _infer_checker_ids(rule_file: Path) -> str:
+    rules = _load_json(rule_file)
+    if not isinstance(rules, list):
+        raise ValueError(f"YASA rule config must be a list: {rule_file}")
+    checker_ids: list[str] = []
+    for rule in rules:
+        raw = rule.get("checkerIds", []) if isinstance(rule, dict) else []
+        values = raw if isinstance(raw, list) else [raw]
+        for value in values:
+            value = str(value).strip()
+            if value and value not in checker_ids:
+                checker_ids.append(value)
+    if not checker_ids:
+        raise ValueError(f"YASA rule config contains no checkerIds: {rule_file}")
+    return ",".join(checker_ids)
+
+
+def _ccec_edge_ids(path: Path | None) -> set[str]:
+    if path is None or not path.exists():
+        return set()
+    try:
+        payload = _load_json(path)
+    except (OSError, json.JSONDecodeError):
+        return set()
+    return {
+        str(edge["edge_id"])
+        for edge in payload.get("candidate_edges", [])
+        if isinstance(edge, dict) and edge.get("edge_id")
+    }
+
+
 def summarize_contract_consumption(
     report_dir: Path,
     summary: dict[str, Any] | None,
@@ -112,6 +143,13 @@ def summarize_contract_consumption(
 
     ccec_checker_matched = [row for row in ccec_checker_rows if row.get("matched")]
     ccec_materialized_matched = [row for row in ccec_materialized_rows if row.get("matched")]
+    candidate_edge_ids = _ccec_edge_ids(ccec_file)
+    observed_edge_ids = {
+        str((row.get("edge") or {}).get("edge_id"))
+        for row in [*ccec_checker_matched, *ccec_materialized_matched]
+        if (row.get("edge") or {}).get("edge_id")
+    }
+    unobserved_edge_ids = candidate_edge_ids - observed_edge_ids
     ctpc_forced = [row for row in ctpc_rows if row.get("action") == "force"]
     ctpc_suppressed = [row for row in ctpc_rows if row.get("action") == "suppress"]
 
@@ -126,10 +164,17 @@ def summarize_contract_consumption(
             ccec_status = "materialized_call_edge_consumed"
         elif ccec_checker_matched:
             ccec_status = "virtual_boundary_consumed"
-        elif post_ccec_sink_reached:
-            ccec_status = "progress_observed"
         else:
             ccec_status = "provided_but_not_observed"
+
+    if not candidate_edge_ids:
+        ccec_coverage_status = "no_candidate_edges" if ccec_file is not None else "not_provided"
+    elif not observed_edge_ids:
+        ccec_coverage_status = "none_consumed"
+    elif unobserved_edge_ids:
+        ccec_coverage_status = "partially_consumed"
+    else:
+        ccec_coverage_status = "fully_consumed"
 
     ctpc_status = "not_provided"
     if ctpc_file is not None:
@@ -149,6 +194,9 @@ def summarize_contract_consumption(
             "checkerMatched": len(ccec_checker_matched),
             "materializedDiagnostics": len(ccec_materialized_rows),
             "materializedMatched": len(ccec_materialized_matched),
+            "observedEdgeIds": sorted(observed_edge_ids),
+            "unobservedEdgeIds": sorted(unobserved_edge_ids),
+            "coverageStatus": ccec_coverage_status,
             "postCcecSinkReached": post_ccec_sink_reached,
             "status": ccec_status,
         },
@@ -498,14 +546,7 @@ def _matched_ccec_edges_from_report(report: dict[str, Any], ccec: dict[str, Any]
     if matched_edges:
         return matched_edges
 
-    consumed = ((report.get("contract_consumption") or {}).get("ccec") or {})
-    if int(consumed.get("materializedMatched", 0) or 0) <= 0:
-        return ccec.get("candidate_edges", []) or []
-    return [
-        edge
-        for edge in ccec.get("candidate_edges", []) or []
-        if (edge.get("target") or {}).get("file") and (edge.get("target") or {}).get("line")
-    ]
+    return []
 
 
 def _find_ctpc_intra_function_lines(
@@ -581,236 +622,10 @@ def _matched_ccec_target_lines(report: dict[str, Any], source_root: Path, ccec_p
 
 
 def render_ordered_source_to_sink_chain_lines(report: dict[str, Any]) -> list[str]:
-    """Reconstruct a review-oriented source-to-sink chain from case, CTPC/CCEC, and source lines."""
-
-    source_root = Path(report.get("source_path") or "")
-    case_path = Path(report.get("case_path") or "")
-    ctpc_path = Path(report.get("ctpc_file") or "")
-    ccec_path = Path(report.get("ccec_file") or "")
-    if not source_root.exists() or not case_path.exists():
+    """Display observed SARIF flow only, never construct a path from case hints."""
+    if report.get("result") != "finding" or not report.get("report_dir"):
         return []
-
-    try:
-        case = _load_json(case_path)
-    except (OSError, json.JSONDecodeError):
-        return []
-
-    items: list[dict[str, Any]] = []
-    seen: set[tuple[str, int]] = set()
-    ccec_target_lines = _matched_ccec_target_lines(report, source_root, ccec_path)
-
-    source_endpoint = case.get("source") or {}
-    source_file = str(source_endpoint.get("file") or "")
-    source_line = int(source_endpoint.get("line") or 0)
-    _append_chain_item(
-        items,
-        seen,
-        order=0,
-        role="SOURCE",
-        file=source_file,
-        line=source_line,
-        code=_read_source_line(source_root, source_file, source_line) or str(source_endpoint.get("expr") or ""),
-        source="case.source",
-    )
-
-    if source_file:
-        for item in _find_lines(
-            source_root,
-            source_file,
-            [
-                ("CALL", r"class_factory\s*\("),
-                ("CALL", r"FakeConnection\s*\("),
-                ("ARG PASS", r"^def\s+__init__\s*\("),
-                ("VAR PASS", r"self\.payload\s*=\s*payload"),
-                ("CALL", r"return\s+numpy_like_array_coercion\s*\("),
-                ("ARG PASS", r"^def\s+numpy_like_array_coercion\s*\("),
-                ("VAR PASS", r"=\s*\{.*:"),
-                ("VAR PASS", r"=\s*getattr\s*\("),
-                ("CALL", r"array_callback\s*\("),
-                ("CALL", r"terminal\.set_term_title\s*\("),
-                ("CALL", r"\.execute\s*\("),
-            ],
-            10,
-        ):
-            _append_chain_item(items, seen, **item)
-
-    if ccec_path.exists():
-        try:
-            ccec = _load_json(ccec_path)
-        except (OSError, json.JSONDecodeError):
-            ccec = {}
-        for edge in _matched_ccec_edges_from_report(report, ccec):
-            edge_id = str(edge.get("edge_id") or "ccec")
-            for evidence_item in edge.get("guard_evidence", []) or []:
-                evidence = evidence_item.get("evidence") or {}
-                condition_text = str(evidence_item.get("condition") or "").lower()
-                if "exclude" in condition_text or "cannot match" in condition_text:
-                    continue
-                file = _normalize_source_file(source_root, evidence.get("file"))
-                line = int(evidence.get("line") or 0)
-                derived = str(evidence_item.get("derived_from") or "")
-                evidence_code = str(evidence.get("code") or "")
-                role = "CCEC EVIDENCE"
-                order = 35
-                if "callsite" in derived:
-                    role = "CCEC CALL EDGE"
-                    order = 45
-                elif "control_flow_guard" in derived:
-                    role = "CCEC GUARD"
-                    order = 55
-                elif "callback_registration" in derived:
-                    role = "CCEC REGISTRATION"
-                    order = 25
-                elif "function_signature" in derived:
-                    role = "ARG PASS"
-                    order = 65
-                elif "baseline_diagnostic" in derived:
-                    if any(sink_name in evidence_code for sink_name in ("pickle.loads", "os.system", "open(")):
-                        role = "SINK"
-                        order = 100
-                    else:
-                        role = "ARG PASS"
-                        order = 30
-                _append_chain_item(
-                    items,
-                    seen,
-                    order=order,
-                    role=role,
-                    file=file,
-                    line=line,
-                    code=_read_source_line(source_root, file, line) or str(evidence.get("code") or ""),
-                    source=edge_id,
-                )
-            target = edge.get("target") or {}
-            target_file = _normalize_source_file(source_root, target.get("file"))
-            target_line = int(target.get("line") or 0)
-            if target_file and target_line:
-                _append_chain_item(
-                    items,
-                    seen,
-                    order=60,
-                    role="ARG PASS",
-                    file=target_file,
-                    line=target_line,
-                    code=_read_source_line(source_root, target_file, target_line),
-                    source=f"{edge_id}.target",
-                )
-
-    if ctpc_path.exists():
-        try:
-            ctpc = _load_json(ctpc_path)
-        except (OSError, json.JSONDecodeError):
-            ctpc = {}
-        rules = [
-            *(ctpc.get("propagation_edges") or []),
-            *(ctpc.get("function_summaries") or []),
-            *(ctpc.get("risk_upgrades") or []),
-        ]
-        for rule in rules:
-            evidence = rule.get("evidence") or {}
-            file = _normalize_ctpc_file(source_root, evidence.get("file"))
-            line = int(evidence.get("line") or 0)
-            if (file, line) in seen:
-                continue
-            sink_endpoint_for_rule = case.get("sink") or {}
-            sink_file_for_rule = _normalize_ctpc_file(source_root, str(sink_endpoint_for_rule.get("file") or ""))
-            sink_line_for_rule = int(sink_endpoint_for_rule.get("line") or 0)
-            if file == sink_file_for_rule and line == sink_line_for_rule:
-                continue
-            order = _ctpc_rule_order(rule)
-            target_line = ccec_target_lines.get(file)
-            if target_line and line > target_line:
-                order = max(order, 85)
-            role = f"CTPC {((rule.get('pattern') or {}).get('kind') or rule.get('event') or 'FACT')}"
-            _append_chain_item(
-                items,
-                seen,
-                order=order,
-                role=role,
-                file=file,
-                line=line,
-                code=_read_source_line(source_root, file, line) or str(evidence.get("code") or ""),
-                source=str(rule.get("edge_id") or rule.get("summary_id") or "ctpc"),
-            )
-
-        sink_endpoint_for_ctpc = case.get("sink") or {}
-        sink_file_for_ctpc = str(sink_endpoint_for_ctpc.get("file") or "")
-        if sink_file_for_ctpc:
-            sink_file_for_ctpc = _normalize_ctpc_file(source_root, sink_file_for_ctpc)
-            sink_line_for_ctpc = int(sink_endpoint_for_ctpc.get("line") or 0)
-            matched_edges_for_ctpc: list[dict[str, Any]] = []
-            if ccec_path.exists():
-                try:
-                    matched_edges_for_ctpc = _matched_ccec_edges_from_report(report, _load_json(ccec_path))
-                except (OSError, json.JSONDecodeError):
-                    matched_edges_for_ctpc = []
-            target_lines = [
-                int(((edge.get("target") or {}).get("line") or 0))
-                for edge in matched_edges_for_ctpc
-                if _normalize_source_file(source_root, (edge.get("target") or {}).get("file")) == sink_file_for_ctpc
-            ]
-            start_line = min(target_lines) if target_lines else 1
-            for item in _find_ctpc_intra_function_lines(
-                source_root,
-                sink_file_for_ctpc,
-                ctpc,
-                start_line=start_line,
-                end_line=sink_line_for_ctpc,
-            ):
-                _append_chain_item(items, seen, **item)
-
-    sink_endpoint = case.get("sink") or {}
-    sink_file = str(sink_endpoint.get("file") or "")
-    if sink_file:
-        sink_file = _normalize_ctpc_file(source_root, sink_file)
-        sink_line = int(sink_endpoint.get("line") or 0)
-        ordered_patterns = [
-            (30, "ARG PASS", r"^def\s+execute\s*\(", 1, sink_line or None),
-            (40, "CALL", r"self\.mogrify\s*\(", 1, sink_line or None),
-            (50, "ARG PASS", r"^def\s+mogrify\s*\(", 1, sink_line or None),
-            (60, "CALL", r"=\s*.*_escape_args\s*\(", 1, sink_line or None),
-            (70, "ARG PASS", r"^def\s+_escape_args\s*\(", 1, sink_line or None),
-            (80, "RETURN", r"return\s+\{.*\.items\s*\(", 1, sink_line or None),
-            (90, "RETURN", r"^return\s+query\b", 1, sink_line or None),
-        ]
-        for order, role, pattern, start, end in ordered_patterns:
-            match = _find_first_line(source_root, sink_file, pattern, start_line=start, end_line=end)
-            if not match:
-                continue
-            line, code = match
-            _append_chain_item(
-                items,
-                seen,
-                order=order,
-                role=role,
-                file=sink_file,
-                line=line,
-                code=code,
-                source="source-scan",
-            )
-        sink_line = int(sink_endpoint.get("line") or 0)
-        _append_chain_item(
-            items,
-            seen,
-            order=100,
-            role="SINK",
-            file=sink_file,
-            line=sink_line,
-            code=_read_source_line(source_root, sink_file, sink_line) or str(sink_endpoint.get("expr") or ""),
-            source="case.sink",
-        )
-
-    if not items:
-        return []
-
-    ordered = sorted(items, key=lambda item: (int(item["order"]), int(item["line"])))
-    lines = []
-    for index, item in enumerate(ordered):
-        source_note = f" [{item['source']}]" if item.get("source") else ""
-        lines.append(
-            f"Step {index}: {item['role']} {item['file']}:{item['line']}  {item['code']}{source_note}"
-        )
-    return lines
+    return render_finding_trace_lines(Path(report["report_dir"]))
 
 
 def _case_endpoint_line(case: dict[str, Any], kind: str) -> str | None:
@@ -932,12 +747,25 @@ def _build_yasa_command(
 
 def _run_command(command: list[str], cwd: Path) -> dict[str, Any]:
     completed = subprocess.run(command, cwd=cwd, text=True, capture_output=True, check=False)
+    combined = f"{completed.stdout}\n{completed.stderr}"
+    engine_errors = []
+    for marker in (
+        "Error occured in:",
+        "UnhandledPromiseRejection",
+        "uncaught exception",
+        "FATAL ERROR:",
+    ):
+        count = combined.count(marker)
+        if count:
+            engine_errors.append({"marker": marker, "count": count})
     return {
         "command": command,
         "cwd": str(cwd),
         "returncode": completed.returncode,
         "stdout_tail": completed.stdout[-4000:],
         "stderr_tail": completed.stderr[-4000:],
+        "engine_errors": engine_errors,
+        "engine_error_detected": bool(engine_errors),
     }
 
 
@@ -969,53 +797,82 @@ def run_yasa_validation(
     if not uast_sdk_path.exists():
         raise FileNotFoundError(uast_sdk_path)
 
+    ccec_samples = {
+        "must-link": "finding",
+        "must-not-link": "no_finding",
+        "must-kill": "no_finding",
+    }
+    sample_specs = ccec_samples if (validation_dir / "must-link").exists() else REQUIRED_SAMPLES
     sample_results: list[dict[str, Any]] = []
-    for sample, default_expected in REQUIRED_SAMPLES.items():
-        sample_dir = validation_dir / sample
-        rule_file = rules_dir / f"{sample}.json"
-        expected_file = sample_dir / "expected.json"
-        expected = default_expected
-        if expected_file.exists():
-            expected = _load_json(expected_file).get("expected", default_expected)
-        if not (sample_dir / "case.py").exists():
-            raise FileNotFoundError(sample_dir / "case.py")
-        if not rule_file.exists():
-            raise FileNotFoundError(rule_file)
+    for sample, default_expected in sample_specs.items():
+        sample_root = validation_dir / sample
+        nested = [path for path in sorted(sample_root.iterdir()) if path.is_dir()] if sample_root.exists() else []
+        sample_dirs = nested or [sample_root]
+        for sample_dir in sample_dirs:
+            runtime_dir = sample_dir / "runtime" if (sample_dir / "runtime" / "case.py").exists() else sample_dir
+            rule_file = rules_dir / sample / f"{sample_dir.name}.json"
+            if not rule_file.exists():
+                rule_file = rules_dir / f"{sample}.json"
+            expected_file = sample_dir / "expected.json"
+            expected = default_expected
+            expected_contract = None
+            if expected_file.exists():
+                expected_contract = _load_json(expected_file).get("expected")
+            if not (runtime_dir / "case.py").exists():
+                raise FileNotFoundError(runtime_dir / "case.py")
+            if not rule_file.exists():
+                raise FileNotFoundError(rule_file)
 
-        report_dir = out_dir / label / sample
-        if report_dir.exists():
-            shutil.rmtree(report_dir)
-        report_dir.mkdir(parents=True, exist_ok=True)
-        command = _build_yasa_command(
-            tool_dir,
-            sample_dir,
-            report_dir,
-            rule_file,
-            uast_sdk_path,
-            timeout_seconds,
-            ctpc_file,
-            ccec_file,
-        )
-        run = _run_command(command, tool_dir)
-        summary_file = _summary_path(report_dir)
-        summary: dict[str, Any] | None = None
-        predicted = "error"
-        if summary_file.exists():
-            summary = _load_json(summary_file)
-            predicted = _finding_from_summary(summary)
-        passed = run["returncode"] == 0 and predicted == expected
-        sample_results.append(
-            {
-                "sample": sample,
-                "expected": expected,
-                "predicted": predicted,
-                "passed": passed,
-                "returncode": run["returncode"],
-                "report_dir": str(report_dir),
-                "summary": summary,
-                "run": run,
-            }
-        )
+            local_ccec = runtime_dir / "ccec.json"
+            selected_ccec = local_ccec if local_ccec.exists() else ccec_file
+            if selected_ccec is not None:
+                from .ccec import validate_ccec_candidates
+                preflight_path = out_dir / label / "preflight" / sample / f"{sample_dir.name}.json"
+                preflight = validate_ccec_candidates(selected_ccec, preflight_path)
+                purpose = (preflight.get("protocol") or {}).get("contract_purpose")
+                if preflight.get("status") != "accepted" or purpose != "validation_sample":
+                    raise ValueError(
+                        f"runtime validation requires an accepted validation_sample CCEC; see {preflight_path}"
+                    )
+            report_dir = out_dir / label / sample / sample_dir.name
+            if report_dir.exists():
+                shutil.rmtree(report_dir)
+            report_dir.mkdir(parents=True, exist_ok=True)
+            command = _build_yasa_command(
+                tool_dir,
+                runtime_dir,
+                report_dir,
+                rule_file,
+                uast_sdk_path,
+                timeout_seconds,
+                ctpc_file,
+                selected_ccec,
+            )
+            run = _run_command(command, tool_dir)
+            summary_file = _summary_path(report_dir)
+            summary: dict[str, Any] | None = None
+            predicted = "error"
+            if summary_file.exists():
+                summary = _load_json(summary_file)
+                predicted = _finding_from_summary(summary)
+            if run.get("engine_error_detected"):
+                predicted = "error"
+            passed = run["returncode"] == 0 and not run.get("engine_error_detected") and predicted == expected
+            sample_results.append(
+                {
+                    "sample": sample,
+                    "name": sample_dir.name,
+                    "expected_contract": expected_contract,
+                    "expected": expected,
+                    "predicted": predicted,
+                    "passed": passed,
+                    "returncode": run["returncode"],
+                    "report_dir": str(report_dir),
+                    "ccec_file": str(selected_ccec) if selected_ccec else None,
+                    "summary": summary,
+                    "run": run,
+                }
+            )
 
     status = "accepted" if all(item["passed"] for item in sample_results) else "needs_revision"
     report = {
@@ -1049,8 +906,9 @@ def run_yasa_case(
     timeout_seconds: int = 180,
     ctpc_file: Path | None = None,
     ccec_file: Path | None = None,
-    checker_ids: str = "taint_flow_python_input_inner",
+    checker_ids: str | None = None,
     dump_cg: bool = False,
+    allow_validation_contract: bool = False,
 ) -> dict[str, Any]:
     """Run YASA on the original CVE case dataset rather than local validation samples."""
 
@@ -1076,6 +934,21 @@ def run_yasa_case(
     if not uast_sdk_path.exists():
         raise FileNotFoundError(uast_sdk_path)
 
+    resolved_checker_ids = checker_ids.strip() if checker_ids else _infer_checker_ids(rule_file)
+
+    if ccec_file is not None:
+        from .ccec import validate_ccec_candidates
+        validation_path = out_dir / f"{label}_ccec_preflight.json"
+        validation = validate_ccec_candidates(ccec_file, validation_path)
+        if validation["status"] != "accepted":
+            raise ValueError(f"CCEC rejected before YASA execution; see {validation_path}")
+        purpose = (validation.get("protocol") or {}).get("contract_purpose")
+        if purpose != "repair" and not allow_validation_contract:
+            raise ValueError(
+                "validation_sample CCEC is restricted to isolated validation runs; "
+                f"see {validation_path}"
+            )
+
     report_dir = out_dir / label
     if report_dir.exists():
         shutil.rmtree(report_dir)
@@ -1089,7 +962,7 @@ def run_yasa_case(
         timeout_seconds,
         ctpc_file,
         ccec_file,
-        checker_ids,
+        resolved_checker_ids,
         dump_cg,
     )
     run = _run_command(command, tool_dir)
@@ -1101,6 +974,8 @@ def run_yasa_case(
         summary = _load_json(summary_file)
         summary = _augment_summary_for_ccec(summary, report_dir, ccec_file)
         predicted = _finding_from_summary(summary)
+    if run.get("engine_error_detected"):
+        predicted = "error"
     trace_quality = assess_trace_quality(report_dir)
     if (
         ccec_file is not None
@@ -1109,13 +984,13 @@ def run_yasa_case(
         and int(summary.get("markedSourceCount", 0) or 0) > 0
         and int(summary.get("matchedSinkCount", 0) or 0) > 0
     ):
-        trace_quality["traceStatus"] = "post_ccec_sink_reached_taint_open"
-        trace_quality["needsCtpc"] = True
+        trace_quality["traceStatus"] = "post_ccec_endpoints_observed_path_unconfirmed"
+        trace_quality["needsCtpc"] = False
         trace_quality["needsTraceReview"] = True
         trace_quality["decisionBasis"] = (
             trace_quality.get("decisionBasis", "")
-            + " Post-CCEC summary reached both source and final sink but produced no finding, "
-            "so dataflow propagation remains open and CTPC is required."
+            + " Source and sink counts alone do not establish shared reachability. "
+            "Inspect runtime connectivity and propagation evidence before choosing CCEC or CTPC."
         )
     contract_consumption = summarize_contract_consumption(
         report_dir,
@@ -1138,7 +1013,11 @@ def run_yasa_case(
         "ccec_file": str(ccec_file) if ccec_file else None,
         "checker_ids": checker_ids,
         "dump_cg": dump_cg,
-        "status": "reported" if run["returncode"] == 0 and predicted == "finding" else "not_reported",
+        "status": (
+            "engine_error" if run.get("engine_error_detected")
+            else "reported" if run["returncode"] == 0 and predicted == "finding"
+            else "not_reported"
+        ),
         "result": predicted,
         "returncode": run["returncode"],
         "report_dir": str(report_dir),
@@ -1147,9 +1026,9 @@ def run_yasa_case(
         "contract_consumption": contract_consumption,
         "run": run,
         "interpretation": (
-            "This is a full original-CVE run. A finding here is evidence that the enhanced analyzer "
-            "connected the case entrypoint, interprocedural execution context, CTPC access-path facts, "
-            "and final sink rule on the original dataset."
+            "This is a full original-CVE run. Inspect the actual SARIF flow and sink location; "
+            "endpoint counts and contract declarations alone do not prove a complete taint path "
+            "or a match to the target CVE."
         ),
     }
 

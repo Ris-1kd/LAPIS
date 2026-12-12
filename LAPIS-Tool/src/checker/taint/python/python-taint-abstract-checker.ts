@@ -264,24 +264,8 @@ function buildCcecFindingTraces(node: any, decision: any, fclos: any, callInfo: 
   if (ctpcTraces.length > 0) {
     return orderCtpcCcecTrace(buildSourceFactTraces(sourceConfig), ctpcTraces, ccecTraces)
   }
-  if (decision?.sourceToBoundaryTraceComplete === true) {
-    return [
-      ...buildSourceFactTraces(sourceConfig),
-      ...ccecTraces,
-    ]
-  }
-  const sourceFactTraces = buildSourceFactTraces(sourceConfig)
-  return [
-    ...sourceFactTraces,
-    {
-      file: node?.loc?.sourcefile,
-      line: node?.loc?.start?.line,
-      node,
-      tag: 'FACT TRACE GAP: ',
-      affectedNodeName: 'LAPIS CCEC matched this boundary without an actual propagated source-to-boundary taint trace; the following chain is derived from source rules and CCEC facts consumed by this run.',
-    },
-    ...ccecTraces,
-  ]
+  // A model assertion or source rule is not an observed propagation trace.
+  return []
 }
 
 /**
@@ -425,16 +409,15 @@ class PythonTaintAbstractChecker extends TaintChecker {
 
   checkCcecBoundary(node: any, fclos: any, callInfo: CallInfo | undefined, state?: any) {
     const decision = LapisCcec.evaluatePythonBoundary(node)
-    if (!decision.enabled || decision.action !== 'force' || !decision.virtualSink || !Array.isArray(decision.traces)) {
+    if (!decision.enabled || decision.action !== 'force' || !decision.virtualSink || !decision.finalSink || !Array.isArray(decision.traces)) {
       return false
     }
     if (LapisCtpc.hasVirtualFinalSinkBoundary(node)) {
       return false
     }
-    const syntheticArg = buildSyntheticCcecArg(
-      node,
-      buildCcecFindingTraces(node, decision, fclos, callInfo, this.checkerRuleConfigContent.sources, state)
-    )
+    const traces = buildCcecFindingTraces(node, decision, fclos, callInfo, this.checkerRuleConfigContent.sources, state)
+    if (!traces.length) return false
+    const syntheticArg = buildSyntheticCcecArg(node, traces)
     const taintFlowFinding = this.buildTaintFinding(
       this.getCheckerId(),
       this.desc,
@@ -588,14 +571,16 @@ class PythonTaintAbstractChecker extends TaintChecker {
     if (ctpcDecision.enabled && ctpcDecision.action === 'suppress') {
       return false
     }
+    const boundaryTraces = ccecDecision.virtualSink
+      ? buildCcecFindingTraces(node, ccecDecision, fclos, callInfo, this.checkerRuleConfigContent.sources, state) : []
     const effectiveArgs =
       ccecDecision.enabled &&
       !suppressCcecVirtualSink &&
       ccecDecision.action === 'force' &&
       ccecDecision.virtualSink &&
       args.length === 0 &&
-      Array.isArray(ccecDecision.traces)
-        ? [buildSyntheticCcecArg(node, ccecDecision.traces)]
+      boundaryTraces.length > 0
+        ? [buildSyntheticCcecArg(node, boundaryTraces)]
         : args
     if (
       ccecDecision.enabled &&
@@ -630,11 +615,9 @@ class PythonTaintAbstractChecker extends TaintChecker {
       const targetArgs = ccecDecision.virtualSink ? effectiveArgs.filter((arg: any) => arg?.taint) : effectiveArgs
       for (const arg of targetArgs) {
         if (!arg?.taint) continue
-        if (ccecDecision.virtualSink || arg.taint.isTaintedRec) {
+        if (arg.taint.isTaintedRec) {
           arg.taint.addTag(TAINT_TAG_NAME_PYTHON)
-          if (Array.isArray(ccecDecision.traces) && ccecDecision.traces.length > 0) {
-            arg.taint.setAllTraces(ccecDecision.traces)
-          }
+          // Retain actual argument propagation; CCEC evidence alone is not a replacement.
         }
       }
     }

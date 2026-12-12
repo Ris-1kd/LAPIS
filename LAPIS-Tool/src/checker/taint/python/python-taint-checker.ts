@@ -61,6 +61,7 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
     const funCallEntryPoints: any[] = []
     const fileEntryPoints: any[] = []
     const { entrypoints: ruleConfigEntryPoints } = this.checkerRuleConfigContent
+    logger.info(`[entrypoint] configured custom entries: ${Array.isArray(ruleConfigEntryPoints) ? ruleConfigEntryPoints.length : 0}`)
 
     if (Config.entryPointMode !== 'ONLY_CUSTOM') {
       const pythonDefaultRule = loadPythonDefaultRule()
@@ -115,28 +116,33 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
 
     // 构建 fclos 索引，一次遍历替代多次查找
     const fclosIndex = buildFclosIndex(moduleManager, dir, extractRelativePath)
-    logger.warn('[DEBUG-EP] maindir=' + dir)
-    logger.warn('[DEBUG-EP] fclos_total_keys=' + fclosIndex.size)
-    const dbgKeys = Array.from(fclosIndex.keys()).filter((k: string) => k.includes('dataset') || k.includes('validation') || k.includes('autolabel'))
-    logger.warn('[DEBUG-EP] autolabel_keys=' + JSON.stringify(dbgKeys))
-    logger.warn('[DEBUG-EP] has_dataset_init=' + fclosIndex.has('/src/autolabel/dataset/dataset.py::__init__'))
-    const dkeys = Array.from(fclosIndex.keys()).filter((k: string) => k.includes('/src/autolabel/dataset/'))
-    logger.warn('[DEBUG-EP] dataset_dir_keys=' + JSON.stringify(dkeys))
 
     for (const funCallEntryPoint of funCallEntryPoints) {
       // 使用索引查找，O(1) 操作
       let valFuncs = lookupFclos(fclosIndex, funCallEntryPoint.filePath, funCallEntryPoint.functionName)
 
       if (_.isEmpty(valFuncs)) {
-        const similar = Array.from(fclosIndex.keys()).filter((k: string) => k.includes(funCallEntryPoint.filePath.split('/').pop() || ''))
-        logger.warn('[DEBUG-EP] lookup_fail filePath=' + funCallEntryPoint.filePath + ' func=' + funCallEntryPoint.functionName + ' similar=' + JSON.stringify(similar).slice(0, 2000))
         logger.info('match entryPoint fail')
         continue
       }
 
-      // 去重，并过滤掉 ast.node 为 null 的 fclos（防止 executeSingleCall 崩溃）
-      valFuncs = _.uniqBy(valFuncs, (value: any) => value.ast?.fdef)
-      valFuncs = valFuncs.filter((value: any) => value?.ast?.node != null)
+      // Filter unusable wrappers before deduplication. Several wrappers may
+      // have an undefined ast.fdef; deduplicating those first can retain the
+      // invalid wrapper and discard the executable function behind it.
+      valFuncs = valFuncs.filter((value: any) => value?.ast?.node != null || value?.ast?.fdef != null)
+      valFuncs = _.uniqBy(valFuncs, (value: any) => {
+        const definition = value.ast?.fdef || value.ast?.node
+        return [
+          definition?.loc?.sourcefile,
+          definition?.loc?.start?.line,
+          definition?.loc?.start?.column,
+          definition?.id?.name || definition?.name,
+        ].join(':')
+      })
+      if (_.isEmpty(valFuncs)) {
+        logger.info(`match entryPoint executable definition fail: ${funCallEntryPoint.filePath}.${funCallEntryPoint.functionName}`)
+        continue
+      }
 
       for (const valFunc of valFuncs) {
         // 当 entrypoint 携带函数行号且 fclos 存在 overloaded 时，精确匹配对应的函数体
@@ -148,7 +154,8 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
           )
           const matchedOverload = matched.length > 0 ? matched[0] : null
           // 也检查主函数体是否匹配
-          const mainMatches = valFunc.ast?.node?.loc?.start?.line === funCallEntryPoint.funcLocStart
+          const mainDefinition = valFunc.ast?.node || valFunc.ast?.fdef
+          const mainMatches = mainDefinition?.loc?.start?.line === funCallEntryPoint.funcLocStart
           if (matchedOverload) {
             // overloaded 列表中找到匹配，用匹配的函数体创建精确 entrypoint
             const entryPoint = new EntryPoint(Constant.ENGIN_START_FUNCALL)
@@ -196,11 +203,8 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
 
     for (const fileEntryPoint of fileEntryPoints) {
       const fullFilePath = `${Config.maindir}${fileEntryPoint.filePath}`.replace('//', '/')
-      const fileUuid = (fileManager[fullFilePath]?.uuid) || fileManager[fullFilePath]
+      const fileUuid = fileManager[fullFilePath]
       const file = analyzer.symbolTable.get(fileUuid)
-      logger.warn('[DEBUG-EP] fileEP fullPath=' + fullFilePath + ' uuid=' + fileUuid + ' nodeType=' + (file?.ast?.node?.type || 'null'))
-      const allKeys = Object.keys(fileManager).filter((k: string) => k.includes('poc') || k.includes('autolabel')).slice(0, 20)
-      logger.warn('[DEBUG-EP] fileManager keys sample=' + JSON.stringify(allKeys))
       if (file?.ast?.node?.type === 'CompileUnit') {
         const entryPoint = new EntryPoint(Constant.ENGIN_START_FILE_BEGIN)
         entryPoint.scopeVal = file

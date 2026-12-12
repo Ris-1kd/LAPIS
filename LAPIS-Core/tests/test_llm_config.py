@@ -1,13 +1,33 @@
 import os
+import http.client
+import urllib.error
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from lapis.llm import config_from_env, write_local_llm_config
+from lapis.llm import LLMConfig, _post_json, config_from_env, write_local_llm_config
 
 
 class LocalLLMConfigTests(TestCase):
+    def test_post_json_retries_transient_connection_failure(self) -> None:
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b'{"ok": true}'
+        config = LLMConfig("secret", "https://example.test", "model", timeout_seconds=1)
+        with patch("lapis.llm.urllib.request.urlopen", side_effect=[urllib.error.URLError("tls eof"), response]) as call, \
+             patch("lapis.llm.time.sleep"):
+            self.assertEqual(_post_json("https://example.test/chat", {}, config), {"ok": True})
+        self.assertEqual(call.call_count, 2)
+
+    def test_post_json_retries_remote_disconnect(self) -> None:
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b'{"ok": true}'
+        config = LLMConfig("secret", "https://example.test", "model", timeout_seconds=1)
+        with patch("lapis.llm.urllib.request.urlopen", side_effect=[http.client.RemoteDisconnected(), response]) as call, \
+             patch("lapis.llm.time.sleep"):
+            self.assertEqual(_post_json("https://example.test/chat", {}, config), {"ok": True})
+        self.assertEqual(call.call_count, 2)
+
     def test_writes_mode_0600_config_and_loads_it(self) -> None:
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / ".lapis-llm.env"

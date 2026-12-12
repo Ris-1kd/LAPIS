@@ -66,6 +66,8 @@ const {
 
 let cachedCcecPath = ''
 let cachedCcecEdges: any[] = []
+const CcecMatching = require('./ccec-matching')
+const { appendCcecDiagnostic } = require('../../../../util/ccec-diagnostics')
 
 function loadMaterializedCcecEdges(): any[] {
   const ccecPath = Config.lapisCcecFile
@@ -74,11 +76,15 @@ function loadMaterializedCcecEdges(): any[] {
   cachedCcecPath = ccecPath
   try {
     const ccec = JSON.parse(fs.readFileSync(ccecPath, 'utf8'))
-    cachedCcecEdges = (Array.isArray(ccec?.candidate_edges) ? ccec.candidate_edges : []).filter((edge: any) => {
+    const validationMode = ccec?.validation_mode === 'strict' ? 'strict' : 'legacy_compatibility'
+    cachedCcecEdges = (Array.isArray(ccec?.candidate_edges) ? ccec.candidate_edges : []).map((edge: any) => ({
+      ...edge,
+      _lapis_validation_mode: validationMode,
+    })).filter((edge: any) => {
       const target = edge?.target
       if (!target?.file || !target?.line || !target?.function) return false
       if (edge?.virtual_sink === true || edge?.virtual_boundary_sink === true) return false
-      return edge?.callee_kind === 'rebound_function' || edge?.callee_kind === 'real_function'
+      return ['rebound_function', 'real_function', 'callback', 'materialized_factory_method'].includes(edge?.callee_kind)
     })
   } catch (error) {
     cachedCcecEdges = []
@@ -86,38 +92,8 @@ function loadMaterializedCcecEdges(): any[] {
   return cachedCcecEdges
 }
 
-function textMatches(text: string, needle: string): boolean {
-  if (!text || !needle) return false
-  const compactText = compactCallsiteText(text)
-  const compactNeedle = compactCallsiteText(needle)
-  if (compactText === compactNeedle || compactText.includes(compactNeedle) || compactNeedle.includes(compactText)) {
-    return true
-  }
-  return text === needle || text.includes(needle) || needle.includes(text)
-}
-
-function compactCallsiteText(value: string): string {
-  let text = String(value || '').trim()
-  const locationPrefixed = text.match(/^(?:[\w./\\-]+\.py|\S+):\d+(?::\d+)?\s*:?[ \t]+(.+)$/)
-  if (locationPrefixed) text = locationPrefixed[1].trim()
-  if (text.startsWith('return ')) text = text.slice('return '.length).trim()
-  return text
-}
-
-function sourceMatches(actual: string | undefined, expected: string): boolean {
-  if (!actual || !expected) return false
-  const normalizedActual = path.normalize(actual)
-  const normalizedExpected = path.normalize(expected)
-  return normalizedActual === normalizedExpected || normalizedActual.endsWith(normalizedExpected)
-}
-
-function boundaryLocationMatches(node: any, boundary: string): boolean {
-  const match = String(boundary || '').match(/^(.+\.py):(\d+)(?::\d+)?:/)
-  if (!match) return false
-  return (
-    sourceMatches(node?.loc?.sourcefile, match[1]) &&
-    Number(node?.loc?.start?.line) === Number(match[2])
-  )
+function ccecBoundaryMatches(node: any, callText: string, boundary: any, edge?: any): boolean {
+  return CcecMatching.boundaryMatches(node, callText, boundary, edge)
 }
 
 function fclosFunctionName(fclos: any): string | undefined {
@@ -140,8 +116,8 @@ function collectMaterializedFclos(analyzer: any): any[] {
     ...Object.values(analyzer?.topScope?.context?.funcs || {}),
   ]
 
-  while (worklist.length > 0 && seen.size < 50000) {
-    const item = worklist.shift()
+  for (let cursor = 0; cursor < worklist.length && seen.size < 50000; cursor++) {
+    const item = worklist[cursor]
     if (!item || typeof item !== 'object' || seen.has(item)) continue
     seen.add(item)
     if (item.vtype === 'fclos') found.push(item)
@@ -163,10 +139,7 @@ function collectMaterializedFclos(analyzer: any): any[] {
 function appendMaterializedCcecDiagnostic(edge: any, node: any, matchedFclos: any | null, reason: string): void {
   if (!Config.reportDir) return
   try {
-    fs.mkdirSync(Config.reportDir, { recursive: true })
-    fs.appendFileSync(
-      path.join(Config.reportDir, 'lapis-ccec-materialized-diagnostics.jsonl'),
-      JSON.stringify({
+    appendCcecDiagnostic(Config.reportDir, 'lapis-ccec-materialized-diagnostics.jsonl', {
         file: node?.loc?.sourcefile,
         line: node?.loc?.start?.line,
         callsite: (() => {
@@ -180,6 +153,7 @@ function appendMaterializedCcecDiagnostic(edge: any, node: any, matchedFclos: an
         reason,
         edge: edge || null,
         target: edge?.target || null,
+        guardVerification: edge?.guard_predicates ? 'structured' : 'legacy_prose_not_verified',
         matchedFunction: matchedFclos
           ? {
               file: fclosFunctionDef(matchedFclos)?.loc?.sourcefile,
@@ -187,9 +161,7 @@ function appendMaterializedCcecDiagnostic(edge: any, node: any, matchedFclos: an
               function: fclosFunctionName(matchedFclos),
             }
           : null,
-      }) + '\n',
-      'utf8'
-    )
+      })
   } catch (error) {
     // Diagnostics must never affect analysis.
   }
@@ -204,25 +176,24 @@ function findMaterializedCcecFclos(analyzer: any, node: any): any | null {
   } catch (error) {
     callText = ''
   }
-  const edge = edges.find((candidate: any) => {
+  const matchingEdges = edges.filter((candidate: any) => {
     const boundary = candidate.boundary_callsite || candidate.boundary || candidate.frontier_callsite || candidate.callsite
-    return typeof boundary === 'string' && (
-      boundaryLocationMatches(node, boundary) || textMatches(callText, boundary)
-    )
+    return ccecBoundaryMatches(node, callText, boundary, candidate)
   })
-  if (!edge?.target) return null
-
-  for (const candidate of collectMaterializedFclos(analyzer)) {
-    const fdef = fclosFunctionDef(candidate)
-    if (!fdef?.loc?.sourcefile || !fdef?.loc?.start?.line) continue
-    if (!sourceMatches(fdef.loc.sourcefile, String(edge.target.file))) continue
-    if (Number(fdef.loc.start.line) !== Number(edge.target.line)) continue
-    if (fclosFunctionName(candidate) !== edge.target.function) continue
-    appendMaterializedCcecDiagnostic(edge, node, candidate, 'materialized ccec call edge matched target fclos')
-    return candidate
+  if (!matchingEdges.length) return null
+  const result = CcecMatching.selectTarget(matchingEdges, collectMaterializedFclos(analyzer), node, callText,
+    fclosFunctionDef, fclosFunctionName)
+  for (const rejection of result.rejected) {
+    appendMaterializedCcecDiagnostic(rejection.edge, node, null, rejection.reason)
   }
-  appendMaterializedCcecDiagnostic(edge, node, null, 'materialized ccec boundary matched but target fclos was not found')
-  return null
+  if (result.target) {
+    for (const edge of result.edges) {
+      appendMaterializedCcecDiagnostic(edge, node, result.target, 'materialized ccec call edge matched target fclos')
+    }
+  } else if (result.reason === 'ambiguous targets') {
+    for (const edge of matchingEdges) appendMaterializedCcecDiagnostic(edge, node, null, result.reason)
+  }
+  return result.target
 }
 
 /**
@@ -303,20 +274,26 @@ class PythonAnalyzer extends Analyzer {
     for (const entryPoint of entryPoints) {
       this.symbolTable.clear()
       if (entryPoint.type === constValue.ENGIN_START_FUNCALL) {
+        const entryAst = entryPoint.entryPointSymVal?.ast?.node || entryPoint.entryPointSymVal?.ast?.fdef
+        if (!entryAst) {
+          logger.warn(`Skipping entrypoint without executable AST: ${entryPoint.filePath}.${entryPoint.functionName}`)
+          continue
+        }
+        const entryParameters = entryAst.parameters || []
         if (
           hasAnalysised.includes(
-            `${entryPoint.filePath}.${entryPoint.functionName}/${entryPoint?.entryPointSymVal?.qid}#${entryPoint.entryPointSymVal.ast.node.parameters}.${entryPoint.attribute}`
+            `${entryPoint.filePath}.${entryPoint.functionName}/${entryPoint?.entryPointSymVal?.qid}#${entryParameters}.${entryPoint.attribute}`
           )
         ) {
           continue
         }
 
         hasAnalysised.push(
-          `${entryPoint.filePath}.${entryPoint.functionName}/${entryPoint?.entryPointSymVal?.qid}#${entryPoint.entryPointSymVal.ast.node.parameters}.${entryPoint.attribute}`
+          `${entryPoint.filePath}.${entryPoint.functionName}/${entryPoint?.entryPointSymVal?.qid}#${entryParameters}.${entryPoint.attribute}`
         )
         entryPointConfig.setCurrentEntryPoint(entryPoint)
 
-        this.executeCallEntryPoint(entryPoint, entryPoint.entryPointSymVal?.ast?.node, state)
+        this.executeCallEntryPoint(entryPoint, entryAst, state)
         // 对重载的符号值也需要进行模拟执行
         const overloadedList = entryPoint.entryPointSymVal?.overloaded
         if (!overloadedList || overloadedList.length <= 1) {

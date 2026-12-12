@@ -7,6 +7,7 @@ import ast
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -175,9 +176,9 @@ def _call_name(node: ast.AST) -> str:
     return ""
 
 
-def _find_function(module: ast.Module, name: str) -> ast.FunctionDef | None:
+def _find_function(module: ast.Module, name: str) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
     for node in ast.walk(module):
-        if isinstance(node, ast.FunctionDef) and node.name == name:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
             return node
     return None
 
@@ -242,7 +243,7 @@ def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[
     module, text = _parse_python(path)
     function_names = [sink_anchor["function"]] if sink_anchor.get("function") else []
     if not function_names:
-        function_names = [node.name for node in ast.walk(module) if isinstance(node, ast.FunctionDef)]
+        function_names = [node.name for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
     observations: list[dict[str, Any]] = []
     dependency_chain = [sink_anchor["expr"], sink_anchor["argument"]]
     sink_terms = {str(sink_anchor.get("argument") or ""), str(sink_anchor.get("callee") or "")}
@@ -325,6 +326,20 @@ def _connectivity_candidates_from_scoped(
         return re.sub(r"super\([^)]*\)", "super", str(value or ""))
 
     canonical_sink_callee = canonical_callee(sink_callee)
+    imported_modules = scoped.get("imports", {}) or {}
+    stdlib_receivers = {
+        binding
+        for binding, module in imported_modules.items()
+        if str(module).split(".", 1)[0] in sys.stdlib_module_names
+    }
+
+    def call_matches_sink(call: dict[str, Any]) -> bool:
+        """Preserve precise sink matching for subscripted receivers."""
+        observed = canonical_callee(call.get("callee"))
+        if observed == canonical_sink_callee:
+            return True
+        sink_member = canonical_sink_callee.rsplit(".", 1)[-1]
+        return observed == sink_member and canonical_sink_callee in str(call.get("expr") or "")
 
     definitions_by_name: dict[str, list[dict[str, Any]]] = {}
     calls_by_function: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
@@ -349,7 +364,7 @@ def _connectivity_candidates_from_scoped(
             (
                 nested
                 for nested in nested_calls
-                if canonical_callee(nested.get("callee")) == canonical_sink_callee
+                if call_matches_sink(nested)
             ),
             None,
         )
@@ -389,6 +404,8 @@ def _connectivity_candidates_from_scoped(
         if canonical_callee(callee) == canonical_sink_callee:
             continue
         receiver = callee.split(".", 1)[0] if "." in callee else ""
+        if receiver in stdlib_receivers:
+            continue
         if receiver:
             concrete_constructor = False
             for assignment in scoped.get("assignments", []) or []:
@@ -411,8 +428,32 @@ def _connectivity_candidates_from_scoped(
             if concrete_constructor:
                 continue
         callee_name = callee.rsplit(".", 1)[-1]
+        receiver_expr = callee.rsplit(".", 1)[0] if "." in callee else ""
+        constructor_match = re.search(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\(\.\.\.\)$", receiver_expr)
+        receiver_member = (
+            constructor_match.group(1).rsplit(".", 1)[-1]
+            if constructor_match
+            else receiver_expr.rsplit(".", 1)[-1] if receiver_expr else None
+        )
+        observed_guard_facts = {
+            "callee_symbol": callee if "(...)" not in callee else None,
+            "receiver_member": receiver_member,
+            "callee_member": callee_name,
+            "argument_count": int(call.get("argument_count") or len(call.get("args", []) or [])),
+            "source_file": call.get("file"),
+            "source_line": call.get("line"),
+            "enclosing_function": call.get("function"),
+        }
+        observed_guard_facts = {key: value for key, value in observed_guard_facts.items() if value is not None}
         if "." in callee:
             candidate_defs = definitions_by_name.get(callee_name, [])
+            # For a method call on a local object, prefer class-owned methods.
+            # Module-level functions with the same short name are not valid
+            # dispatch targets unless the receiver is an imported module.
+            if receiver not in imported_modules:
+                method_defs = [definition for definition in candidate_defs if definition.get("owner_class")]
+                if method_defs:
+                    candidate_defs = method_defs
             sink_defs: list[dict[str, Any]] = []
             for definition in candidate_defs:
                 key = (
@@ -423,7 +464,7 @@ def _connectivity_candidates_from_scoped(
                 sink_calls = [
                     nested_call
                     for nested_call in calls_by_function.get(key, [])
-                    if canonical_callee(nested_call.get("callee")) == canonical_sink_callee
+                    if call_matches_sink(nested_call)
                 ]
                 if key in sink_reaching_keys:
                     sink_defs.append(
@@ -442,11 +483,13 @@ def _connectivity_candidates_from_scoped(
                             "file": call.get("file"),
                             "line": call.get("line"),
                             "function": call.get("function"),
+                            "function_line": call.get("function_line"),
                             "expr": call.get("expr"),
                             "callee_symbol": callee,
                             "method_name": callee_name,
                             "args": call.get("args", []),
                         },
+                        "observed_guard_facts": observed_guard_facts,
                         "candidate_definitions": candidate_defs,
                         "sink_reaching_definitions": sink_defs,
                         "suggested_materialized_edges": [
@@ -463,6 +506,7 @@ def _connectivity_candidates_from_scoped(
                                     "line": definition.get("line"),
                                     "function": definition.get("name"),
                                     "args": definition.get("args", []),
+                                    "owner": definition.get("owner_class"),
                                 },
                                 "reason": "Observed receiver method call has a same-name method definition that contains the final sink call.",
                             }
@@ -489,7 +533,7 @@ def _connectivity_candidates_from_scoped(
             sink_calls = [
                 nested_call
                 for nested_call in calls_by_function.get(key, [])
-                if canonical_callee(nested_call.get("callee")) == canonical_sink_callee
+                if call_matches_sink(nested_call)
             ]
             if sink_calls:
                 sink_defs.append({**definition, "sink_calls": sink_calls})
@@ -503,10 +547,12 @@ def _connectivity_candidates_from_scoped(
                     "file": call.get("file"),
                     "line": call.get("line"),
                     "function": call.get("function"),
+                    "function_line": call.get("function_line"),
                     "expr": call.get("expr"),
                     "callee_symbol": callee,
                     "args": call.get("args", []),
                 },
+                "observed_guard_facts": observed_guard_facts,
                 "candidate_definitions": candidate_defs,
                 "sink_reaching_definitions": sink_defs,
                 "suggested_virtual_edge": {
@@ -529,6 +575,7 @@ def _connectivity_candidates_from_scoped(
                             "line": definition.get("line"),
                             "function": definition.get("name"),
                             "args": definition.get("args", []),
+                            "owner": definition.get("owner_class"),
                         },
                         "reason": "Prefer this as a real/materialized rebound target before falling back to a virtual final-sink edge.",
                     }
@@ -549,6 +596,150 @@ def _connectivity_candidates_from_scoped(
             str(item.get("boundary_callsite", {}).get("expr") or ""),
         ),
     )
+
+
+def _annotate_connectivity_reachability(
+    candidates: list[dict[str, Any]],
+    callgraph_path: Path,
+    case: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Rank repair boundaries by baseline reachability, not sink proximity alone.
+
+    A CCEC whose boundary caller is not reachable cannot unlock any additional
+    project code.  Keeping such downstream edges ahead of the first unresolved
+    call produces an orphan repair chain: every local contract test can pass
+    while the real project consumes no edge.  Callgraph reachability is runtime
+    evidence, not a benchmark oracle, so it is safe to expose to the model.
+    """
+
+    if not callgraph_path.exists():
+        return candidates
+    try:
+        callgraph = _load_json(callgraph_path)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        return candidates
+
+    raw_nodes = callgraph.get("nodes") or {}
+    raw_edges = callgraph.get("edges") or {}
+    nodes = list(raw_nodes.values()) if isinstance(raw_nodes, dict) else list(raw_nodes)
+    edges = list(raw_edges.values()) if isinstance(raw_edges, dict) else list(raw_edges)
+    nodes_by_id = {
+        str(node.get("id") or ""): node
+        for node in nodes
+        if isinstance(node, dict) and node.get("id")
+    }
+    adjacency: dict[str, set[str]] = {}
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        source_id = str(edge.get("sourceNodeId") or "")
+        target_id = str(edge.get("targetNodeId") or "")
+        if source_id and target_id:
+            adjacency.setdefault(source_id, set()).add(target_id)
+
+    entrypoint = str((case.get("analysis_scope") or {}).get("manifest_entrypoint") or "")
+    if not entrypoint:
+        entrypoint = str((case.get("source") or {}).get("function") or "")
+    entry_file = str((case.get("source") or {}).get("file") or "").replace("\\", "/")
+    entry_nodes: set[str] = set()
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        node_id = str(node.get("id") or "")
+        func_def = node.get("funcDef") if isinstance(node.get("funcDef"), dict) else {}
+        sourcefile = str(((func_def.get("loc") or {}).get("sourcefile") or "")).replace("\\", "/")
+        name = str(func_def.get("name") or "")
+        if node_id and name == entrypoint and (not entry_file or sourcefile.endswith(entry_file)):
+            entry_nodes.add(node_id)
+
+    reachable = set(entry_nodes)
+    worklist = list(entry_nodes)
+    for source_id in worklist:
+        for target_id in adjacency.get(source_id, ()):
+            if target_id not in reachable:
+                reachable.add(target_id)
+                worklist.append(target_id)
+
+    def source_matches(actual: str, expected: str) -> bool:
+        actual = actual.replace("\\", "/")
+        expected = expected.replace("\\", "/")
+        return actual == expected or actual.endswith("/" + expected)
+
+    annotated: list[dict[str, Any]] = []
+    for candidate in candidates:
+        boundary = candidate.get("boundary_callsite") or {}
+        boundary_file = str(boundary.get("file") or "")
+        boundary_function = str(boundary.get("function") or "")
+        boundary_function_line = int(boundary.get("function_line") or 0)
+        boundary_line = int(boundary.get("line") or 0)
+        caller_nodes: set[str] = set()
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            func_def = node.get("funcDef") if isinstance(node.get("funcDef"), dict) else {}
+            loc = func_def.get("loc") or {}
+            sourcefile = str(loc.get("sourcefile") or "")
+            if (
+                str(func_def.get("name") or "") == boundary_function
+                and source_matches(sourcefile, boundary_file)
+                and (
+                    not boundary_function_line
+                    or int(((loc.get("start") or {}).get("line") or 0)) == boundary_function_line
+                )
+            ):
+                node_id = str(node.get("id") or "")
+                if node_id:
+                    caller_nodes.add(node_id)
+        reachable_callers = sorted(caller_nodes.intersection(reachable))
+        observed_targets: set[str] = set()
+        for edge in edges:
+            if not isinstance(edge, dict) or str(edge.get("sourceNodeId") or "") not in reachable:
+                continue
+            loc = ((edge.get("callSite") or {}).get("loc") or {})
+            if (
+                int((loc.get("start") or {}).get("line") or 0) == boundary_line
+                and source_matches(str(loc.get("sourcefile") or ""), boundary_file)
+            ):
+                observed_targets.add(str(edge.get("targetNodeId") or ""))
+        materialized_targets = sorted(
+            target_id
+            for target_id in observed_targets
+            if isinstance((nodes_by_id.get(target_id) or {}).get("funcDef"), dict)
+            and ((nodes_by_id.get(target_id) or {}).get("funcDef") or {}).get("name")
+        )
+        reachability = {
+            "entrypoint": entrypoint,
+            "caller_reachable": bool(reachable_callers),
+            "boundary_observed": bool(observed_targets),
+            "boundary_resolved": bool(materialized_targets),
+            "observed_targets": sorted(target for target in observed_targets if target)[:5],
+            "materialized_targets": materialized_targets[:5],
+            "basis": "baseline_callgraph",
+        }
+        annotated.append({**candidate, "baseline_reachability": reachability})
+
+    def priority(candidate: dict[str, Any]) -> tuple[int, int, str, int]:
+        boundary = candidate.get("boundary_callsite") or {}
+        reachability = candidate.get("baseline_reachability") or {}
+        reachability_rank = (
+            0 if reachability.get("boundary_observed") and not reachability.get("boundary_resolved")
+            else 1 if reachability.get("caller_reachable") and not reachability.get("boundary_resolved")
+            else 2 if reachability.get("boundary_resolved")
+            else 3
+        )
+        paths = [
+            len(definition.get("sink_path") or [])
+            for definition in candidate.get("sink_reaching_definitions", [])
+            if definition.get("sink_path")
+        ]
+        return (
+            reachability_rank,
+            min(paths) if paths else 10**9,
+            str(boundary.get("file") or ""),
+            int(boundary.get("line") or 0),
+        )
+
+    return sorted(annotated, key=priority)
 
 
 def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: dict[str, Any]) -> dict[str, Any]:
@@ -586,22 +777,75 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                 discovered_files.add(_safe_dataset_relative(candidate, dataset_dir, case_dir))
         relative_files = sorted(discovered_files)
 
+    # Expand the requested functions through locally visible callees.  This
+    # keeps the evidence bounded to source/sink/FOI files while retaining
+    # intermediate methods such as ``client.export_objects -> _run_command``.
+    # Previously those methods were discarded before candidate construction,
+    # even when their definitions and type annotations were in the same file.
+    parsed_files: dict[str, tuple[Path, ast.Module, str]] = {}
+    definitions_by_simple_name: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
+    for relative in relative_files:
+        path = dataset_dir / relative
+        if not path.exists():
+            matches = sorted(dataset_dir.rglob(Path(relative).name))
+            path = matches[0] if matches else path
+        if not path.exists():
+            continue
+        try:
+            module, text = _parse_python(path)
+        except (OSError, SyntaxError, UnicodeError):
+            continue
+        parsed_files[relative] = (path, module, text)
+        for func in ast.walk(module):
+            if isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                definitions_by_simple_name.setdefault(func.name, []).append(func)
+
+    selected_function_names = set(function_names)
+    changed = True
+    while changed:
+        changed = False
+        called_names: set[str] = set()
+        for _, module, _ in parsed_files.values():
+            for func in ast.walk(module):
+                if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if selected_function_names and func.name not in selected_function_names:
+                    continue
+                for node in ast.walk(func):
+                    if isinstance(node, ast.Call):
+                        callee = _call_name(node.func).rsplit(".", 1)[-1]
+                        if callee:
+                            called_names.add(callee)
+        additions = called_names.intersection(definitions_by_simple_name).difference(selected_function_names)
+        if additions:
+            selected_function_names.update(additions)
+            changed = True
+    function_names = selected_function_names
+
     functions: list[dict[str, Any]] = []
     assignments: list[dict[str, Any]] = []
     returns: list[dict[str, Any]] = []
     calls: list[dict[str, Any]] = []
     dict_comprehensions: list[dict[str, Any]] = []
     percent_operations: list[dict[str, Any]] = []
+    imports: dict[str, str] = {}
 
-    for relative in relative_files:
-        path = dataset_dir / relative
-        if not path.exists():
-            matches = sorted(dataset_dir.rglob(Path(relative).name))
-            path = matches[0] if matches else path
-        if not path or not path.exists():
-            continue
-        module, text = _parse_python(path)
-        for func in [node for node in ast.walk(module) if isinstance(node, ast.FunctionDef)]:
+    for relative, (path, module, text) in parsed_files.items():
+        for node in module.body:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imports[alias.asname or alias.name.split(".", 1)[0]] = alias.name
+            elif isinstance(node, ast.ImportFrom):
+                module_name = node.module or ""
+                for alias in node.names:
+                    imports[alias.asname or alias.name] = f"{module_name}.{alias.name}".strip(".")
+
+        owner_by_function: dict[int, str] = {}
+        for class_node in [node for node in ast.walk(module) if isinstance(node, ast.ClassDef)]:
+            for child in class_node.body:
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    owner_by_function[id(child)] = class_node.name
+        for func in [node for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]:
             if function_names and func.name not in function_names:
                 continue
             def scoped_file(path: Path) -> str:
@@ -617,6 +861,13 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                 "file": scoped_file(path),
                 "line": func.lineno,
                 "args": [arg.arg for arg in func.args.args],
+                "owner_class": owner_by_function.get(id(func)),
+                "parameter_annotations": {
+                    arg.arg: ast.unparse(arg.annotation)
+                    for arg in func.args.args
+                    if arg.annotation is not None
+                },
+                "return_annotation": ast.unparse(func.returns) if func.returns is not None else None,
             }
             functions.append(function_record)
             for node in ast.walk(func):
@@ -648,6 +899,8 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                         generators = [_segment(text, generator.iter) for generator in node.value.generators]
                         dict_comprehensions.append({**record, "targets": ["$return"], "generators": generators})
                 elif isinstance(node, ast.Call):
+                    positional_args = [_segment(text, arg) for arg in node.args]
+                    keyword_args = [_segment(text, keyword) for keyword in node.keywords]
                     calls.append(
                         {
                             "function": func.name,
@@ -655,7 +908,8 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                             "file": scoped_file(path),
                             "line": node.lineno,
                             "callee": _call_name(node.func),
-                            "args": [_segment(text, arg) for arg in node.args],
+                            "args": [*positional_args, *keyword_args],
+                            "argument_count": len(node.args) + len(node.keywords),
                             "expr": _segment(text, node),
                         }
                     )
@@ -669,6 +923,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
             dict_comprehensions, key=lambda item: (item["file"], item["line"], item["function"])
         ),
         "percent_operations": sorted(percent_operations, key=lambda item: (item["file"], item["line"], item["function"])),
+        "imports": dict(sorted(imports.items())),
     }
 
 
@@ -1185,6 +1440,12 @@ def build_evidence(
         structure["scoped_function_evidence"],
         case["sink"],
     )
+    baseline_summary_path = case_dir / case["baseline_summary"]
+    structure["connectivity_candidates"] = _annotate_connectivity_reachability(
+        structure["connectivity_candidates"],
+        baseline_summary_path.parent / "callgraph.json",
+        case,
+    )
     candidate_edges = _generate_candidate_edges(structure)
     top_k_edges = candidate_edges[:top_k]
     candidate_access_paths = sorted(
@@ -1251,16 +1512,34 @@ def build_evidence(
     return evidence
 
 
-def _manifest_case_file(value: str, source_dir: Path) -> str:
+def _manifest_case_file(value: str, dataset_dir: Path, *, strip_source_prefix: bool = True) -> str:
     path = Path(value)
     parts = path.parts
-    if parts and parts[0] == "source":
+    if strip_source_prefix and parts and parts[0] == "source":
         path = Path(*parts[1:])
-    direct = source_dir / path
+    direct = dataset_dir / path
     if direct.exists():
         return str(path)
-    matches = sorted(source_dir.rglob(path.name))
-    return str(matches[0].relative_to(source_dir)) if matches else str(path)
+    matches = sorted(dataset_dir.rglob(path.name))
+    return str(matches[0].relative_to(dataset_dir)) if matches else str(path)
+
+
+def _function_name_at_line(path: Path, line: int) -> str | None:
+    """Return the innermost Python function containing a one-based source line."""
+
+    try:
+        module = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeError):
+        return None
+    matches = [
+        node
+        for node in ast.walk(module)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.lineno <= line <= int(getattr(node, "end_lineno", node.lineno))
+    ]
+    if not matches:
+        return None
+    return max(matches, key=lambda node: node.lineno).name
 
 
 def _relative_case_path(path: Path, case_dir: Path) -> str:
@@ -1275,6 +1554,7 @@ def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Pat
     benchmark_dir = benchmark_dir.resolve()
     manifest = _load_json(benchmark_dir / "manifest.json")
     source_dir = benchmark_dir / str(manifest.get("source_dir") or "source")
+    poc_dir = benchmark_dir / str(manifest.get("poc_dir") or "poc")
     rule_file = benchmark_dir / str(manifest["rule_file"])
     if not source_dir.is_dir() or not rule_file.is_file():
         raise FileNotFoundError(f"incomplete benchmark: source={source_dir}, rule={rule_file}")
@@ -1285,11 +1565,43 @@ def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Pat
 
     source = dict(manifest["source"])
     sink = dict(manifest["sink"])
-    source["file"] = _manifest_case_file(str(source["file"]), source_dir)
-    sink["file"] = _manifest_case_file(str(sink["file"]), source_dir)
-    source["expr"] = _read_line(source_dir / source["file"], int(source["line"]))
-    sink["expr"] = _read_line(source_dir / sink["file"], int(sink["line"]))
     entrypoint = manifest.get("entrypoint") or {}
+    # The source anchor normally sits inside the benchmark entrypoint.  Carry
+    # that function identity into the promoted case when the compact manifest
+    # omits it; otherwise forward evidence extraction cannot inspect any
+    # statements after the source assignment.
+    if entrypoint.get("function") and not source.get("function"):
+        source["function"] = entrypoint["function"]
+    # Strict benchmark packages keep the PoC beside ``source/`` rather than
+    # duplicating it inside the upstream source tree.  When either anchor
+    # points at that separate PoC directory, scan the benchmark package root
+    # so both ``poc/...`` and ``source/...`` remain addressable.  Legacy
+    # packages that already embed their driver in source keep the old layout.
+    anchor_values = [str(source["file"]), str(sink["file"])]
+    split_poc_layout = poc_dir.is_dir() and any(
+        (benchmark_dir / value).is_file() and not (source_dir / value).is_file()
+        for value in anchor_values
+    )
+    dataset_dir = benchmark_dir if split_poc_layout else source_dir
+    source["file"] = _manifest_case_file(
+        str(source["file"]), dataset_dir, strip_source_prefix=not split_poc_layout
+    )
+    sink["file"] = _manifest_case_file(
+        str(sink["file"]), dataset_dir, strip_source_prefix=not split_poc_layout
+    )
+    source["expr"] = _read_line(dataset_dir / source["file"], int(source["line"]))
+    sink["expr"] = _read_line(dataset_dir / sink["file"], int(sink["line"]))
+    if not source.get("function"):
+        source["function"] = _function_name_at_line(dataset_dir / source["file"], int(source["line"]))
+    if not sink.get("function"):
+        sink["function"] = _function_name_at_line(dataset_dir / sink["file"], int(sink["line"]))
+    functions_of_interest = list(
+        dict.fromkeys(
+            str(name)
+            for name in (source.get("function"), sink.get("function"))
+            if name
+        )
+    )
     case = {
         "case_id": manifest["case_id"],
         "project": manifest.get("project"),
@@ -1299,14 +1611,14 @@ def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Pat
         "gap_type": manifest["gap_type"],
         "repair_branch": manifest["repair_branch"],
         "category": "manifest_promoted_blind_case",
-        "dataset_dir": _relative_case_path(source_dir, case_dir),
+        "dataset_dir": _relative_case_path(dataset_dir, case_dir),
         "rule_file": _relative_case_path(rule_file, case_dir),
         "source": source,
         "sink": sink,
         "analysis_scope": {
             "source_files": [source["file"]],
             "sink_files": [sink["file"]],
-            "functions_of_interest": [],
+            "functions_of_interest": functions_of_interest,
             "manifest_entrypoint": entrypoint.get("function"),
         },
         "promotion": {
@@ -1496,9 +1808,11 @@ def main() -> None:
     e2e_case_cmd.add_argument("--out-dir", required=True, type=Path, help="Output directory for the E2E report")
     e2e_case_cmd.add_argument("--uast-sdk-path", required=True, type=Path, help="Path to uast4py binary")
     e2e_case_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per full-case run")
-    e2e_case_cmd.add_argument("--checker-ids", default="taint_flow_python_input_inner", help="Checker IDs for YASA")
+    e2e_case_cmd.add_argument("--checker-ids", help="Checker IDs for YASA; defaults to checkerIds in the case rule file")
     e2e_case_cmd.add_argument("--oracle", type=Path, help="Optional hidden oracle JSON, read only during final evaluation")
     e2e_case_cmd.add_argument("--llm-auto", action="store_true", help="Call the configured LLM for CCEC/CTPC synthesis")
+    e2e_case_cmd.add_argument("--max-ccec-rounds", type=int, choices=(1, 2, 3), default=1,
+                              help="Maximum CCEC generation rounds; retries expand native evidence and use runtime feedback")
     _add_llm_args(e2e_case_cmd, max_tokens=8192)
 
     e2e_cases_cmd = subparsers.add_parser(
@@ -1510,7 +1824,7 @@ def main() -> None:
     e2e_cases_cmd.add_argument("--out-dir", required=True, type=Path, help="Output directory for suite reports")
     e2e_cases_cmd.add_argument("--uast-sdk-path", required=True, type=Path, help="Path to uast4py binary")
     e2e_cases_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per full-case run")
-    e2e_cases_cmd.add_argument("--checker-ids", default="taint_flow_python_input_inner", help="Checker IDs for YASA")
+    e2e_cases_cmd.add_argument("--checker-ids", help="Checker IDs for YASA; defaults to each case rule file")
     e2e_cases_cmd.add_argument("--oracle-root", type=Path, help="Optional directory of hidden oracle JSON files by case_id")
     e2e_cases_cmd.add_argument("--llm-auto", action="store_true", help="Call the configured LLM for CCEC/CTPC synthesis")
     _add_llm_args(e2e_cases_cmd, max_tokens=8192)
@@ -1524,7 +1838,7 @@ def main() -> None:
     llm_feasibility_cmd.add_argument("--out-dir", required=True, type=Path, help="Output directory for feasibility reports")
     llm_feasibility_cmd.add_argument("--uast-sdk-path", required=True, type=Path, help="Path to uast4py binary")
     llm_feasibility_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per full-case run")
-    llm_feasibility_cmd.add_argument("--checker-ids", default="taint_flow_python_input_inner", help="Checker IDs for YASA")
+    llm_feasibility_cmd.add_argument("--checker-ids", help="Checker IDs for YASA; defaults to each case rule file")
     llm_feasibility_cmd.add_argument("--oracle-root", type=Path, help="Optional directory of hidden oracle JSON files by case_id")
     llm_feasibility_cmd.add_argument(
         "--llm-connectivity-timeout-seconds",
@@ -1779,7 +2093,7 @@ def main() -> None:
     run_case_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout for the case run")
     run_case_cmd.add_argument("--ctpc-file", type=Path, help="Optional CTPC JSON file for LAPIS-Tool")
     run_case_cmd.add_argument("--ccec-file", type=Path, help="Optional CCEC JSON file for LAPIS-Tool")
-    run_case_cmd.add_argument("--checker-ids", default="taint_flow_python_input_inner", help="Checker IDs for YASA")
+    run_case_cmd.add_argument("--checker-ids", help="Checker IDs for YASA; defaults to checkerIds in the case rule file")
     run_case_cmd.add_argument("--dump-cg", action="store_true", help="Ask YASA to dump callgraph.json")
 
     feasibility_cmd = subparsers.add_parser(
@@ -1882,6 +2196,7 @@ def main() -> None:
     elif args.command == "run-end-to-end-case":
         llm_config = _llm_config_from_args(args) if args.llm_auto else None
         report = run_end_to_end_case(
+            max_ccec_rounds=args.max_ccec_rounds,
             tool_dir=args.tool_dir,
             case_path=args.case,
             out_dir=args.out_dir,
