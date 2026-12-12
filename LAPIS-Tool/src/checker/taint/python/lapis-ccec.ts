@@ -199,10 +199,22 @@ function buildTraces(edge: any, node: any, ccec?: any): any[] {
   return traces
 }
 
-function edgeMatchesBoundary(edge: any, ccec: any, callText: string): boolean {
+function boundaryTargetLine(boundary: string): number | null {
+  const m = String(boundary || '').match(/(?:^|[\/])([\w.-]+\.py):(\d+)(?::\d+)?\s/)
+  if (!m) return null
+  return parseInt(m[2], 10)
+}
+
+function edgeMatchesBoundary(edge: any, ccec: any, callText: string, node?: any): boolean {
   if (!isVirtualSinkEdge(edge, ccec)) return false
   const boundary = edge.boundary_callsite || edge.boundary || edge.frontier_callsite
-  if (typeof boundary === 'string' && textMatches(callText, boundary)) return true
+  if (typeof boundary === 'string') {
+    const targetLine = boundaryTargetLine(boundary)
+    if (targetLine !== null && node && node?.loc?.start?.line && node.loc.start.line !== targetLine) {
+      return false
+    }
+    if (textMatches(callText, boundary)) return true
+  }
   return typeof edge.callsite === 'string' && textMatches(callText, edge.callsite)
 }
 
@@ -213,7 +225,7 @@ function evaluatePythonBoundary(node: any): CcecDecision {
   }
   const edges = Array.isArray(ccec.candidate_edges) ? ccec.candidate_edges : []
   const callText = pretty(node)
-  const matched = edges.find((edge: any) => edgeMatchesBoundary(edge, ccec, callText))
+  const matched = edges.find((edge: any) => edgeMatchesBoundary(edge, ccec, callText, node))
   let decision: CcecDecision
   if (matched) {
     decision = {
