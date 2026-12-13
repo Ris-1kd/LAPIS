@@ -7,6 +7,17 @@ from lapis.cli import promote_benchmark_manifest
 
 
 class BenchmarkPromotionTests(TestCase):
+    def test_committed_cases_do_not_use_legacy_workspace_paths(self) -> None:
+        project_root = Path(__file__).resolve().parents[2]
+        cases_root = project_root / "LAPIS-Experiments" / "cases"
+        legacy = "/home/ubuntu/llm-yasa-repair/LAPIS/"
+        offenders = [
+            str(path.relative_to(project_root))
+            for path in cases_root.rglob("case.json")
+            if legacy in path.read_text(encoding="utf-8")
+        ]
+        self.assertEqual(offenders, [])
+
     def test_promoted_case_uses_portable_relative_paths(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

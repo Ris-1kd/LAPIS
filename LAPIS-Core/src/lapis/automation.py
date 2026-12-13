@@ -121,7 +121,6 @@ def run_llm_feasibility_suite(
     llm_config: LLMConfig,
     timeout_seconds: int = 180,
     checker_ids: str = "taint_flow_python_input_inner",
-    oracle_root: Path | None = None,
     connectivity_timeout_seconds: int = 5,
 ) -> dict[str, Any]:
     """Smoke-test the configured LLM, then run the dataset E2E suite with LLM automation."""
@@ -220,7 +219,6 @@ def run_llm_feasibility_suite(
         uast_sdk_path=uast_sdk_path,
         timeout_seconds=timeout_seconds,
         checker_ids=checker_ids,
-        oracle_root=oracle_root,
         llm_config=selected_config,
     )
     suite_path = out_dir / "e2e" / "end_to_end_suite_report.json"

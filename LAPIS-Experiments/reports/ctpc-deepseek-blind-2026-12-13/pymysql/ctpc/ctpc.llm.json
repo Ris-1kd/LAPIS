@@ -1,0 +1,127 @@
+{
+  "schema_version": "ctpc.v2",
+  "contract_name": "pymysql_dict_key_to_percent_mapping_sql_flow",
+  "applies_to": {
+    "language": "python",
+    "risk_kind": "sql_injection"
+  },
+  "fact_types": [
+    {
+      "name": "tainted_symbol",
+      "shape": {
+        "access_path": "string"
+      }
+    },
+    {
+      "name": "mapping_key",
+      "shape": {
+        "access_path": "string"
+      }
+    },
+    {
+      "name": "sql_structure_value",
+      "shape": {
+        "access_path": "string"
+      }
+    }
+  ],
+  "propagation_edges": [
+    {
+      "edge_id": "edge_dict_literal_key_to_mapping_key",
+      "event": "assignment",
+      "pattern": {
+        "kind": "dict_literal_key",
+        "argument_index": 0
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "key"
+      },
+      "to": {
+        "fact": "mapping_key",
+        "expr": "args",
+        "access_path": "args.keys()[*]",
+        "risk_kind": "sql_injection"
+      },
+      "evidence": {
+        "file": "poc/poc_cve_2024_36039_pymysql.py",
+        "line": 31,
+        "code": "args = {key: \"safe-value\"}",
+        "path_resolution": "matched_current_source_by_line_and_code"
+      },
+      "description": "A tainted symbol used as a dict literal key becomes a mapping_key fact on the resulting dict's key access path."
+    },
+    {
+      "edge_id": "edge_percent_mapping_key_to_query",
+      "event": "binary_operation",
+      "pattern": {
+        "kind": "percent_mapping_key",
+        "argument_index": 0
+      },
+      "from": {
+        "fact": "mapping_key",
+        "expr": "args"
+      },
+      "to": {
+        "fact": "sql_structure_value",
+        "expr": "query",
+        "access_path": "query",
+        "risk_kind": "sql_injection"
+      },
+      "evidence": {
+        "file": "pymysql/cursors.py",
+        "line": 129,
+        "code": "query = query % self._escape_args(args, conn)"
+      },
+      "description": "A mapping_key fact carried by the right-hand mapping of a percent-format operation propagates into the formatted query string as sql_structure_value."
+    }
+  ],
+  "function_summaries": [
+    {
+      "summary_id": "summary_escape_args_key_preserved",
+      "event": "function_call",
+      "pattern": {
+        "kind": "return_fact_from_argument",
+        "callee": "_escape_args",
+        "argument_index": 0,
+        "receiver_policy": "any"
+      },
+      "from": {
+        "fact": "mapping_key",
+        "expr": "$arg0.access_path"
+      },
+      "to": {
+        "fact": "mapping_key",
+        "expr": "$return",
+        "access_path": "$return.access_path",
+        "risk_kind": "sql_injection"
+      },
+      "evidence": {
+        "file": "pymysql/cursors.py",
+        "line": 104,
+        "code": "return {key: conn.literal(val) for (key, val) in args.items()}"
+      }
+    }
+  ],
+  "risk_upgrades": [],
+  "kill_conditions": [],
+  "validation_expectations": {
+    "must_flow": "finding",
+    "must_not_flow": "no_finding",
+    "must_kill": "no_finding"
+  },
+  "description": "The baseline marks the source key and reaches the sink call, but no complete taint path is found because the analyzer does not model the access-path semantics of dict-literal keys flowing through a percent-mapping format into the query string. This contract repairs that gap: a tainted symbol used as a dict literal key becomes a mapping_key fact on the dict's key access path; the key-preserving _escape_args dict comprehension is summarized so the mapping_key survives the call; the percent-mapping operation propagates the mapping_key into the formatted query as sql_structure_value; and that value reaching the query argument of self._query is reported as SQL injection.",
+  "notes": [
+    "Ordinary variable assignment, return, and sink reachability are handled by the existing analyzer; CTPC only repairs the missing dict-key/percent-mapping access-path semantics.",
+    "The _escape_args summary uses from.fact=mapping_key so the percent-mapping consumer can resolve the key-preserving mapping.",
+    "The dict comprehension at pymysql/cursors.py:104 requires both the dict_comprehension_key_preserved structural obligation and the return_fact_from_argument summary for _escape_args argument 0.",
+    "No kill conditions are supported by the evidence pack; none are synthesized.",
+    "No validation programs are generated in this step."
+  ],
+  "strict_inference_policy": {
+    "direct_sink_shortcuts_allowed": false,
+    "removed_edges": [
+      "edge_sql_structure_value_to_sink"
+    ]
+  }
+}

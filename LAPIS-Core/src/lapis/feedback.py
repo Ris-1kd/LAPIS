@@ -1,0 +1,207 @@
+"""Generic runtime feedback for oracle-blind CCEC/CTPC repair loops."""
+
+from __future__ import annotations
+
+import json
+import hashlib
+from pathlib import Path
+from typing import Any
+
+
+def contract_fingerprint(contract: dict[str, Any]) -> str:
+    """Return a stable digest for duplicate detection and experiment auditing."""
+
+    payload = json.dumps(contract, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def build_feedback_chain_report(
+    attempts: list[dict[str, Any]],
+    *,
+    max_attempts: int,
+    termination_reason: str,
+) -> dict[str, Any]:
+    """Summarize a frozen, oracle-blind repair feedback chain."""
+
+    executed = [item for item in attempts if item.get("run_result") is not None]
+    accepted = [item for item in attempts if item.get("validation_status") == "accepted"]
+    return {
+        "schema_version": "lapis.feedback_chain.v1",
+        "repair_kind": "ccec",
+        "oracle_accessed": False,
+        "max_attempts": max_attempts,
+        "attempts_generated": len(attempts),
+        "attempts_executed": len(executed),
+        "contracts_accepted": len(accepted),
+        "success": any(item.get("run_result") == "finding" for item in executed),
+        "pass_at": next(
+            (item.get("attempt") for item in executed if item.get("run_result") == "finding"),
+            None,
+        ),
+        "termination_reason": termination_reason,
+        "attempts": attempts,
+    }
+
+
+def _jsonl(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    if not path.exists():
+        return rows
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict):
+            rows.append(value)
+    return rows
+
+
+def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> list[dict[str, Any]]:
+    """Derive pattern obligations from generic static structures, not an oracle."""
+
+    if repair_kind == "ccec":
+        candidates = (evidence.get("local_structure_evidence") or {}).get("connectivity_candidates") or []
+        return [{"pattern": "guarded_call_edge", "evidence_kind": item.get("kind")} for item in candidates[:5]]
+
+    structure = evidence.get("local_structure_evidence") or {}
+    scoped = structure.get("scoped_function_evidence") or {}
+    obligations: list[dict[str, Any]] = []
+    top_kinds = {str(edge.get("kind")) for edge in evidence.get("top_k_edges") or [] if edge.get("kind")}
+    if "dict_literal_key" in top_kinds or structure.get("dict_literals"):
+        obligations.append({"pattern": "dict_literal_key", "reason": "tainted expression occurs as a dictionary key"})
+    dict_comprehensions = scoped.get("dict_comprehensions") or []
+    if dict_comprehensions:
+        obligations.append({"pattern": "dict_comprehension_key_preserved", "reason": "a dict comprehension preserves mapping keys"})
+    for item in dict_comprehensions:
+        if "$return" in (item.get("targets") or []):
+            obligations.append({
+                "pattern": "return_fact_from_argument",
+                "callee": item.get("function"),
+                "reason": "the key-preserving dict comprehension is returned from a function",
+            })
+    if scoped.get("percent_operations") or "percent_mapping_key" in top_kinds:
+        obligations.append({"pattern": "percent_mapping_key", "reason": "mapping-based percent formatting occurs on the dependency slice"})
+    # Preserve order and uniqueness.
+    seen: set[str] = set()
+    return [item for item in obligations if not (item["pattern"] in seen or seen.add(item["pattern"]))]
+
+
+def build_runtime_feedback(
+    run_report: dict[str, Any],
+    repair_kind: str,
+    *,
+    evidence: dict[str, Any] | None = None,
+    contract: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Normalize analyzer diagnostics without consulting benchmark answers."""
+
+    report_dir = Path(run_report.get("report_dir") or ".")
+    consumption = (run_report.get("contract_consumption") or {}).get(repair_kind) or {}
+    result = run_report.get("result")
+    if repair_kind == "ccec":
+        diagnostics = _jsonl(report_dir / "lapis-ccec-diagnostics.jsonl")
+        materialized = _jsonl(report_dir / "lapis-ccec-materialized-diagnostics.jsonl")
+        # The full-CVE report is authoritative. Diagnostic actions such as
+        # "skip" or "reject" are observations, not materialized call edges.
+        checker_matched = int(consumption.get("checkerMatched", 0) or 0)
+        materialized_matched = int(consumption.get("materializedMatched", 0) or 0)
+        diagnostic_matches = [row for row in diagnostics + materialized if row.get("matched") is True]
+        matched_count = max(checker_matched + materialized_matched, len(diagnostic_matches))
+        contract_materialized = matched_count > 0
+        # A complete emitted finding is authoritative evidence that the
+        # source-to-sink frontier closed, even if an older analyzer omits the
+        # auxiliary postCcecSinkReached telemetry bit.
+        frontier_advanced = result == "finding" or bool(consumption.get("postCcecSinkReached"))
+        if result == "finding":
+            failure_kind = "complete_trace"
+        elif not contract_materialized:
+            failure_kind = "runtime_not_materialized"
+        elif not frontier_advanced:
+            failure_kind = "frontier_not_advanced"
+        else:
+            failure_kind = "propagation_gap_after_ccec"
+        result_payload = {
+            "schema_version": "lapis.runtime_feedback.v1",
+            "repair_kind": repair_kind,
+            "result": result,
+            "failure_kind": failure_kind,
+            "contract_materialized": contract_materialized,
+            "frontier_advanced": frontier_advanced,
+            "matched_count": matched_count,
+            "diagnostic_count": len(diagnostics) + len(materialized),
+            "failed_boundaries": [
+                {"file": row.get("file"), "line": row.get("line"), "reason": row.get("reason")}
+                for row in diagnostics
+                if row.get("matched") is False
+            ][:20],
+            "analyzer_consumption": consumption,
+        }
+        if evidence is not None:
+            result_payload["static_obligations"] = derive_pattern_obligations(evidence, repair_kind)
+        return result_payload
+
+    diagnostics = _jsonl(report_dir / "lapis-ctpc-diagnostics.jsonl")
+    forced = [row for row in diagnostics if row.get("action") == "force"]
+    suppressed = [row for row in diagnostics if row.get("action") == "suppress"]
+    fact_names: set[str] = set()
+    for row in diagnostics:
+        facts = row.get("facts") or {}
+        for scope in (facts, facts.get("global") or {}):
+            for key, values in scope.items():
+                if isinstance(values, list) and values:
+                    fact_names.add(key)
+    if result == "finding":
+        failure_kind = "complete_trace"
+    elif suppressed:
+        failure_kind = "intermediate_fact_gap"
+    else:
+        failure_kind = "runtime_not_materialized"
+    result_payload = {
+        "schema_version": "lapis.runtime_feedback.v1",
+        "repair_kind": repair_kind,
+        "result": result,
+        "failure_kind": failure_kind,
+        "contract_materialized": bool(forced or suppressed or fact_names),
+        "forced_count": len(forced),
+        "suppressed_count": len(suppressed),
+        "observed_fact_families": sorted(fact_names),
+        "sink_reasons": sorted({str(row.get("reason")) for row in suppressed if row.get("reason")}),
+        "analyzer_consumption": consumption,
+    }
+    if evidence is not None:
+        obligations = derive_pattern_obligations(evidence, repair_kind)
+        present = {
+            str(edge.get("pattern", {}).get("kind"))
+            for edge in (contract or {}).get("propagation_edges", [])
+            if edge.get("pattern", {}).get("kind")
+        }
+        present.update(
+            str(summary.get("pattern", {}).get("kind"))
+            for summary in (contract or {}).get("function_summaries", [])
+            if summary.get("pattern", {}).get("kind")
+        )
+        result_payload["static_obligations"] = obligations
+        result_payload["contract_patterns_present"] = sorted(present)
+        result_payload["contract_patterns_missing"] = [
+            item["pattern"] for item in obligations if item["pattern"] not in present
+        ]
+    return result_payload
+
+
+def build_revision_prompt(base_prompt: str, previous: dict[str, Any], feedback: dict[str, Any]) -> str:
+    """Append bounded analyzer feedback; hidden-oracle material is never accepted."""
+
+    return (
+        base_prompt
+        + "\n\nPrevious generated contract:\n```json\n"
+        + json.dumps(previous, indent=2, ensure_ascii=False)
+        + "\n```\n\nRuntime feedback from the analyzer:\n```json\n"
+        + json.dumps(feedback, indent=2, ensure_ascii=False)
+        + "\n```\n\nRevision rules:\n"
+        + "- Preserve an edge only when runtime evidence shows that it materialized, is supported by static evidence, and advanced the source-to-sink frontier.\n"
+        + "- Remove or revise boundaries/patterns that did not materialize.\n"
+        + "- Repair only the first runtime-supported gap; do not add a direct or virtual source-to-sink shortcut.\n"
+        + "- Do not use benchmark labels, expected results, hidden oracles, or pre-authored contracts.\n"
+        + "- Return one complete replacement JSON object in the original schema.\n"
+    )

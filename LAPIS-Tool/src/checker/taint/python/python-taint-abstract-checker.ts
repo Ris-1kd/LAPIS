@@ -640,6 +640,39 @@ class PythonTaintAbstractChecker extends TaintChecker {
     }
     if (ctpcDecision.enabled && ctpcDecision.action === 'force') {
       const ctpcTraces = buildCtpcSinkFindingTraces(node, this.checkerRuleConfigContent.sources)
+      // Receiver sinks (for example ``tf.extractall``) have no ordinary
+      // tainted argument to tag: the tainted value is the receiver object
+      // itself. Materialize a synthetic taint argument from the validated
+      // CTPC decision so receiver-based contracts produce the same audited
+      // finding as positional-argument sinks.
+      const receiverSink = Array.isArray(rule.args) && rule.args.includes('receiver')
+      if (receiverSink && !effectiveArgs.some((arg: any) => arg?.taint)) {
+        const syntheticTraces = ctpcTraces.length > 0 ? ctpcTraces : [
+          {
+            file: node?.loc?.sourcefile,
+            line: ctpcDecision.sourceLine || node?.loc?.start?.line,
+            node,
+            tag: 'SOURCE: ',
+            affectedNodeName: `LAPIS CTPC: ${ctpcDecision.reason}`,
+          },
+        ]
+        const syntheticArg = buildSyntheticCcecArg(node, syntheticTraces)
+        const taintFlowFinding = this.buildTaintFinding(
+          this.getCheckerId(),
+          this.desc,
+          node,
+          syntheticArg,
+          fclos,
+          TAINT_TAG_NAME_PYTHON,
+          rule.fsig,
+          [],
+          state?.callstack,
+          state?.callsites
+        )
+        if (!TaintOutputStrategy.isNewFinding(this.resultManager, taintFlowFinding)) return true
+        this.resultManager.newFinding(taintFlowFinding, TaintOutputStrategy.outputStrategyId)
+        return true
+      }
       for (const arg of effectiveArgs) {
         if (!arg?.taint) continue
         arg.taint.addTag(TAINT_TAG_NAME_PYTHON)

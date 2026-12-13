@@ -18,24 +18,15 @@ def _has_symbolic_callee(gate: dict[str, Any]) -> bool:
     return bool(symbolic.get("present")) or int(callgraph.get("dangling_edge_count", 0) or 0) > 0
 
 
-def _has_connectivity_structure(gate: dict[str, Any]) -> bool:
+def _connectivity_candidates(gate: dict[str, Any]) -> list[dict[str, Any]]:
     local = gate.get("local_structure_evidence") or {}
-    kinds = set(local.get("kinds", []) or [])
     items = local.get("items") or {}
-    if "connectivity_candidates" in kinds:
-        return True
+    candidates = items.get("connectivity_candidates") or []
+    return candidates if isinstance(candidates, list) else []
+
+
+def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     baseline = gate.get("baseline_status") or {}
-    branch = gate.get("declared_repair_branch")
-    if (
-        branch in {"ccec", "ccec_then_ctpc"}
-        and bool(baseline.get("source_hit"))
-        and not bool(baseline.get("sink_hit"))
-    ):
-        return True
-    return bool(items.get("connectivity_candidates"))
-
-
-def _has_propagation_evidence(gate: dict[str, Any]) -> bool:
     local = gate.get("local_structure_evidence") or {}
     backward = gate.get("sink_backward_dependency") or {}
     frontier = gate.get("source_forward_frontier") or {}
@@ -49,95 +40,146 @@ def _has_propagation_evidence(gate: dict[str, Any]) -> bool:
         "function_summaries",
         "access_paths",
     }
-    if local_kinds.intersection(propagation_kinds):
-        return True
-    if backward.get("available") and frontier.get("available") and not _has_symbolic_callee(gate):
-        return True
-    return False
+    candidates = _connectivity_candidates(gate)
+    return {
+        "source_hit": bool(baseline.get("source_hit")),
+        "sink_hit": bool(baseline.get("sink_hit")),
+        "complete_taint_path_found": bool(baseline.get("complete_taint_path_found")),
+        "symbolic_or_dangling_callee": _has_symbolic_callee(gate),
+        "local_connectivity_candidate_count": len(candidates),
+        "forward_frontier_available": bool(frontier.get("available")),
+        "sink_backward_dependency_available": bool(backward.get("available")),
+        "propagation_structure_kinds": sorted(local_kinds.intersection(propagation_kinds)),
+        "negative_evidence_count": len(gate.get("negative_evidence") or []),
+    }
+
+
+def _score_evidence(features: dict[str, Any]) -> tuple[dict[str, int], list[str]]:
+    """Score only observed analyzer/static facts; dataset labels are not inputs."""
+
+    connectivity = 0
+    propagation = 0
+    reasons: list[str] = []
+    candidate_count = int(features["local_connectivity_candidate_count"])
+    if candidate_count and not features["sink_hit"]:
+        connectivity += 4
+        reasons.append(f"{candidate_count} local call-edge candidate(s) were derived from scoped AST evidence")
+    if not features["sink_hit"] and features["symbolic_or_dangling_callee"]:
+        connectivity += 3
+        reasons.append("the final sink was not reached and the baseline call graph has a symbolic/dangling callee")
+    if not features["sink_hit"] and features["forward_frontier_available"]:
+        connectivity += 1
+        reasons.append("the source-forward slice stops before the configured final sink")
+
+    propagation_kinds = features["propagation_structure_kinds"]
+    if features["source_hit"] and features["sink_hit"] and propagation_kinds:
+        propagation += 4
+        reasons.append("source and sink are observed with local propagation structures: " + ", ".join(propagation_kinds))
+    if (
+        features["source_hit"]
+        and features["sink_hit"]
+        and features["forward_frontier_available"]
+        and features["sink_backward_dependency_available"]
+    ):
+        propagation += 3
+        reasons.append("forward and backward slices exist but no complete taint path was reported")
+    return {"connectivity": connectivity, "propagation": propagation}, reasons
+
+
+def _result(predicted: str, *, scores: dict[str, int], features: dict[str, Any], **values: Any) -> dict[str, Any]:
+    return {
+        "predicted_gap_type": predicted,
+        "classification_source": "baseline_and_static_evidence_only",
+        "evidence_features": features,
+        "evidence_scores": scores,
+        **values,
+    }
 
 
 def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
     gate_status = gate.get("gate_status")
+    features = _evidence_features(gate)
     if gate_status != "candidate_fn":
-        return {
-            "gap_type": "not_repair_candidate",
-            "confirmed_gap_type": "not_repair_candidate",
-            "primary_gap": None,
-            "secondary_gap": None,
-            "next_step": "stop",
-            "needs_post_ccec_rediagnosis": False,
-            "reason": [f"Evidence Gate status is {gate_status!r}, not 'candidate_fn'"],
-        }
+        return _result(
+            "not_repair_candidate",
+            scores={"connectivity": 0, "propagation": 0},
+            features=features,
+            confirmed_gap_type="not_repair_candidate",
+            primary_gap=None,
+            secondary_gap=None,
+            next_step="stop",
+            needs_post_ccec_rediagnosis=False,
+            reason=[f"Evidence Gate status is {gate_status!r}, not 'candidate_fn'"],
+        )
 
-    baseline = gate.get("baseline_status") or {}
-    branch = gate.get("declared_repair_branch")
-    connectivity_structure = _has_connectivity_structure(gate)
-    global_symbolic_supports_connectivity = _has_symbolic_callee(gate) and (
-        branch in {"ccec", "ccec_then_ctpc"} or not bool(baseline.get("sink_hit"))
-    )
-    connectivity = connectivity_structure or global_symbolic_supports_connectivity
-    propagation = _has_propagation_evidence(gate)
-    reasons: list[str] = []
-    if connectivity:
-        reasons.append("symbolic/dangling or guarded/rebound call evidence indicates a Connectivity Gap")
-    if propagation:
-        reasons.append("local structure/frontier/backward evidence indicates a Propagation Gap")
+    scores, reasons = _score_evidence(features)
+    connectivity = scores["connectivity"] >= 3
+    propagation = scores["propagation"] >= 3
 
     if connectivity and propagation:
-        return {
-            "gap_type": "connectivity_gap",
-            "confirmed_gap_type": None,
-            "primary_gap": "connectivity_gap",
-            "secondary_gap": "possible_propagation_gap",
-            "next_step": "run_ccec_first",
-            "needs_post_ccec_rediagnosis": True,
-            "rediagnosis_after": "post_ccec_rerun",
-            "reason": reasons
+        return _result(
+            "connectivity_gap",
+            scores=scores,
+            features=features,
+            confirmed_gap_type=None,
+            primary_gap="connectivity_gap",
+            secondary_gap="possible_propagation_gap",
+            next_step="run_ccec_first",
+            needs_post_ccec_rediagnosis=True,
+            rediagnosis_after="post_ccec_rerun",
+            reason=reasons
             + [
                 "Baseline evidence cannot confirm a mixed case before CCEC repair",
                 "Accept call-edge contracts first, rerun analysis, then diagnose whether a propagation gap remains",
             ],
-        }
+        )
     if connectivity:
-        return {
-            "gap_type": "connectivity_gap",
-            "confirmed_gap_type": "connectivity_gap",
-            "primary_gap": "connectivity_gap",
-            "secondary_gap": None,
-            "next_step": "run_ccec",
-            "needs_post_ccec_rediagnosis": False,
-            "reason": reasons,
-        }
+        return _result(
+            "connectivity_gap",
+            scores=scores,
+            features=features,
+            confirmed_gap_type="connectivity_gap",
+            primary_gap="connectivity_gap",
+            secondary_gap=None,
+            next_step="run_ccec",
+            needs_post_ccec_rediagnosis=False,
+            reason=reasons,
+        )
     if propagation:
-        return {
-            "gap_type": "propagation_gap",
-            "confirmed_gap_type": "propagation_gap",
-            "primary_gap": "propagation_gap",
-            "secondary_gap": None,
-            "next_step": "run_ctpc",
-            "needs_post_ccec_rediagnosis": False,
-            "reason": reasons,
-        }
-    return {
-        "gap_type": "inconclusive",
-        "confirmed_gap_type": None,
-        "primary_gap": None,
-        "secondary_gap": None,
-        "next_step": "defer",
-        "needs_post_ccec_rediagnosis": False,
-        "reason": ["Evidence Gate passed, but neither connectivity nor propagation evidence is strong enough"],
-    }
+        return _result(
+            "propagation_gap",
+            scores=scores,
+            features=features,
+            confirmed_gap_type="propagation_gap",
+            primary_gap="propagation_gap",
+            secondary_gap=None,
+            next_step="run_ctpc",
+            needs_post_ccec_rediagnosis=False,
+            reason=reasons,
+        )
+    return _result(
+        "inconclusive",
+        scores=scores,
+        features=features,
+        confirmed_gap_type=None,
+        primary_gap=None,
+        secondary_gap=None,
+        next_step="defer",
+        needs_post_ccec_rediagnosis=False,
+        reason=["Evidence Gate passed, but neither connectivity nor propagation evidence is strong enough"],
+    )
 
 
 def build_gap_diagnosis_report(gate_path: Path, out_path: Path) -> dict[str, Any]:
     gate = load_json(gate_path)
     diagnosis = diagnose_gap(gate)
     report = {
-        "schema_version": "lapis.gap_diagnosis.v1",
+        "schema_version": "lapis.gap_diagnosis.v2",
         "case_id": gate.get("case_id"),
         "gate": str(gate_path),
         "gate_status": gate.get("gate_status"),
         "diagnosis": diagnosis,
+        "selected_repair_order": _repair_order(diagnosis),
         "repair_order": _repair_order(diagnosis),
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)

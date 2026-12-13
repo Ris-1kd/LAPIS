@@ -1,0 +1,174 @@
+{
+  "schema_version": "ctpc.v2",
+  "contract_name": "python_dict_comprehension_key_preservation_to_request_sink",
+  "applies_to": {
+    "language": "python",
+    "risk_kind": "tainted_request_parameter"
+  },
+  "fact_types": [
+    {
+      "name": "tainted_symbol",
+      "shape": {
+        "access_path": "string"
+      }
+    },
+    {
+      "name": "mapping_key",
+      "shape": {
+        "access_path": "string"
+      }
+    },
+    {
+      "name": "sql_structure_value",
+      "shape": {
+        "access_path": "string"
+      }
+    }
+  ],
+  "propagation_edges": [
+    {
+      "edge_id": "pe_process_dict_body_key_preserved",
+      "event": "return",
+      "pattern": {
+        "kind": "dict_comprehension_key_preserved",
+        "argument_index": 0
+      },
+      "from": {
+        "fact": "mapping_key",
+        "expr": "body.keys()[*]"
+      },
+      "to": {
+        "fact": "mapping_key",
+        "expr": "$return.keys()[*]",
+        "access_path": "$return.keys()[*]",
+        "risk_kind": "tainted_request_parameter"
+      },
+      "evidence": {
+        "file": "api_request.py",
+        "line": 204,
+        "code": "return {k: self._parse_json_value(v) for k, v in body.items()}"
+      },
+      "description": "Key-preserving dict comprehension in _process_dict_body carries the input mapping's key access path to the returned mapping's keys."
+    },
+    {
+      "edge_id": "pe_headers_to_dict_key_preserved",
+      "event": "return",
+      "pattern": {
+        "kind": "dict_comprehension_key_preserved",
+        "argument_index": 0
+      },
+      "from": {
+        "fact": "mapping_key",
+        "expr": "headers.keys()[*]"
+      },
+      "to": {
+        "fact": "mapping_key",
+        "expr": "$return.keys()[*]",
+        "access_path": "$return.keys()[*]",
+        "risk_kind": "tainted_request_parameter"
+      },
+      "evidence": {
+        "file": "api_request.py",
+        "line": 405,
+        "code": "return {k.lower(): v for k, v in headers.items()}"
+      },
+      "description": "Key-preserving dict comprehension in _headers_to_dict carries the input headers mapping's key access path to the returned mapping's keys."
+    },
+    {
+      "edge_id": "pe_request_params_dict_literal_key",
+      "event": "assignment",
+      "pattern": {
+        "kind": "dict_literal_key",
+        "argument_index": 0
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "url"
+      },
+      "to": {
+        "fact": "mapping_key",
+        "expr": "request_params[\"url\"]",
+        "access_path": "request_params.keys()[*]",
+        "risk_kind": "tainted_request_parameter"
+      },
+      "evidence": {
+        "file": "api_request.py",
+        "line": 315,
+        "code": "request_params = {\n                \"method\": method,\n                \"url\": url,\n                \"headers\": headers,\n                \"json\": processed_body,\n                \"timeout\": timeout,\n                \"follow_redirects\": follow_redirects,\n            }"
+      },
+      "description": "The tainted url value is placed under the \"url\" key of the request_params dict literal, materializing the mapping key access path."
+    }
+  ],
+  "function_summaries": [
+    {
+      "summary_id": "fs_process_dict_body_return_keys",
+      "event": "function_call",
+      "pattern": {
+        "kind": "return_fact_from_argument",
+        "callee": "_process_dict_body",
+        "argument_index": 0,
+        "receiver_policy": "any"
+      },
+      "from": {
+        "fact": "mapping_key",
+        "expr": "$arg0.access_path"
+      },
+      "to": {
+        "fact": "mapping_key",
+        "expr": "$return",
+        "access_path": "$return.access_path",
+        "risk_kind": "tainted_request_parameter"
+      },
+      "evidence": {
+        "file": "api_request.py",
+        "line": 204,
+        "code": "return {k: self._parse_json_value(v) for k, v in body.items()}"
+      }
+    },
+    {
+      "summary_id": "fs_headers_to_dict_return_keys",
+      "event": "function_call",
+      "pattern": {
+        "kind": "return_fact_from_argument",
+        "callee": "_headers_to_dict",
+        "argument_index": 0,
+        "receiver_policy": "any"
+      },
+      "from": {
+        "fact": "mapping_key",
+        "expr": "$arg0.access_path"
+      },
+      "to": {
+        "fact": "mapping_key",
+        "expr": "$return",
+        "access_path": "$return.access_path",
+        "risk_kind": "tainted_request_parameter"
+      },
+      "evidence": {
+        "file": "api_request.py",
+        "line": 405,
+        "code": "return {k.lower(): v for k, v in headers.items()}"
+      }
+    }
+  ],
+  "risk_upgrades": [],
+  "kill_conditions": [],
+  "validation_expectations": {
+    "must_flow": "finding",
+    "must_not_flow": "no_finding",
+    "must_kill": "no_finding"
+  },
+  "description": "Baseline reaches the source (url at api_request.py:420) and the sink (client.request at api_request.py:323) with a reachable call context, but no complete taint path is found because the access-path semantics of key-preserving dict comprehensions and the dict-literal key placement into request_params are not modeled. This contract repairs that gap: key-preserving dict comprehensions in _process_dict_body (line 204) and _headers_to_dict (line 405) propagate the mapping_key fact from the input mapping's keys to the returned mapping's keys, backed by return_fact_from_argument summaries using from.fact=mapping_key so the percent-mapping consumer can resolve them. The tainted url value is then captured under the \"url\" key of the request_params dict literal (line 315), and the mapping_key fact reaches the client.request(**request_params) sink (line 323) via ** expansion.",
+  "notes": [
+    "Ordinary variable assignment/return/sink reachability is left to the existing analyzer; CTPC only repairs the missing access-path semantics.",
+    "Each key-preserving dict comprehension requires both the dict_comprehension_key_preserved edge and a return_fact_from_argument summary for the observed callee/argument.",
+    "No kill conditions are supported by the evidence pack; none are synthesized.",
+    "No risk upgrades are supported by the evidence pack; none are synthesized."
+  ],
+  "strict_inference_policy": {
+    "direct_sink_shortcuts_allowed": false,
+    "removed_edges": [
+      "pe_request_params_sink_argument"
+    ]
+  }
+}

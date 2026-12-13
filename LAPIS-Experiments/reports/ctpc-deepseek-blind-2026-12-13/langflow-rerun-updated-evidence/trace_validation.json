@@ -1,0 +1,61 @@
+{
+  "schema_version": "lapis.finding_trace_validation.v1",
+  "finding_count": 1,
+  "accepted": true,
+  "expected_source": {
+    "file": "api_request.py",
+    "line": 420,
+    "symbol": "url",
+    "expr": "url = self.url_input.strip() if isinstance(self.url_input, str) else \"\""
+  },
+  "expected_sink": {
+    "file": "api_request.py",
+    "line": 323,
+    "callee": "client.request",
+    "argument": "request_params",
+    "expr": "response = await client.request(**request_params)"
+  },
+  "findings": [
+    {
+      "index": 0,
+      "location_count": 5,
+      "all_locations_valid": true,
+      "source_endpoint_present": true,
+      "sink_endpoint_present": true,
+      "expected_source_present": true,
+      "expected_sink_present": true,
+      "locations": [
+        {
+          "uri": "file:///api_request.py",
+          "line": 315,
+          "exists": true,
+          "line_valid": true
+        },
+        {
+          "uri": "file:///api_request.py",
+          "line": 204,
+          "exists": true,
+          "line_valid": true
+        },
+        {
+          "uri": "file:///api_request.py",
+          "line": 405,
+          "exists": true,
+          "line_valid": true
+        },
+        {
+          "uri": "file:///api_request.py",
+          "line": 420,
+          "exists": true,
+          "line_valid": true
+        },
+        {
+          "uri": "file:///api_request.py",
+          "line": 323,
+          "exists": true,
+          "line_valid": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "schema_version": "lapis.blind_inference.v1",
+  "case_key": "3031f5b77f62f4ac",
+  "inference_case": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/ctpc-deepseek-blind-2026-12-13/pymysql/inputs/case.inference.json",
+  "out_dir": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/ctpc-deepseek-blind-2026-12-13/pymysql",
+  "tool_dir": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Tool",
+  "uast_sdk_path": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/external-tools/YASA-Engine-upstream/uast4py-linux-amd64",
+  "stages": [
+    {
+      "name": "baseline_rerun",
+      "status": "not_reported",
+      "result": "no_finding"
+    },
+    {
+      "name": "initial_diagnosis",
+      "gate_status": "candidate_fn",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc"
+    },
+    {
+      "name": "llm_ctpc_generation",
+      "model": "deepseek-chat",
+      "schema_version": "ctpc.v2",
+      "propagation_edges": 2
+    },
+    {
+      "name": "ctpc_rerun",
+      "ctpc_file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/ctpc-deepseek-blind-2026-12-13/pymysql/ctpc/ctpc.llm.json",
+      "status": "reported",
+      "result": "finding"
+    }
+  ],
+  "artifacts": {
+    "baseline_run": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/ctpc-deepseek-blind-2026-12-13/pymysql/runs/baseline_full_cve_report.json",
+    "inference_evidence": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/ctpc-deepseek-blind-2026-12-13/pymysql/evidence/evidence_pack.json",
+    "ctpc_file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/ctpc-deepseek-blind-2026-12-13/pymysql/ctpc/ctpc.llm.json"
+  },
+  "inference_result": {
+    "predicted_gap_type": "propagation_gap",
+    "selected_repair_order": [
+      "ctpc"
+    ],
+    "final_diagnosis": "propagation_gap",
+    "final_result": "finding",
+    "attempt_count": 1,
+    "pass_at": 1
+  },
+  "oracle_accessed": false
+}

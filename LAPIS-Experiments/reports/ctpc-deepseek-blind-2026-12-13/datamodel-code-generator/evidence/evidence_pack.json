@@ -1,0 +1,1399 @@
+{
+  "case_id": "cve-2026-55403-datamodel-code-generator",
+  "project": "koxudaxi/datamodel-code-generator",
+  "affected_version": "manifest_unspecified",
+  "vulnerability": "CVE-2026-55403",
+  "baseline_status": {
+    "source_hit": true,
+    "sink_hit": true,
+    "call_context_reachable": true,
+    "complete_taint_path_found": true,
+    "sources_marked": 2,
+    "sinks_matched": 4,
+    "findings": 1,
+    "entrypoints": 1
+  },
+  "source": {
+    "file": "src/datamodel_code_generator/http.py",
+    "line": 173,
+    "symbol": "headers",
+    "expr": "def get_body(  # noqa: PLR0913",
+    "path": "../../../benchmarks/propagation_gap/cve-2026-55403-datamodel-code-generator/source/src/datamodel_code_generator/http.py",
+    "observed": "def get_body(  # noqa: PLR0913",
+    "matches_anchor": true,
+    "anchor_match_basis": "exact_expression"
+  },
+  "sink": {
+    "file": "src/datamodel_code_generator/http.py",
+    "line": 188,
+    "callee": "httpx.get",
+    "argument": "headers",
+    "expr": "response = httpx.get(",
+    "path": "../../../benchmarks/propagation_gap/cve-2026-55403-datamodel-code-generator/source/src/datamodel_code_generator/http.py",
+    "observed": "response = httpx.get(",
+    "matches_anchor": true,
+    "anchor_match_basis": "exact_expression"
+  },
+  "source_forward_slice": {
+    "source": "headers",
+    "reached": [
+      "headers"
+    ],
+    "frontier": "headers",
+    "observations": []
+  },
+  "sink_backward_slice": {
+    "sink": "response = httpx.get(",
+    "argument": "headers",
+    "dependency_chain": [
+      "response = httpx.get(",
+      "headers"
+    ],
+    "observations": [
+      {
+        "kind": "assignment",
+        "function": "get_body",
+        "file": "src/datamodel_code_generator/http.py",
+        "line": 188,
+        "targets": [
+          "response"
+        ],
+        "expr": "response = httpx.get(\n                current_url,\n                headers=headers,\n                verify=not ignore_tls,\n                follow_redirects=False,\n                params=query_parameters if redirect_count == 0 else None,  # ty: ignore\n                timeout=timeout,\n            )"
+      },
+      {
+        "kind": "assignment",
+        "function": "get_body",
+        "file": "src/datamodel_code_generator/http.py",
+        "line": 209,
+        "targets": [
+          "content_type"
+        ],
+        "expr": "content_type = response.headers.get(\"content-type\", \"\").lower()"
+      }
+    ]
+  },
+  "local_structure_evidence": {
+    "dict_literals": [],
+    "calls": [],
+    "assignments": [
+      {
+        "kind": "assignment",
+        "function": "get_body",
+        "file": "src/datamodel_code_generator/http.py",
+        "line": 188,
+        "targets": [
+          "response"
+        ],
+        "expr": "response = httpx.get(\n                current_url,\n                headers=headers,\n                verify=not ignore_tls,\n                follow_redirects=False,\n                params=query_parameters if redirect_count == 0 else None,  # ty: ignore\n                timeout=timeout,\n            )"
+      },
+      {
+        "kind": "assignment",
+        "function": "get_body",
+        "file": "src/datamodel_code_generator/http.py",
+        "line": 209,
+        "targets": [
+          "content_type"
+        ],
+        "expr": "content_type = response.headers.get(\"content-type\", \"\").lower()"
+      }
+    ],
+    "dict_comprehensions": [],
+    "format_operations": [],
+    "scoped_function_evidence": {
+      "functions": [
+        {
+          "name": "_get_httpx",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 21,
+          "args": []
+        },
+        {
+          "name": "_is_safe_ip",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 42,
+          "args": [
+            "ip"
+          ]
+        },
+        {
+          "name": "_parse_legacy_ipv4_int",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 46,
+          "args": [
+            "value"
+          ]
+        },
+        {
+          "name": "_parse_legacy_ipv4_address",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 57,
+          "args": [
+            "host"
+          ]
+        },
+        {
+          "name": "_get_ips_from_host",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 86,
+          "args": [
+            "host"
+          ]
+        },
+        {
+          "name": "_format_private_network_error",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 104,
+          "args": []
+        },
+        {
+          "name": "_validate_url_for_fetch",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 123,
+          "args": [
+            "url"
+          ]
+        },
+        {
+          "name": "_get_redirect_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 164,
+          "args": [
+            "httpx",
+            "current_url",
+            "response"
+          ]
+        },
+        {
+          "name": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 173,
+          "args": [
+            "url",
+            "headers",
+            "ignore_tls",
+            "query_parameters",
+            "timeout"
+          ]
+        },
+        {
+          "name": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 219,
+          "args": [
+            "url",
+            "ref"
+          ]
+        }
+      ],
+      "assignments": [
+        {
+          "function": "_get_httpx",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 26,
+          "targets": [
+            "msg"
+          ],
+          "expr": "msg = \"Please run `$pip install 'datamodel-code-generator[http]`' to resolve HTTP(S) URL references\""
+        },
+        {
+          "function": "_parse_legacy_ipv4_address",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 58,
+          "targets": [
+            "parts"
+          ],
+          "expr": "parts = host.split(\".\")"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 87,
+          "targets": [
+            "normalized_host"
+          ],
+          "expr": "normalized_host = host.split(\"%\", maxsplit=1)[0]"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 97,
+          "targets": [
+            "addr_infos"
+          ],
+          "expr": "addr_infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)"
+        },
+        {
+          "function": "_format_private_network_error",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 111,
+          "targets": [
+            "ip_details"
+          ],
+          "expr": "ip_details = f\" Resolved IPs: {', '.join(str(ip) for ip in resolved_ips)}.\" if resolved_ips else \"\""
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 124,
+          "targets": [
+            "parsed_url"
+          ],
+          "expr": "parsed_url = urlparse(url)"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 133,
+          "targets": [
+            "msg"
+          ],
+          "expr": "msg = f\"Missing URL host for HTTP fetch: {url}\""
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 136,
+          "targets": [
+            "host"
+          ],
+          "expr": "host = hostname.rstrip(\".\").lower()"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 141,
+          "targets": [
+            "msg"
+          ],
+          "expr": "msg = _format_private_network_error(\n            url=url,\n            hostname=hostname,\n            reason=\"localhost names resolve to the local machine\",\n        )"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 148,
+          "targets": [
+            "ips"
+          ],
+          "expr": "ips = _get_ips_from_host(host)"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 155,
+          "targets": [
+            "msg"
+          ],
+          "expr": "msg = _format_private_network_error(\n        url=url,\n        hostname=hostname,\n        reason=\"the host resolves to a non-public address\",\n        resolved_ips=ips,\n    )"
+        },
+        {
+          "function": "_get_redirect_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 168,
+          "targets": [
+            "msg"
+          ],
+          "expr": "msg = f\"Redirect response from {current_url} is missing a Location header\""
+        },
+        {
+          "function": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 183,
+          "targets": [
+            "httpx"
+          ],
+          "expr": "httpx = _get_httpx()"
+        },
+        {
+          "function": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 184,
+          "targets": [
+            "current_url"
+          ],
+          "expr": "current_url = url"
+        },
+        {
+          "function": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 188,
+          "targets": [
+            "response"
+          ],
+          "expr": "response = httpx.get(\n                current_url,\n                headers=headers,\n                verify=not ignore_tls,\n                follow_redirects=False,\n                params=query_parameters if redirect_count == 0 else None,  # ty: ignore\n                timeout=timeout,\n            )"
+        },
+        {
+          "function": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 197,
+          "targets": [
+            "msg"
+          ],
+          "expr": "msg = f\"Failed to fetch {current_url}: {e}\""
+        },
+        {
+          "function": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 201,
+          "targets": [
+            "current_url"
+          ],
+          "expr": "current_url = redirect_url"
+        },
+        {
+          "function": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 203,
+          "targets": [
+            "msg"
+          ],
+          "expr": "msg = f\"Too many redirects fetching {url}\""
+        },
+        {
+          "function": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 207,
+          "targets": [
+            "msg"
+          ],
+          "expr": "msg = f\"HTTP {response.status_code} error fetching {current_url}\""
+        },
+        {
+          "function": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 209,
+          "targets": [
+            "content_type"
+          ],
+          "expr": "content_type = response.headers.get(\"content-type\", \"\").lower()"
+        },
+        {
+          "function": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 211,
+          "targets": [
+            "msg"
+          ],
+          "expr": "msg = (\n            f\"Unexpected HTML response from {current_url} \"\n            f\"(Content-Type: {content_type}). Expected JSON or YAML schema content.\"\n        )"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 224,
+          "targets": [
+            "parsed"
+          ],
+          "expr": "parsed = urlparse(url)"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 229,
+          "targets": [
+            "ref_path, *frag"
+          ],
+          "expr": "ref_path, *frag = ref.split(\"#\", 1)"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 233,
+          "targets": [
+            "joined"
+          ],
+          "expr": "joined = url.split(\"#\", maxsplit=1)[0]"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 239,
+          "targets": [
+            "joined_path"
+          ],
+          "expr": "joined_path = ref_path"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 241,
+          "targets": [
+            "base_segments"
+          ],
+          "expr": "base_segments = parsed.path.lstrip(\"/\").split(\"/\")"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 243,
+          "targets": [
+            "base_segments"
+          ],
+          "expr": "base_segments = []"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 245,
+          "targets": [
+            "base_segments"
+          ],
+          "expr": "base_segments = base_segments[:-1]"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 247,
+          "targets": [
+            "min_depth"
+          ],
+          "expr": "min_depth = 1 if parsed.netloc else 0"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 257,
+          "targets": [
+            "joined_path"
+          ],
+          "expr": "joined_path = \"/\" + \"/\".join(base_segments)"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 261,
+          "targets": [
+            "joined"
+          ],
+          "expr": "joined = f\"file://{parsed.netloc}{joined_path}\""
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 265,
+          "targets": [
+            "httpx"
+          ],
+          "expr": "httpx = _get_httpx()"
+        }
+      ],
+      "returns": [
+        {
+          "function": "_get_httpx",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 28,
+          "expr": "return httpx"
+        },
+        {
+          "function": "_is_safe_ip",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 43,
+          "expr": "return ip.is_global"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 49,
+          "expr": "return int(value, 0)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 51,
+          "expr": "return int(value[1:], 8)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 52,
+          "expr": "return int(value, 10)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 54,
+          "expr": "return None"
+        },
+        {
+          "function": "_parse_legacy_ipv4_address",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 60,
+          "expr": "return None"
+        },
+        {
+          "function": "_parse_legacy_ipv4_address",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 65,
+          "expr": "return None"
+        },
+        {
+          "function": "_parse_legacy_ipv4_address",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 83,
+          "expr": "return IPv4Address(ipv4_value) if ipv4_value is not None else None"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 89,
+          "expr": "return (ip_address(normalized_host),)"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 94,
+          "expr": "return (legacy_ipv4,)"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 99,
+          "expr": "return ()"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 101,
+          "expr": "return tuple({ip_address(str(addr_info[4][0]).split(\"%\", maxsplit=1)[0]) for addr_info in addr_infos})"
+        },
+        {
+          "function": "_format_private_network_error",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 112,
+          "expr": "return (\n        f\"Blocked unsafe URL host: {hostname}\\n\"\n        f\"Reason: {reason}.{ip_details}\\n\"\n        \"datamodel-code-generator blocks local, private, link-local, reserved, and otherwise non-public \"\n        \"network targets by default to reduce SSRF risk.\\n\"\n        f\"URL: {url}\\n\"\n        \"If this is a trusted internal schema endpoint, pass --allow-private-network \"\n        \"or set allow_private_network=True when using the Python API.\"\n    )"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 138,
+          "expr": "return"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 150,
+          "expr": "return"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 153,
+          "expr": "return"
+        },
+        {
+          "function": "_get_redirect_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 166,
+          "expr": "return None"
+        },
+        {
+          "function": "_get_redirect_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 170,
+          "expr": "return str(httpx.URL(current_url).join(location))"
+        },
+        {
+          "function": "get_body",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 216,
+          "expr": "return response.text"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 227,
+          "expr": "return ref"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 236,
+          "expr": "return joined"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 264,
+          "expr": "return joined"
+        },
+        {
+          "function": "join_url",
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 266,
+          "expr": "return str(httpx.URL(url).join(ref))"
+        }
+      ],
+      "calls": [
+        {
+          "function": "_get_httpx",
+          "function_line": 21,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 27,
+          "callee": "Exception",
+          "args": [
+            "msg"
+          ],
+          "expr": "Exception(msg)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "function_line": 46,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 48,
+          "callee": "value.lower",
+          "args": [],
+          "expr": "value.lower()"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "function_line": 46,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 48,
+          "callee": "value.lower(...).startswith",
+          "args": [
+            "\"0x\""
+          ],
+          "expr": "value.lower().startswith(\"0x\")"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "function_line": 46,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 49,
+          "callee": "int",
+          "args": [
+            "value",
+            "0"
+          ],
+          "expr": "int(value, 0)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "function_line": 46,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 50,
+          "callee": "len",
+          "args": [
+            "value"
+          ],
+          "expr": "len(value)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "function_line": 46,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 50,
+          "callee": "value.startswith",
+          "args": [
+            "\"0\""
+          ],
+          "expr": "value.startswith(\"0\")"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "function_line": 46,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 51,
+          "callee": "int",
+          "args": [
+            "value[1:]",
+            "8"
+          ],
+          "expr": "int(value[1:], 8)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_int",
+          "function_line": 46,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 52,
+          "callee": "int",
+          "args": [
+            "value",
+            "10"
+          ],
+          "expr": "int(value, 10)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_address",
+          "function_line": 57,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 58,
+          "callee": "host.split",
+          "args": [
+            "\".\""
+          ],
+          "expr": "host.split(\".\")"
+        },
+        {
+          "function": "_parse_legacy_ipv4_address",
+          "function_line": 57,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 59,
+          "callee": "len",
+          "args": [
+            "parts"
+          ],
+          "expr": "len(parts)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_address",
+          "function_line": 57,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 64,
+          "callee": "_parse_legacy_ipv4_int",
+          "args": [
+            "part"
+          ],
+          "expr": "_parse_legacy_ipv4_int(part)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_address",
+          "function_line": 57,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 66,
+          "callee": "numbers.append",
+          "args": [
+            "number"
+          ],
+          "expr": "numbers.append(number)"
+        },
+        {
+          "function": "_parse_legacy_ipv4_address",
+          "function_line": 57,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 83,
+          "callee": "IPv4Address",
+          "args": [
+            "ipv4_value"
+          ],
+          "expr": "IPv4Address(ipv4_value)"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "function_line": 86,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 87,
+          "callee": "host.split",
+          "args": [
+            "\"%\""
+          ],
+          "expr": "host.split(\"%\", maxsplit=1)"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "function_line": 86,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 89,
+          "callee": "ip_address",
+          "args": [
+            "normalized_host"
+          ],
+          "expr": "ip_address(normalized_host)"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "function_line": 86,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 93,
+          "callee": "_parse_legacy_ipv4_address",
+          "args": [
+            "normalized_host"
+          ],
+          "expr": "_parse_legacy_ipv4_address(normalized_host)"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "function_line": 86,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 97,
+          "callee": "socket.getaddrinfo",
+          "args": [
+            "host",
+            "None"
+          ],
+          "expr": "socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "function_line": 86,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 101,
+          "callee": "ip_address",
+          "args": [
+            "str(addr_info[4][0]).split(\"%\", maxsplit=1)[0]"
+          ],
+          "expr": "ip_address(str(addr_info[4][0]).split(\"%\", maxsplit=1)[0])"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "function_line": 86,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 101,
+          "callee": "str",
+          "args": [
+            "addr_info[4][0]"
+          ],
+          "expr": "str(addr_info[4][0])"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "function_line": 86,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 101,
+          "callee": "str(...).split",
+          "args": [
+            "\"%\""
+          ],
+          "expr": "str(addr_info[4][0]).split(\"%\", maxsplit=1)"
+        },
+        {
+          "function": "_get_ips_from_host",
+          "function_line": 86,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 101,
+          "callee": "tuple",
+          "args": [
+            "{ip_address(str(addr_info[4][0]).split(\"%\", maxsplit=1)[0]) for addr_info in addr_infos}"
+          ],
+          "expr": "tuple({ip_address(str(addr_info[4][0]).split(\"%\", maxsplit=1)[0]) for addr_info in addr_infos})"
+        },
+        {
+          "function": "_format_private_network_error",
+          "function_line": 104,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 111,
+          "callee": "join",
+          "args": [
+            "(str(ip) for ip in resolved_ips)"
+          ],
+          "expr": "', '.join(str(ip) for ip in resolved_ips)"
+        },
+        {
+          "function": "_format_private_network_error",
+          "function_line": 104,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 111,
+          "callee": "str",
+          "args": [
+            "ip"
+          ],
+          "expr": "str(ip)"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 124,
+          "callee": "urlparse",
+          "args": [
+            "url"
+          ],
+          "expr": "urlparse(url)"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 134,
+          "callee": "SchemaFetchError",
+          "args": [
+            "msg"
+          ],
+          "expr": "SchemaFetchError(msg)"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 136,
+          "callee": "hostname.rstrip",
+          "args": [
+            "\".\""
+          ],
+          "expr": "hostname.rstrip(\".\")"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 136,
+          "callee": "hostname.rstrip(...).lower",
+          "args": [],
+          "expr": "hostname.rstrip(\".\").lower()"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 140,
+          "callee": "host.endswith",
+          "args": [
+            "\".localhost\""
+          ],
+          "expr": "host.endswith(\".localhost\")"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 141,
+          "callee": "_format_private_network_error",
+          "args": [],
+          "expr": "_format_private_network_error(\n            url=url,\n            hostname=hostname,\n            reason=\"localhost names resolve to the local machine\",\n        )"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 146,
+          "callee": "SchemaFetchError",
+          "args": [
+            "msg"
+          ],
+          "expr": "SchemaFetchError(msg)"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 148,
+          "callee": "_get_ips_from_host",
+          "args": [
+            "host"
+          ],
+          "expr": "_get_ips_from_host(host)"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 152,
+          "callee": "_is_safe_ip",
+          "args": [
+            "ip"
+          ],
+          "expr": "_is_safe_ip(ip)"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 152,
+          "callee": "all",
+          "args": [
+            "(_is_safe_ip(ip) for ip in ips)"
+          ],
+          "expr": "all(_is_safe_ip(ip) for ip in ips)"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 155,
+          "callee": "_format_private_network_error",
+          "args": [],
+          "expr": "_format_private_network_error(\n        url=url,\n        hostname=hostname,\n        reason=\"the host resolves to a non-public address\",\n        resolved_ips=ips,\n    )"
+        },
+        {
+          "function": "_validate_url_for_fetch",
+          "function_line": 123,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 161,
+          "callee": "SchemaFetchError",
+          "args": [
+            "msg"
+          ],
+          "expr": "SchemaFetchError(msg)"
+        },
+        {
+          "function": "_get_redirect_url",
+          "function_line": 164,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 167,
+          "callee": "response.headers.get",
+          "args": [
+            "\"location\""
+          ],
+          "expr": "response.headers.get(\"location\")"
+        },
+        {
+          "function": "_get_redirect_url",
+          "function_line": 164,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 169,
+          "callee": "SchemaFetchError",
+          "args": [
+            "msg"
+          ],
+          "expr": "SchemaFetchError(msg)"
+        },
+        {
+          "function": "_get_redirect_url",
+          "function_line": 164,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 170,
+          "callee": "httpx.URL",
+          "args": [
+            "current_url"
+          ],
+          "expr": "httpx.URL(current_url)"
+        },
+        {
+          "function": "_get_redirect_url",
+          "function_line": 164,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 170,
+          "callee": "httpx.URL(...).join",
+          "args": [
+            "location"
+          ],
+          "expr": "httpx.URL(current_url).join(location)"
+        },
+        {
+          "function": "_get_redirect_url",
+          "function_line": 164,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 170,
+          "callee": "str",
+          "args": [
+            "httpx.URL(current_url).join(location)"
+          ],
+          "expr": "str(httpx.URL(current_url).join(location))"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 183,
+          "callee": "_get_httpx",
+          "args": [],
+          "expr": "_get_httpx()"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 185,
+          "callee": "range",
+          "args": [
+            "MAX_HTTP_REDIRECTS + 1"
+          ],
+          "expr": "range(MAX_HTTP_REDIRECTS + 1)"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 186,
+          "callee": "_validate_url_for_fetch",
+          "args": [
+            "current_url"
+          ],
+          "expr": "_validate_url_for_fetch(current_url, allow_private_network=allow_private_network)"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 188,
+          "callee": "httpx.get",
+          "args": [
+            "current_url"
+          ],
+          "expr": "httpx.get(\n                current_url,\n                headers=headers,\n                verify=not ignore_tls,\n                follow_redirects=False,\n                params=query_parameters if redirect_count == 0 else None,  # ty: ignore\n                timeout=timeout,\n            )"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 198,
+          "callee": "SchemaFetchError",
+          "args": [
+            "msg"
+          ],
+          "expr": "SchemaFetchError(msg)"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 199,
+          "callee": "_get_redirect_url",
+          "args": [
+            "httpx",
+            "current_url",
+            "response"
+          ],
+          "expr": "_get_redirect_url(httpx, current_url, response)"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 204,
+          "callee": "SchemaFetchError",
+          "args": [
+            "msg"
+          ],
+          "expr": "SchemaFetchError(msg)"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 208,
+          "callee": "SchemaFetchError",
+          "args": [
+            "msg"
+          ],
+          "expr": "SchemaFetchError(msg)"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 209,
+          "callee": "response.headers.get",
+          "args": [
+            "\"content-type\"",
+            "\"\""
+          ],
+          "expr": "response.headers.get(\"content-type\", \"\")"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 209,
+          "callee": "response.headers.get(...).lower",
+          "args": [],
+          "expr": "response.headers.get(\"content-type\", \"\").lower()"
+        },
+        {
+          "function": "get_body",
+          "function_line": 173,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 215,
+          "callee": "SchemaFetchError",
+          "args": [
+            "msg"
+          ],
+          "expr": "SchemaFetchError(msg)"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 221,
+          "callee": "url.startswith",
+          "args": [
+            "\"file://\""
+          ],
+          "expr": "url.startswith(\"file://\")"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 224,
+          "callee": "urlparse",
+          "args": [
+            "url"
+          ],
+          "expr": "urlparse(url)"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 226,
+          "callee": "ref.startswith",
+          "args": [
+            "\"file://\""
+          ],
+          "expr": "ref.startswith(\"file://\")"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 229,
+          "callee": "ref.split",
+          "args": [
+            "\"#\"",
+            "1"
+          ],
+          "expr": "ref.split(\"#\", 1)"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 233,
+          "callee": "url.split",
+          "args": [
+            "\"#\""
+          ],
+          "expr": "url.split(\"#\", maxsplit=1)"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 238,
+          "callee": "ref_path.startswith",
+          "args": [
+            "\"/\""
+          ],
+          "expr": "ref_path.startswith(\"/\")"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 241,
+          "callee": "parsed.path.lstrip",
+          "args": [
+            "\"/\""
+          ],
+          "expr": "parsed.path.lstrip(\"/\")"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 241,
+          "callee": "parsed.path.lstrip(...).split",
+          "args": [
+            "\"/\""
+          ],
+          "expr": "parsed.path.lstrip(\"/\").split(\"/\")"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 248,
+          "callee": "ref_path.split",
+          "args": [
+            "\"/\""
+          ],
+          "expr": "ref_path.split(\"/\")"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 252,
+          "callee": "len",
+          "args": [
+            "base_segments"
+          ],
+          "expr": "len(base_segments)"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 253,
+          "callee": "base_segments.pop",
+          "args": [],
+          "expr": "base_segments.pop()"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 255,
+          "callee": "base_segments.append",
+          "args": [
+            "segment"
+          ],
+          "expr": "base_segments.append(segment)"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 257,
+          "callee": "join",
+          "args": [
+            "base_segments"
+          ],
+          "expr": "\"/\".join(base_segments)"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 258,
+          "callee": "ref_path.endswith",
+          "args": [
+            "\"/\""
+          ],
+          "expr": "ref_path.endswith(\"/\")"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 265,
+          "callee": "_get_httpx",
+          "args": [],
+          "expr": "_get_httpx()"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 266,
+          "callee": "httpx.URL",
+          "args": [
+            "url"
+          ],
+          "expr": "httpx.URL(url)"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 266,
+          "callee": "httpx.URL(...).join",
+          "args": [
+            "ref"
+          ],
+          "expr": "httpx.URL(url).join(ref)"
+        },
+        {
+          "function": "join_url",
+          "function_line": 219,
+          "file": "src/datamodel_code_generator/http.py",
+          "line": 266,
+          "callee": "str",
+          "args": [
+            "httpx.URL(url).join(ref)"
+          ],
+          "expr": "str(httpx.URL(url).join(ref))"
+        }
+      ],
+      "dict_comprehensions": [],
+      "dict_literals": [],
+      "percent_operations": []
+    },
+    "connectivity_candidates": []
+  },
+  "local_convergence": {
+    "object": null,
+    "access_path": null,
+    "source_frontier": "headers",
+    "sink_dependency_node": null,
+    "is_converged": false
+  },
+  "candidate_edges": [],
+  "top_k_edges": [],
+  "verdict": {
+    "is_access_path_gap_candidate": false,
+    "gap_type": [
+      "access-path propagation"
+    ],
+    "summary": "Source and final sink are both observed by baseline YASA, but no taint finding is produced. Candidate CTPC obligations are derived from local static structure."
+  }
+}

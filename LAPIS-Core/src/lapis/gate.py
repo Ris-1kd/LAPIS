@@ -169,7 +169,6 @@ def _decide_gate(
     local_structure: dict[str, Any],
     negative_evidence: list[dict[str, Any]],
     explosion_risk: dict[str, Any],
-    declared_repair_branch: str | None = None,
     evidence: dict[str, Any] | None = None,
 ) -> tuple[str, list[str]]:
     reasons: list[str] = []
@@ -178,17 +177,15 @@ def _decide_gate(
     if not baseline["source_hit"]:
         return "true_negative", ["source was not marked by baseline"]
     if not baseline["sink_hit"]:
-        branch = declared_repair_branch or ""
         sink_anchor = (evidence or {}).get("sink") or {}
         source_anchor = (evidence or {}).get("source") or {}
         if (
-            branch in {"ccec", "ccec_then_ctpc"}
-            and bool(source_anchor.get("matches_anchor"))
+            bool(source_anchor.get("matches_anchor"))
             and bool(sink_anchor.get("matches_anchor"))
         ):
             return "candidate_fn", [
                 "final sink anchor exists in source but was not matched by baseline",
-                f"declared repair branch is {branch}, so treat this as a callgraph/connectivity candidate",
+                "verified source and sink anchors support evidence-driven false-negative investigation",
             ]
         return "true_negative", ["sink was not matched by baseline"]
     if not baseline["call_context_related"]:
@@ -244,7 +241,6 @@ def build_evidence_gate_report(
         local,
         negatives,
         risk,
-        case.get("repair_branch"),
         evidence,
     )
     report = {
@@ -252,8 +248,6 @@ def build_evidence_gate_report(
         "case_id": case.get("case_id"),
         "case": str(case_path),
         "baseline_summary": str(baseline_path),
-        "declared_case_group": case.get("gap_type"),
-        "declared_repair_branch": case.get("repair_branch"),
         "gate_status": status,
         "baseline_status": baseline,
         "source_forward_frontier": frontier,

@@ -336,6 +336,11 @@ def chat_text(
             {"role": "user", "content": prompt},
         ],
     }
+    # DeepSeek V4 enables thinking by default. Contract synthesis needs the
+    # machine-readable final JSON rather than spending the output budget on
+    # reasoning_content, so use the provider's documented non-thinking mode.
+    if urlparse(config.base_url).hostname == "api.deepseek.com":
+        payload["thinking"] = {"type": "disabled"}
     payload["response_format"] = {"type": "json_object"}
     url = f"{config.base_url}/chat/completions"
     try:

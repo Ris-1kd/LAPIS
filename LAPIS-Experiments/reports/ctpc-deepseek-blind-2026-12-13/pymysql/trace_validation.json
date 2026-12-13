@@ -1,0 +1,63 @@
+{
+  "schema_version": "lapis.finding_trace_validation.v1",
+  "finding_count": 1,
+  "accepted": true,
+  "expected_source": {
+    "file": "poc/poc_cve_2024_36039_pymysql.py",
+    "line": 30,
+    "function": "cve_2024_36039_driver",
+    "symbol": "key",
+    "expr": "key = cve_2024_36039_source()"
+  },
+  "expected_sink": {
+    "file": "pymysql/cursors.py",
+    "line": 153,
+    "function": "execute",
+    "callee": "self._query",
+    "argument": "query",
+    "expr": "result = self._query(query)"
+  },
+  "findings": [
+    {
+      "index": 0,
+      "location_count": 5,
+      "all_locations_valid": true,
+      "source_endpoint_present": true,
+      "sink_endpoint_present": true,
+      "expected_source_present": true,
+      "expected_sink_present": true,
+      "locations": [
+        {
+          "uri": "file:///poc/poc_cve_2024_36039_pymysql.py",
+          "line": 30,
+          "exists": true,
+          "line_valid": true
+        },
+        {
+          "uri": "file:///poc/poc_cve_2024_36039_pymysql.py",
+          "line": 31,
+          "exists": true,
+          "line_valid": true
+        },
+        {
+          "uri": "file:///pymysql/cursors.py",
+          "line": 104,
+          "exists": true,
+          "line_valid": true
+        },
+        {
+          "uri": "file:///pymysql/cursors.py",
+          "line": 129,
+          "exists": true,
+          "line_valid": true
+        },
+        {
+          "uri": "file:///pymysql/cursors.py",
+          "line": 153,
+          "exists": true,
+          "line_valid": true
+        }
+      ]
+    }
+  ]
+}

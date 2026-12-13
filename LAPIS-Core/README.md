@@ -17,6 +17,31 @@ src/lapis/
 The core package should avoid hard-coding a specific CVE. Case-specific rules,
 baseline artifacts, and reports belong in `../LAPIS-Experiments`.
 
+## Auditable blind experiments
+
+Gap routing is evidence-driven: `gap_type` and `repair_branch` are retained as
+dataset/evaluation metadata but are not consumed by Evidence Gate, Gap
+Diagnosis, or the oracle-safe CCEC prompt. Before a frozen synthesis run, build
+and verify a label-free input bundle:
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis build-blind-bundle \
+  --case path/to/case.json \
+  --evidence path/to/evidence_pack.json \
+  --baseline-summary path/to/scan_summary.json \
+  --callgraph path/to/callgraph.json \
+  --out-dir path/to/blind-bundle
+
+PYTHONPATH=LAPIS-Core/src python3 -m lapis verify-blind-bundle \
+  --bundle-dir path/to/blind-bundle
+```
+
+The bundle removes declared repair labels, CVE/project identity metadata, and
+oracle/expected-result fields. `manifest.json` records removed fields and a
+SHA-256 digest for every synthesis input. Verification rejects modified files
+and recursively rejects forbidden fields. Hidden oracles must remain outside
+the bundle and are read only by the independent final evaluation stage.
+
 ## Four-Class CVE Workflow
 
 The front door routes cases as follows:
@@ -124,25 +149,23 @@ python3 -m lapis run-end-to-end-cases \
   --uast-sdk-path /home/ubuntu/llm-yasa-repair/YASA-Engine-upstream/uast4py-linux-amd64
 ```
 
-Hidden oracle files are optional and are read only by the final evaluation block
-through `--oracle` or `--oracle-root`. If no oracle exists, the report records
-`reported_without_oracle` or `not_reported_without_oracle` based on the final
-full-case YASA result.
+Inference commands do not accept `--oracle` or `--oracle-root`, do not search
+case directories for hidden answers, and do not consume pre-authored case-local
+CTPC files. They write `lapis.blind_inference.v1` plus a SHA-256 sidecar. Only
+after that report is frozen may a separate evaluator open the oracle:
 
-Treat these statuses carefully:
-
-```text
-matched_oracle
-  Final result was compared with an independent hidden oracle.
-
-reported_without_oracle
-  YASA reported a finding, but semantic ground truth was not independently
-  checked. Review the concrete trace, contract minimality, and duplicate paths.
-
-not_reported_without_oracle
-  No final finding and no oracle; this alone cannot distinguish an expected
-  safe result from a failed repair.
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis evaluate-frozen-result \
+  --inference path/to/end_to_end_report.json \
+  --oracle path/to/hidden_oracle.json \
+  --out path/to/evaluation.json
 ```
+
+The evaluator records hashes of both files and compares predicted gap type,
+selected repair order, and final result. It also requires the inference-stage
+`.sha256` sidecar to match, the blind-inference schema to be present, and
+`oracle_accessed` to be false. A reported finding is not considered accepted
+unless all freeze, isolation, and oracle-comparison checks pass.
 
 Optional LLM automation is configured for the Asia OpenAI-compatible
 chat-completions endpoint documented at https://llm-api.apifox.cn/llm-api-quickstart.

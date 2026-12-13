@@ -33,8 +33,8 @@ def case_summary(case_path: Path) -> dict[str, Any]:
         "case_id": case.get("case_id"),
         "project": case.get("project"),
         "category": case.get("category"),
-        "gap_type": case.get("gap_type"),
-        "repair_branch": case.get("repair_branch"),
+        "reference_gap_type": case.get("gap_type"),
+        "reference_repair_branch": case.get("repair_branch"),
         "difficulty": case.get("difficulty"),
         "case_path": str(case_path),
     }
@@ -47,7 +47,11 @@ def build_case_index(cases_root: Path, out_path: Path | None = None) -> dict[str
         "cases_root": str(cases_root.resolve()),
         "case_count": len(cases),
         "groups": {
-            group: [item for item in cases if item["gap_type"] == group or (group == "control" and item["gap_type"] == "no_gap_control")]
+            group: [
+                item for item in cases
+                if item["reference_gap_type"] == group
+                or (group == "control" and item["reference_gap_type"] == "no_gap_control")
+            ]
             for group in CASE_GROUPS
         },
         "cases": cases,
@@ -84,10 +88,8 @@ def run_repair_workflow(cases_root: Path, out_path: Path | None = None) -> dict[
             {
                 "case_id": case.get("case_id"),
                 "project": case.get("project"),
-                "category": case.get("category"),
-                "declared_case_group": case.get("gap_type"),
                 "gate_status": gate.get("gate_status"),
-                "diagnosed_gap_type": diagnosis["diagnosis"].get("gap_type"),
+                "diagnosed_gap_type": diagnosis["diagnosis"].get("predicted_gap_type"),
                 "next_step": diagnosis["diagnosis"].get("next_step"),
                 "repair_order": diagnosis.get("repair_order", []),
                 "gate_report": str(gate_path),
@@ -116,12 +118,12 @@ def _workflow_markdown(report: dict[str, Any]) -> str:
         f"- Cases root: `{report['cases_root']}`",
         f"- Case count: {report['case_count']}",
         "",
-        "| Case | Project | Category | Gate | Diagnosis | Next step |",
-        "|---|---|---|---|---|---|",
+        "| Case | Project | Gate | Predicted diagnosis | Next step |",
+        "|---|---|---|---|---|",
     ]
     for item in report["cases"]:
         lines.append(
-            "| {case_id} | {project} | {category} | {gate_status} | {diagnosed_gap_type} | {next_step} |".format(
+            "| {case_id} | {project} | {gate_status} | {diagnosed_gap_type} | {next_step} |".format(
                 **item
             )
         )

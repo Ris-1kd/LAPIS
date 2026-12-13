@@ -230,6 +230,7 @@ function factKeyFromRule(ruleSide: any, fallback: string): string {
   const expr = String(ruleSide?.expr || ruleSide?.access_path || fallback)
   const cleaned = expr
     .replace(/\$return/g, fallback)
+    .replace(/\$call_result/g, fallback)
     .replace(/\$lhs/g, fallback)
     .replace(/\$result/g, fallback)
     .replace(/\$path/g, fallback)
@@ -449,6 +450,7 @@ function recordAssignment(analyzer: any, scope: any, node: any, state: any, info
   syncPriorGuardFacts(file, facts, lineOf(node))
   recordGenericAssignment(facts, target, rightText, node, evidence, info)
   recordDictLiteralKey(facts, target, rightText, node, evidence)
+  recordDictLiteralValue(facts, target, rightText, node, evidence)
   recordDictComprehensionKeyPreserved(facts, target, rightText, node, evidence)
   recordPercentFormatResult(facts, target, info?.rvalue, rightText, node, evidence)
 }
@@ -496,6 +498,27 @@ function buildTraceFactsForSink(node: any): any[] {
   if (!enabled()) return []
   const traces: any[] = []
   const seen = new Set<string>()
+
+  // Preserve the concrete source endpoint for fact-driven findings. A CTPC
+  // edge may be the first emitted SARIF location, but the independent trace
+  // validator must still be able to verify where the taint originated.
+  for (const [file, scope] of fileFacts.entries()) {
+    for (const fact of scope.taintedSymbols.values()) {
+      if (!fact.sourceLine || !file || file === '<unknown>') continue
+      const key = `${file}:${fact.sourceLine}:source`
+      if (seen.has(key)) continue
+      seen.add(key)
+      traces.push({
+        file,
+        line: fact.sourceLine,
+        code: fact.evidence,
+        tag: 'SOURCE: ',
+        flowOrder: 0,
+        affectedNodeName: `LAPIS CTPC source fact ${fact.symbol}`,
+      })
+    }
+  }
+
   for (const rule of allGenericRules()) {
     const trace = traceFromRuleEvidence(rule)
     if (!trace) continue
@@ -553,7 +576,18 @@ function recordGenericAssignment(
   evidence: string,
   info: any
 ): void {
-  for (const rule of genericPropagationRules('assignment')) {
+  const call = callExpressionParts(rightText)
+  const assignmentRules = [
+    ...genericPropagationRules('assignment'),
+    ...genericPropagationRules('function_call').filter((rule: any) => {
+      const kind = rule.pattern?.kind
+      const callee = rule.pattern?.callee
+      return kind === 'constructor_keyword_capture' &&
+        !!call &&
+        (!callee || calleeMatches(call.callee, callee))
+    }),
+  ]
+  for (const rule of assignmentRules) {
     const kind = rule.pattern?.kind || ''
     const sourceFact = sourceFactForExpression(facts, rightText) ||
       (isTainted(info?.rvalue)
@@ -635,6 +669,30 @@ function recordDictLiteralKey(
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence,
     })
+  }
+}
+
+function recordDictLiteralValue(
+  facts: FileFacts,
+  target: string,
+  rightText: string,
+  node: any,
+  evidence: string
+): void {
+  if (!hasPattern('assignment', 'dict_literal_value')) return
+  for (const [sourceSymbol, sourceFact] of facts.taintedSymbols.entries()) {
+    const valuePattern = new RegExp(`:\\s*${sourceSymbol}\\b`)
+    if (!valuePattern.test(rightText)) continue
+    const propagated: AccessPathFact = {
+      fact: 'mapping_value',
+      symbol: target,
+      accessPath: `${target}.values()[*]`,
+      riskKind: sourceFact.riskKind || riskKind('GENERIC_RISK'),
+      sourceLine: sourceFact.sourceLine || lineOf(node),
+      evidence,
+    }
+    addFact(facts.genericFacts, target, propagated)
+    addFact(facts.sqlStructureVars, target, propagated)
   }
 }
 
@@ -813,8 +871,12 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
   const currentSinkRules = rulesForCurrentSink(node, rule)
   const virtualBoundaryRule = currentSinkRules.find((item: any) => item.pattern?.virtual_final_sink)
   const call = callExpressionParts(pretty(node))
-  const argIndex = Number(rule?.args?.[0] || 0)
-  const sinkArgText = call?.args?.[argIndex] || call?.args?.[0] || ''
+  const configuredArg = rule?.args?.[0]
+  const argIndex = Number(configuredArg ?? 0)
+  const receiver = call?.callee?.includes('.') ? call.callee.split('.').slice(0, -1).join('.') : ''
+  const sinkArgText = configuredArg === 'receiver'
+    ? receiver
+    : call?.args?.[Number.isFinite(argIndex) ? argIndex : 0] || call?.args?.[0] || ''
   const sinkArgRiskFact = sourceFactForExpression(facts, sinkArgText)
   let decision: CtpcDecision
   if (facts.killGuards.length > 0) {

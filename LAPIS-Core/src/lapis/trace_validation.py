@@ -1,0 +1,107 @@
+"""Independent structural validation for emitted SARIF finding traces."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+
+def _artifact_path(dataset_dir: Path, uri: str) -> Path:
+    parsed = urlparse(uri)
+    relative = unquote(parsed.path if parsed.scheme == "file" else uri).lstrip("/")
+    candidates = [
+        dataset_dir / relative,
+        dataset_dir / "source" / relative,
+        dataset_dir / "poc" / relative,
+    ]
+    return next((path for path in candidates if path.is_file()), candidates[0])
+
+
+def _endpoint_matches(location: dict[str, Any], endpoint: dict[str, Any] | None) -> bool | None:
+    if not endpoint:
+        return None
+    uri = str(location.get("uri") or "")
+    expected_file = str(endpoint.get("file") or "").replace("\\", "/").lstrip("/")
+    expected_line = endpoint.get("line")
+    file_matches = bool(expected_file) and (
+        uri.replace("\\", "/").lstrip("/").endswith(expected_file)
+        or expected_file.endswith(uri.replace("\\", "/").lstrip("/"))
+    )
+    line_matches = expected_line is None or location.get("line") == expected_line
+    return file_matches and line_matches
+
+
+def validate_finding_trace(
+    sarif_path: Path,
+    dataset_dir: Path,
+    expected_source: dict[str, Any] | None = None,
+    expected_sink: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    sarif = json.loads(sarif_path.read_text(encoding="utf-8"))
+    results = (sarif.get("runs") or [{}])[0].get("results") or []
+    findings: list[dict[str, Any]] = []
+    for index, result in enumerate(results):
+        locations: list[dict[str, Any]] = []
+        for flow in result.get("codeFlows") or []:
+            for thread in flow.get("threadFlows") or []:
+                for item in thread.get("locations") or []:
+                    location = item.get("location") or {}
+                    physical = location.get("physicalLocation") or {}
+                    uri = (physical.get("artifactLocation") or {}).get("uri")
+                    line = (physical.get("region") or {}).get("startLine")
+                    path = _artifact_path(dataset_dir, uri) if uri else None
+                    exists = bool(path and path.is_file())
+                    line_valid = False
+                    if exists and isinstance(line, int):
+                        line_valid = 1 <= line <= len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+                    locations.append({"uri": uri, "line": line, "exists": exists, "line_valid": line_valid})
+        endpoint_text = " ".join(
+            str(((item.get("location") or {}).get("message") or {}).get("text") or "")
+            + " "
+            + str(
+                (((item.get("location") or {}).get("physicalLocation") or {}).get("region") or {})
+                .get("snippet", {})
+                .get("text", "")
+            )
+            for flow in result.get("codeFlows") or []
+            for thread in flow.get("threadFlows") or []
+            for item in thread.get("locations") or []
+        ).lower()
+        source_matches = [_endpoint_matches(location, expected_source) for location in locations]
+        sink_matches = [_endpoint_matches(location, expected_sink) for location in locations]
+        expected_source_present = any(value is True for value in source_matches) if expected_source else None
+        expected_sink_present = any(value is True for value in sink_matches) if expected_sink else None
+        findings.append({
+            "index": index,
+            "location_count": len(locations),
+            "all_locations_valid": bool(locations) and all(x["exists"] and x["line_valid"] for x in locations),
+            "source_endpoint_present": "source" in endpoint_text,
+            "sink_endpoint_present": "sink" in endpoint_text,
+            "expected_source_present": expected_source_present,
+            "expected_sink_present": expected_sink_present,
+            "locations": locations,
+        })
+    def accepted_finding(item: dict[str, Any]) -> bool:
+        source_ok = (
+            item["expected_source_present"]
+            if expected_source
+            else item["source_endpoint_present"]
+        )
+        sink_ok = (
+            item["expected_sink_present"]
+            if expected_sink
+            else item["sink_endpoint_present"]
+        )
+        return bool(item["all_locations_valid"] and source_ok and sink_ok)
+
+    accepted = bool(findings) and any(accepted_finding(item) for item in findings)
+    return {
+        "schema_version": "lapis.finding_trace_validation.v1",
+        "finding_count": len(findings),
+        "accepted": accepted,
+        "expected_source": expected_source,
+        "expected_sink": expected_sink,
+        "findings": findings,
+    }

@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from .automation import run_llm_feasibility_suite
+from .blind import build_blind_bundle, verify_blind_bundle
+from .ccec_experiment import summarize_ccec_blind_suite
 from .cases import build_case_index, run_repair_workflow
 from .ccec import (
     build_ccec_candidates,
@@ -23,8 +25,10 @@ from .ccec import (
 )
 from .ctpc_schema import upgrade_ctpc_file
 from .diagnosis import build_gap_diagnosis_report
+from .evaluation import evaluate_frozen_result, evaluate_frozen_suite
 from .e2e import run_end_to_end_case, run_end_to_end_cases
 from .gate import build_evidence_gate_report, summarize_callgraph
+from .trace_validation import validate_finding_trace
 from .llm import (
     DEFAULT_LLM_BASE_URL,
     DEFAULT_LLM_MODEL,
@@ -147,17 +151,57 @@ def _resolve_dataset_file(dataset_dir: Path, item: dict[str, Any]) -> Path:
 def _with_observed_line(case_dir: Path, dataset_dir: Path, item: dict[str, Any]) -> dict[str, Any]:
     source_file = _resolve_dataset_file(dataset_dir, item)
     observed = _read_line(source_file, int(item["line"]))
+    expected = str(item.get("expr") or "").strip()
+    callee = str(item.get("callee") or "").strip()
+    symbol = str(item.get("symbol") or "").strip()
+    matches_anchor = (
+        observed == expected
+        or bool(callee and callee in observed)
+        or bool(symbol and symbol in observed)
+    )
     return {
         **item,
         "path": _safe_relative(source_file, case_dir),
         "observed": observed,
-        "matches_anchor": observed == item.get("expr"),
+        "matches_anchor": matches_anchor,
+        "anchor_match_basis": (
+            "exact_expression" if observed == expected
+            else "callee_in_observed_line" if callee and callee in observed
+            else "symbol_in_observed_line" if symbol and symbol in observed
+            else "no_match"
+        ),
     }
 
 
 def _parse_python(path: Path) -> tuple[ast.Module, str]:
     text = path.read_text(encoding="utf-8")
-    return ast.parse(text), text
+    try:
+        return ast.parse(text), text
+    except SyntaxError:
+        # The benchmark may use a newer Python grammar than the orchestration
+        # interpreter (for example match/case in a helper preceding the target
+        # function). Keep the original text and line numbers, but mask only
+        # unsupported match blocks for static evidence extraction. YASA still
+        # analyzes the untouched dataset; this fallback never changes runtime
+        # semantics or contract evidence.
+        lines = text.splitlines(keepends=True)
+        masked: list[str] = []
+        masking_indent: int | None = None
+        for line in lines:
+            stripped = line.lstrip()
+            indent = len(line) - len(stripped)
+            if masking_indent is not None:
+                if stripped and indent <= masking_indent and not stripped.startswith("#"):
+                    masking_indent = None
+                else:
+                    masked.append(" " * masking_indent + "pass\n")
+                    continue
+            if stripped.startswith("match "):
+                masking_indent = indent
+                masked.append(" " * indent + "pass\n")
+            else:
+                masked.append(line)
+        return ast.parse("".join(masked)), text
 
 
 def _segment(text: str, node: ast.AST) -> str:
@@ -175,9 +219,9 @@ def _call_name(node: ast.AST) -> str:
     return ""
 
 
-def _find_function(module: ast.Module, name: str) -> ast.FunctionDef | None:
+def _find_function(module: ast.Module, name: str) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
     for node in ast.walk(module):
-        if isinstance(node, ast.FunctionDef) and node.name == name:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
             return node
     return None
 
@@ -242,7 +286,10 @@ def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[
     module, text = _parse_python(path)
     function_names = [sink_anchor["function"]] if sink_anchor.get("function") else []
     if not function_names:
-        function_names = [node.name for node in ast.walk(module) if isinstance(node, ast.FunctionDef)]
+        function_names = [
+            node.name for node in ast.walk(module)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ]
     observations: list[dict[str, Any]] = []
     dependency_chain = [sink_anchor["expr"], sink_anchor["argument"]]
     sink_terms = {str(sink_anchor.get("argument") or ""), str(sink_anchor.get("callee") or "")}
@@ -559,6 +606,14 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
     source_files = set(case.get("analysis_scope", {}).get("source_files", []) or [])
     sink_files = set(case.get("analysis_scope", {}).get("sink_files", []) or [])
     relative_files = sorted(source_files | sink_files)
+    if not requested_functions:
+        # Blind inference must not rely on a hand-curated function chain. Scan
+        # the source snapshot and let structural ranking choose candidates.
+        relative_files = sorted(
+            _safe_dataset_relative(path, dataset_dir, case_dir)
+            for path in dataset_dir.rglob("*.py")
+            if path.is_file()
+        )
     if not relative_files:
         relative_files = sorted(
             {
@@ -591,6 +646,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
     returns: list[dict[str, Any]] = []
     calls: list[dict[str, Any]] = []
     dict_comprehensions: list[dict[str, Any]] = []
+    dict_literals: list[dict[str, Any]] = []
     percent_operations: list[dict[str, Any]] = []
 
     for relative in relative_files:
@@ -600,8 +656,18 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
             path = matches[0] if matches else path
         if not path or not path.exists():
             continue
-        module, text = _parse_python(path)
-        for func in [node for node in ast.walk(module) if isinstance(node, ast.FunctionDef)]:
+        # Source snapshots can contain Python encoding fixtures (for example,
+        # IPython's deliberately non-UTF-8 ``nonascii.py``).  They are valid
+        # benchmark assets but not usable as AST evidence under our UTF-8
+        # inference contract, so ignore them just as discovery does above.
+        try:
+            module, text = _parse_python(path)
+        except (OSError, SyntaxError, UnicodeError):
+            continue
+        for func in [
+            node for node in ast.walk(module)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ]:
             if function_names and func.name not in function_names:
                 continue
             def scoped_file(path: Path) -> str:
@@ -630,6 +696,10 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                         "expr": expr,
                     }
                     assignments.append(record)
+                    if isinstance(node.value, ast.Dict):
+                        keys = [_segment(text, key) for key in node.value.keys if key is not None]
+                        values = [_segment(text, value) for value in node.value.values if value is not None]
+                        dict_literals.append({**record, "keys": keys, "values": values})
                     if isinstance(node.value, ast.DictComp):
                         generators = [_segment(text, generator.iter) for generator in node.value.generators]
                         dict_comprehensions.append({**record, "generators": generators})
@@ -668,6 +738,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
         "dict_comprehensions": sorted(
             dict_comprehensions, key=lambda item: (item["file"], item["line"], item["function"])
         ),
+        "dict_literals": sorted(dict_literals, key=lambda item: (item["file"], item["line"], item["function"])),
         "percent_operations": sorted(percent_operations, key=lambda item: (item["file"], item["line"], item["function"])),
     }
 
@@ -731,6 +802,28 @@ def _generate_candidate_edges(structure: dict[str, Any]) -> list[dict[str, Any]]
                 "function": edge_id_prefix,
             }
         )
+
+    # Expose tainted-value candidates for dictionaries assembled across a
+    # source/sink function boundary (for example request_params in a request
+    # helper). The LLM still has to select and instantiate the edge; this only
+    # makes the observed static structure available in the blind evidence.
+    for item in structure.get("scoped_function_evidence", {}).get("dict_literals", []):
+        values = item.get("values") or []
+        lhs = (item.get("targets") or ["mapping"])[0]
+        for value in values:
+            if not value or value.startswith(("'", '"', "{" , "[")):
+                continue
+            edges.append(
+                {
+                    "from": value,
+                    "to": f"{lhs}.values()[*]",
+                    "kind": "dict_literal_value",
+                    "score": 0.83,
+                    "evidence": item["expr"],
+                    "location": f"{item['file']}:{item['line']}",
+                    "function": item.get("function"),
+                }
+            )
 
     for item in structure["format_operations"]:
         targets = item.get("targets") or []
@@ -998,185 +1091,20 @@ def _dataset_line(dataset_dir: Path, relative_file: str, line: int, label: str) 
     return {"label": label, "file": relative_file, "line": line, "code": code}
 
 
-def _python_multipart_mixed_evidence(case: dict[str, Any], dataset_dir: Path) -> dict[str, Any]:
-    multipart = "python_multipart/multipart.py"
-    poc = "poc/poc_cve_2026_24486_python_multipart.py"
-    return {
-        "callback_chain_context": {
-            "note": "CCEC stage should repair octet-stream callback dispatch before CTPC is accepted.",
-            "facts": [
-                _dataset_line(dataset_dir, poc, 16, "FormParser constructor at public entry"),
-                _dataset_line(dataset_dir, poc, 20, "file_name keyword carries the local filename variable"),
-                _dataset_line(dataset_dir, poc, 23, "driver invokes parser.write"),
-                _dataset_line(dataset_dir, multipart, 1578, "OctetStreamParser receives on_start/on_data callbacks"),
-                _dataset_line(dataset_dir, multipart, 1765, "FormParser.write delegates to self.parser.write"),
-            ],
-            "post_ccec_virtual_sink_requirement": {
-                "boundary_callee": "parser.write",
-                "boundary_argument": "data bytes are not the filename source",
-                "risk_fact_available_at_boundary": "file_name/filename-derived path fact",
-                "virtual_final_sink": "open",
-                "reason": "If the analyzer still cannot materialize callback bodies after CCEC validation, CTPC must bind the observed parser.write boundary to the local final filesystem sink using pattern.virtual_final_sink.",
-            },
-        },
-        "access_path_evidence": [
-            _dataset_line(dataset_dir, multipart, 360, "File.__init__ accepts file_name"),
-            _dataset_line(dataset_dir, multipart, 377, "constructor branches when file_name is provided"),
-            _dataset_line(dataset_dir, multipart, 378, "os.path.splitext splits file_name into base/ext"),
-            _dataset_line(dataset_dir, multipart, 379, "self._file_base stores base"),
-            _dataset_line(dataset_dir, multipart, 380, "self._ext stores ext"),
-            _dataset_line(dataset_dir, multipart, 468, "keep_filename guard enables filename preservation"),
-            _dataset_line(dataset_dir, multipart, 473, "fname is derived from self._file_base/self._ext"),
-            _dataset_line(dataset_dir, multipart, 475, "path is os.path.join(file_dir, fname)"),
-            _dataset_line(dataset_dir, multipart, 478, "open consumes path"),
-        ],
-        "supported_pattern_hints": [
-            "constructor_keyword_capture for FormParser(..., file_name=filename)",
-            "direct_assignment for self._file_base/self._ext/fname/path locals derived from filename facts",
-            "path_join_keep_filename for os.path.join(file_dir, fname)",
-            "filesystem_path_assignment for assigning a derived path local",
-            "filesystem_sink_argument for open(path, ...)",
-            "filesystem_sink_argument with pattern.callee=parser.write and pattern.virtual_final_sink=open when post-CCEC callback body remains virtual",
-        ],
-        "negative_evidence": [
-            "UPLOAD_KEEP_FILENAME must be true for the original filename to be preserved.",
-            "Without file_name, File.__init__ generates a temporary filename rather than preserving user filename.",
-            "The CTPC should not treat parser.write(data) bytes as the filename source.",
-        ],
-    }
-
-
-def _build_oracle_blind_mixed_evidence(
-    case: dict[str, Any],
-    baseline: dict[str, Any],
-    source: dict[str, Any],
-    sink: dict[str, Any],
-    dataset_dir: Path | None = None,
-) -> dict[str, Any]:
-    baseline = _baseline_status(baseline)
-    evidence = {
-        "case_id": case["case_id"],
-        "project": case["project"],
-        "affected_version": case["affected_version"],
-        "vulnerability": case["vulnerability"],
-        "declared_case_group": case.get("gap_type"),
-        "declared_repair_branch": case.get("repair_branch"),
-        "baseline_status": baseline,
-        "source": source,
-        "sink": sink,
-        "source_forward_slice": {
-            "source": source.get("symbol"),
-            "reached": [source.get("symbol")],
-            "frontier": source.get("symbol"),
-            "observations": [],
-        },
-        "sink_backward_slice": {
-            "sink": sink.get("expr"),
-            "argument": sink.get("argument"),
-            "dependency_chain": [sink.get("argument")] if sink.get("argument") else [],
-            "observations": [],
-        },
-        "local_structure_evidence": {},
-        "local_convergence": {
-            "object": None,
-            "access_path": None,
-            "source_frontier": source.get("symbol"),
-            "sink_dependency_node": sink.get("argument"),
-            "is_converged": False,
-        },
-        "candidate_edges": [],
-        "top_k_edges": [],
-        "verdict": {
-            "is_access_path_gap_candidate": False,
-            "gap_type": ["mixed case requires oracle-blind CCEC evidence before CTPC synthesis"],
-            "summary": (
-                "Oracle-blind mode hides benchmark breakpoint/frontier chains. "
-                "Run callgraph/source-slice evidence extraction first, then synthesize CCEC/CTPC "
-                "from observed analyzer evidence only."
-            ),
-        },
-        "oracle_blind": True,
-    }
-    if dataset_dir and (case.get("project") == "python-multipart" or "python-multipart" in case.get("case_id", "")):
-        evidence["local_structure_evidence"] = _python_multipart_mixed_evidence(case, dataset_dir)
-        evidence["source_forward_slice"]["observations"] = [
-            _dataset_line(dataset_dir, "poc/poc_cve_2026_24486_python_multipart.py", 9, "source return is assigned to filename"),
-            _dataset_line(dataset_dir, "poc/poc_cve_2026_24486_python_multipart.py", 20, "filename is passed as FormParser file_name keyword"),
-        ]
-        evidence["source_forward_slice"]["frontier"] = "FormParser(..., file_name=filename)"
-        evidence["sink_backward_slice"]["observations"] = [
-            _dataset_line(dataset_dir, "python_multipart/multipart.py", 478, "open consumes path"),
-            _dataset_line(dataset_dir, "python_multipart/multipart.py", 475, "path depends on fname"),
-            _dataset_line(dataset_dir, "python_multipart/multipart.py", 473, "fname depends on _file_base/_ext"),
-        ]
-        evidence["sink_backward_slice"]["dependency_chain"] = ["path", "fname", "self._file_base", "self._ext"]
-        evidence["local_convergence"] = {
-            "object": "File/FormParser filename access path",
-            "access_path": "file_name -> self._file_base/self._ext -> fname -> path",
-            "source_frontier": "FormParser(..., file_name=filename)",
-            "sink_dependency_node": "open(path)",
-            "is_converged": True,
-        }
-        evidence["top_k_edges"] = [
-            {
-                "from": "filename",
-                "to": "FormParser.file_name",
-                "kind": "constructor_keyword_capture",
-                "evidence": "poc passes file_name=filename",
-            },
-            {
-                "from": "file_name",
-                "to": "self._file_base/self._ext",
-                "kind": "direct_assignment",
-                "evidence": "File.__init__ splits and stores file_name parts",
-            },
-            {
-                "from": "fname",
-                "to": "path",
-                "kind": "path_join_keep_filename",
-                "evidence": "path = os.path.join(file_dir, fname)",
-            },
-        ]
-        evidence["verdict"] = {
-            "is_access_path_gap_candidate": True,
-            "gap_type": ["mixed_case", "post_ccec_dataflow_gap"],
-            "summary": "Local static evidence shows filename preservation into filesystem path after callback dispatch is repaired.",
-        }
-    if dataset_dir:
-        scoped = _extract_scoped_function_evidence(Path("."), dataset_dir, case)
-        connectivity_candidates = _connectivity_candidates_from_scoped(scoped, sink)
-        existing_structure = evidence.get("local_structure_evidence") or {}
-        existing_structure["scoped_function_evidence"] = scoped
-        existing_structure["connectivity_candidates"] = connectivity_candidates
-        evidence["local_structure_evidence"] = existing_structure
-        if connectivity_candidates:
-            evidence["verdict"] = {
-                "is_access_path_gap_candidate": False,
-                "gap_type": ["connectivity_gap", "sink_reaching_receiver_or_rebound_call"],
-                "summary": "Local static evidence shows a callsite whose candidate target definition contains the final sink.",
-            }
-    return evidence
-
-
 def build_evidence(
     case_path: Path,
     out_path: Path,
     top_k: int = 3,
+    baseline_summary_path: Path | None = None,
 ) -> dict[str, Any]:
     case_path = case_path.resolve()
     case_dir = case_path.parent
     case = _load_json(case_path)
     dataset_dir = case_dir / case["dataset_dir"]
-    baseline = _load_json(case_dir / case["baseline_summary"])
+    baseline = _load_json(baseline_summary_path or (case_dir / case["baseline_summary"]))
 
     source = _with_observed_line(case_dir, dataset_dir, case["source"])
     sink = _with_observed_line(case_dir, dataset_dir, case["sink"])
-    if case.get("gap_type") == "mixed_case":
-        evidence = _build_oracle_blind_mixed_evidence(case, baseline, source, sink, dataset_dir)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        return evidence
-
     source_forward_slice = _extract_source_forward(case_dir, dataset_dir, case["source"])
     sink_backward_slice = _extract_sink_backward(case_dir, dataset_dir, case["sink"])
     structure = _extract_structure(source_forward_slice, sink_backward_slice)
@@ -1230,10 +1158,10 @@ def build_evidence(
     }
 
     evidence = {
-        "case_id": case["case_id"],
-        "project": case["project"],
-        "affected_version": case["affected_version"],
-        "vulnerability": case["vulnerability"],
+        "case_id": case.get("case_id", "blind-case"),
+        "project": case.get("project", "blind-project"),
+        "affected_version": case.get("affected_version"),
+        "vulnerability": case.get("vulnerability"),
         "baseline_status": baseline_status,
         "source": source,
         "sink": sink,
@@ -1329,20 +1257,16 @@ def plan_ctpc_repair(evidence_path: Path, out_path: Path, top_k: int = 5) -> dic
         reverse=True,
     )
     top_k_candidates = candidates[:top_k]
-    gap_type = evidence.get("gap_type") or "propagation_gap"
     mode = "easy" if len(top_k_candidates) == 1 else "middle"
     if len(top_k_candidates) >= 3:
         mode = "middle"
-    if gap_type == "mixed_case" and top_k_candidates:
-        mode = "hard"
     if not top_k_candidates:
         mode = "deferred"
 
     report = {
         "schema_version": "lapis.ctpc_repair_plan.v1",
         "case_id": evidence.get("case_id"),
-        "gap_type": gap_type,
-        "repair_branch": evidence.get("repair_branch"),
+        "predicted_gap_type": "propagation_gap",
         "mode": mode,
         "llm_required": bool(top_k_candidates),
         "top_k": len(top_k_candidates),
@@ -1473,12 +1397,60 @@ def main() -> None:
     diagnosis_cmd.add_argument("--gate", required=True, type=Path, help="Path to evidence_gate_report.json")
     diagnosis_cmd.add_argument("--out", required=True, type=Path, help="Output gap_diagnosis.json")
 
+    blind_bundle_cmd = subparsers.add_parser(
+        "build-blind-bundle",
+        help="Create a label-free, hash-audited synthesis input bundle",
+    )
+    blind_bundle_cmd.add_argument("--case", required=True, type=Path, help="Source case.json")
+    blind_bundle_cmd.add_argument("--evidence", required=True, type=Path, help="Source Evidence Pack")
+    blind_bundle_cmd.add_argument("--baseline-summary", required=True, type=Path, help="Baseline scan_summary.json")
+    blind_bundle_cmd.add_argument("--callgraph", type=Path, help="Optional baseline callgraph.json")
+    blind_bundle_cmd.add_argument("--out-dir", required=True, type=Path, help="New blind bundle directory")
+
+    verify_bundle_cmd = subparsers.add_parser(
+        "verify-blind-bundle",
+        help="Verify blind-bundle hashes and reject label/oracle fields",
+    )
+    verify_bundle_cmd.add_argument("--bundle-dir", required=True, type=Path, help="Blind bundle directory")
+
+    evaluate_cmd = subparsers.add_parser(
+        "evaluate-frozen-result",
+        help="Compare a frozen blind-inference report with a hidden oracle",
+    )
+    evaluate_cmd.add_argument("--inference", required=True, type=Path, help="Frozen inference report")
+    evaluate_cmd.add_argument("--oracle", required=True, type=Path, help="Hidden oracle, opened only by this command")
+    evaluate_cmd.add_argument("--out", required=True, type=Path, help="Independent evaluation report")
+
+    evaluate_suite_cmd = subparsers.add_parser(
+        "evaluate-frozen-suite",
+        help="Evaluate a completed frozen inference suite against a hidden oracle directory",
+    )
+    evaluate_suite_cmd.add_argument("--suite", required=True, type=Path, help="Frozen suite report")
+    evaluate_suite_cmd.add_argument("--oracle-root", required=True, type=Path, help="Hidden oracles named by case ID")
+    evaluate_suite_cmd.add_argument("--out-dir", required=True, type=Path, help="Independent suite evaluation directory")
+
     list_cases_cmd = subparsers.add_parser(
         "list-cases",
         help="List CVE cases grouped by repair gap type",
     )
     list_cases_cmd.add_argument("--cases-root", required=True, type=Path, help="Path to LAPIS-Experiments/cases")
     list_cases_cmd.add_argument("--out", type=Path, help="Optional output case_index.json")
+
+    ccec_suite_cmd = subparsers.add_parser(
+        "summarize-ccec-blind-suite",
+        help="Aggregate frozen CCEC feedback chains without opening hidden oracles",
+    )
+    ccec_suite_cmd.add_argument("--reports-root", required=True, type=Path)
+    ccec_suite_cmd.add_argument("--out", required=True, type=Path)
+
+    trace_cmd = subparsers.add_parser(
+        "validate-finding-trace",
+        help="Validate SARIF paths and case-declared source/sink endpoints",
+    )
+    trace_cmd.add_argument("--sarif", required=True, type=Path)
+    trace_cmd.add_argument("--dataset-dir", required=True, type=Path)
+    trace_cmd.add_argument("--case", required=True, type=Path)
+    trace_cmd.add_argument("--out", required=True, type=Path)
 
     workflow_cmd = subparsers.add_parser(
         "run-repair-workflow",
@@ -1497,8 +1469,8 @@ def main() -> None:
     e2e_case_cmd.add_argument("--uast-sdk-path", required=True, type=Path, help="Path to uast4py binary")
     e2e_case_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per full-case run")
     e2e_case_cmd.add_argument("--checker-ids", default="taint_flow_python_input_inner", help="Checker IDs for YASA")
-    e2e_case_cmd.add_argument("--oracle", type=Path, help="Optional hidden oracle JSON, read only during final evaluation")
     e2e_case_cmd.add_argument("--llm-auto", action="store_true", help="Call the configured LLM for CCEC/CTPC synthesis")
+    e2e_case_cmd.add_argument("--max-attempts", default=3, type=int, help="Maximum oracle-blind feedback attempts")
     _add_llm_args(e2e_case_cmd, max_tokens=8192)
 
     e2e_cases_cmd = subparsers.add_parser(
@@ -1511,8 +1483,8 @@ def main() -> None:
     e2e_cases_cmd.add_argument("--uast-sdk-path", required=True, type=Path, help="Path to uast4py binary")
     e2e_cases_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per full-case run")
     e2e_cases_cmd.add_argument("--checker-ids", default="taint_flow_python_input_inner", help="Checker IDs for YASA")
-    e2e_cases_cmd.add_argument("--oracle-root", type=Path, help="Optional directory of hidden oracle JSON files by case_id")
     e2e_cases_cmd.add_argument("--llm-auto", action="store_true", help="Call the configured LLM for CCEC/CTPC synthesis")
+    e2e_cases_cmd.add_argument("--max-attempts", default=3, type=int, help="Maximum attempts per case")
     _add_llm_args(e2e_cases_cmd, max_tokens=8192)
 
     llm_feasibility_cmd = subparsers.add_parser(
@@ -1525,7 +1497,6 @@ def main() -> None:
     llm_feasibility_cmd.add_argument("--uast-sdk-path", required=True, type=Path, help="Path to uast4py binary")
     llm_feasibility_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per full-case run")
     llm_feasibility_cmd.add_argument("--checker-ids", default="taint_flow_python_input_inner", help="Checker IDs for YASA")
-    llm_feasibility_cmd.add_argument("--oracle-root", type=Path, help="Optional directory of hidden oracle JSON files by case_id")
     llm_feasibility_cmd.add_argument(
         "--llm-connectivity-timeout-seconds",
         default=5,
@@ -1854,20 +1825,70 @@ def main() -> None:
         report = build_gap_diagnosis_report(args.gate, args.out)
         diagnosis = report["diagnosis"]
         print(f"case_id={report.get('case_id')}")
-        print(f"gap_type={diagnosis['gap_type']}")
+        print(f"predicted_gap_type={diagnosis['predicted_gap_type']}")
+        print(f"classification_source={diagnosis['classification_source']}")
+        print(f"evidence_scores={diagnosis['evidence_scores']}")
         print(f"next_step={diagnosis['next_step']}")
         print(f"wrote={args.out}")
+    elif args.command == "build-blind-bundle":
+        manifest = build_blind_bundle(
+            case_path=args.case,
+            evidence_path=args.evidence,
+            baseline_summary_path=args.baseline_summary,
+            callgraph_path=args.callgraph,
+            out_dir=args.out_dir,
+        )
+        print(f"bundle_id={manifest['bundle_id']}")
+        print(f"oracle_included={manifest['oracle_included']}")
+        print(f"wrote={args.out_dir / 'manifest.json'}")
+    elif args.command == "verify-blind-bundle":
+        verification = verify_blind_bundle(args.bundle_dir)
+        print(f"bundle_id={verification['bundle_id']}")
+        print(f"status={verification['status']}")
+        for error in verification["errors"]:
+            print(f"error={error}")
+        if verification["status"] != "verified":
+            raise SystemExit(2)
+    elif args.command == "evaluate-frozen-result":
+        evaluation = evaluate_frozen_result(args.inference, args.oracle, args.out)
+        print(f"accepted={evaluation['accepted']}")
+        print(f"inference_sha256={evaluation['inference_sha256']}")
+        print(f"wrote={args.out}")
+    elif args.command == "evaluate-frozen-suite":
+        evaluation = evaluate_frozen_suite(args.suite, args.oracle_root, args.out_dir)
+        print(f"evaluated={evaluation['evaluated_count']}/{evaluation['case_count']}")
+        print(f"accepted={evaluation['accepted_count']}")
+        print(f"wrote={args.out_dir / 'suite_evaluation.json'}")
     elif args.command == "list-cases":
         report = build_case_index(args.cases_root, args.out)
         print(f"cases_root={report['cases_root']}")
         print(f"case_count={report['case_count']}")
         for item in report["cases"]:
             print(
-                f"{item['gap_type']} {item['case_id']} "
-                f"project={item['project']} branch={item['repair_branch']}"
+                f"{item['reference_gap_type']} {item['case_id']} "
+                f"project={item['project']} reference_branch={item['reference_repair_branch']}"
             )
         if args.out:
             print(f"wrote={args.out}")
+    elif args.command == "summarize-ccec-blind-suite":
+        report = summarize_ccec_blind_suite(args.reports_root, args.out)
+        print(f"case_count={report['case_count']}")
+        print(f"success_count={report['success_count']}")
+        print(f"success_rate={report['success_rate']:.3f}")
+        print(f"wrote={args.out}")
+    elif args.command == "validate-finding-trace":
+        case = json.loads(args.case.read_text(encoding="utf-8"))
+        report = validate_finding_trace(
+            args.sarif,
+            args.dataset_dir,
+            expected_source=case.get("source"),
+            expected_sink=case.get("sink"),
+        )
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"accepted={report['accepted']}")
+        print(f"finding_count={report['finding_count']}")
+        print(f"wrote={args.out}")
     elif args.command == "run-repair-workflow":
         report = run_repair_workflow(args.cases_root, args.out)
         print(f"cases_root={report['cases_root']}")
@@ -1888,12 +1909,13 @@ def main() -> None:
             uast_sdk_path=args.uast_sdk_path,
             timeout_seconds=args.timeout_seconds,
             checker_ids=args.checker_ids,
-            oracle_path=args.oracle,
             llm_config=llm_config,
+            max_attempts=args.max_attempts,
         )
-        print(f"case_id={report['case_id']}")
-        print(f"final_result={report['evaluation']['final_result']}")
-        print(f"evaluation={report['evaluation']['status']}")
+        print(f"case_key={report['case_key']}")
+        print(f"predicted_gap_type={report['inference_result']['predicted_gap_type']}")
+        print(f"final_result={report['inference_result']['final_result']}")
+        print("oracle_accessed=False")
         print(f"wrote={Path(report['out_dir']) / 'end_to_end_report.json'}")
     elif args.command == "run-end-to-end-cases":
         llm_config = _llm_config_from_args(args) if args.llm_auto else None
@@ -1904,13 +1926,13 @@ def main() -> None:
             uast_sdk_path=args.uast_sdk_path,
             timeout_seconds=args.timeout_seconds,
             checker_ids=args.checker_ids,
-            oracle_root=args.oracle_root,
             llm_config=llm_config,
+            max_attempts=args.max_attempts,
         )
         print(f"cases_root={report['cases_root']}")
         print(f"case_count={report['case_count']}")
         for item in report["cases"]:
-            print(f"{item['case_id']} final={item['final_result']} evaluation={item['evaluation_status']}")
+            print(f"{item['case_id']} predicted={item.get('predicted_gap_type')} final={item['final_result']}")
         print(f"wrote={Path(report['out_dir']) / 'end_to_end_suite_report.json'}")
     elif args.command == "run-llm-feasibility-suite":
         llm_config = _llm_config_from_args(args)
@@ -1921,7 +1943,6 @@ def main() -> None:
             uast_sdk_path=args.uast_sdk_path,
             timeout_seconds=args.timeout_seconds,
             checker_ids=args.checker_ids,
-            oracle_root=args.oracle_root,
             llm_config=llm_config,
             connectivity_timeout_seconds=args.llm_connectivity_timeout_seconds,
         )
@@ -1970,8 +1991,9 @@ def main() -> None:
             "case": str(case_path.resolve()),
             "checker_id": checker_id,
             "baseline_result": baseline.get("result"),
-            "final_result": report["evaluation"]["final_result"],
-            "evaluation_status": report["evaluation"]["status"],
+            "predicted_gap_type": report["inference_result"]["predicted_gap_type"],
+            "final_result": report["inference_result"]["final_result"],
+            "oracle_accessed": False,
             "e2e_report": str(args.out_dir.resolve() / "e2e" / "end_to_end_report.json"),
         }
         wrapper_path = args.out_dir.resolve() / "benchmark_end_to_end_report.json"
@@ -1980,7 +2002,7 @@ def main() -> None:
         print(f"checker_id={checker_id}")
         print(f"baseline_result={wrapper['baseline_result']}")
         print(f"final_result={wrapper['final_result']}")
-        print(f"evaluation={wrapper['evaluation_status']}")
+        print("oracle_accessed=False")
         print(f"wrote={wrapper_path}")
     elif args.command == "llm-smoke-test":
         config = _llm_config_from_args(args)

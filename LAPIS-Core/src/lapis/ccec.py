@@ -220,6 +220,52 @@ def _static_candidates(case: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(candidates, key=lambda item: item["confidence"], reverse=True)
 
 
+def _evidence_pack_candidates(evidence: dict[str, Any]) -> list[dict[str, Any]]:
+    """Lower generic scoped-AST candidates without hand-authored callsites."""
+
+    structure = evidence.get("local_structure_evidence") or {}
+    raw_candidates = structure.get("connectivity_candidates") or []
+    candidates: list[dict[str, Any]] = []
+    for candidate_index, candidate in enumerate(raw_candidates):
+        boundary = candidate.get("boundary_callsite") or {}
+        for edge_index, suggested in enumerate(candidate.get("suggested_materialized_edges") or []):
+            callsite = suggested.get("at") or boundary.get("expr")
+            target = suggested.get("target") or {}
+            caller = suggested.get("from") or boundary.get("function")
+            callee = suggested.get("to")
+            if not caller or not callsite or not callee or not target:
+                continue
+            condition = f"receiver call {callsite} resolves to same-name sink-reaching definition"
+            evidence_record = {
+                "file": boundary.get("file"),
+                "line": boundary.get("line"),
+                "code": boundary.get("expr"),
+            }
+            candidates.append({
+                "edge_id": f"auto_scoped_{candidate_index}_{edge_index}",
+                "caller": caller,
+                "callsite": callsite,
+                "boundary_callsite": callsite,
+                "callee": callee,
+                "callee_kind": suggested.get("callee_kind") or "real_function",
+                "target": target,
+                "confidence": 0.8,
+                "guards": [condition],
+                "guard_evidence": [{
+                    "condition": condition,
+                    "derived_from": "scoped_ast_sink_reachability",
+                    "evidence": evidence_record,
+                }],
+                "evidence": [candidate.get("reason") or suggested.get("reason") or condition],
+                "contract": {
+                    "preconditions": [condition],
+                    "effects": [{"kind": "add_call_edge", "from": caller, "to": callee, "at": callsite}],
+                    "must_not_apply_when": ["receiver/method signature or sink reachability does not match"],
+                },
+            })
+    return candidates
+
+
 def plan_ccec_repair(case_path: Path, out_path: Path, top_k: int = 5) -> dict[str, Any]:
     """Classify a CCEC case into easy/middle/hard and choose rule/LLM routing."""
 
@@ -241,8 +287,6 @@ def plan_ccec_repair(case_path: Path, out_path: Path, top_k: int = 5) -> dict[st
         "case_id": case.get("case_id"),
         "case": str(case_path),
         "candidate_gap_type": "connectivity_gap",
-        "declared_case_group": case.get("gap_type"),
-        "declared_repair_branch": case.get("repair_branch"),
         "mode": mode,
         "mode_profile": profile,
         "metadata_difficulty": None,
@@ -305,6 +349,7 @@ def build_ccec_candidates(
     out_path: Path,
     top_k: int = 5,
     strategy: str = "static",
+    evidence_path: Path | None = None,
 ) -> dict[str, Any]:
     case_path = case_path.resolve()
     case = load_json(case_path)
@@ -312,6 +357,8 @@ def build_ccec_candidates(
         raise ValueError(f"unknown CCEC generation strategy: {strategy}")
     evidence = _static_ccec_evidence(case)
     static_candidates = _static_candidates(case)
+    if evidence_path and evidence_path.exists():
+        static_candidates = _evidence_pack_candidates(load_json(evidence_path)) or static_candidates
     classification = _classify_ccec(evidence, static_candidates, top_k)
     candidates = static_candidates[: classification["recommended_top_k"] or top_k]
     for edge in candidates:
@@ -322,8 +369,6 @@ def build_ccec_candidates(
         "case_id": case.get("case_id"),
         "case": str(case_path),
         "candidate_gap_type": "connectivity_gap",
-        "declared_case_group": case.get("gap_type"),
-        "declared_repair_branch": case.get("repair_branch"),
         "ccec_mode": classification["mode"],
         "mode_profile": classification["profile"],
         "llm_required": classification["llm_required"],

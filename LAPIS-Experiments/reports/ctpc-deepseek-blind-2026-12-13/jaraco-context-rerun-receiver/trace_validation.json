@@ -1,0 +1,49 @@
+{
+  "schema_version": "lapis.finding_trace_validation.v1",
+  "finding_count": 1,
+  "accepted": true,
+  "expected_source": {
+    "file": "jaraco/context/__init__.py",
+    "line": 78,
+    "symbol": "req",
+    "expr": "req = urllib.request.urlopen(url)"
+  },
+  "expected_sink": {
+    "file": "jaraco/context/__init__.py",
+    "line": 80,
+    "callee": "tf.extractall",
+    "argument": "tf",
+    "expr": "tf.extractall(path=target_dir, filter=strip_first_component)"
+  },
+  "findings": [
+    {
+      "index": 0,
+      "location_count": 3,
+      "all_locations_valid": true,
+      "source_endpoint_present": true,
+      "sink_endpoint_present": true,
+      "expected_source_present": true,
+      "expected_sink_present": true,
+      "locations": [
+        {
+          "uri": "file:///jaraco/context/__init__.py",
+          "line": 79,
+          "exists": true,
+          "line_valid": true
+        },
+        {
+          "uri": "file:///jaraco/context/__init__.py",
+          "line": 78,
+          "exists": true,
+          "line_valid": true
+        },
+        {
+          "uri": "file:///jaraco/context/__init__.py",
+          "line": 80,
+          "exists": true,
+          "line_valid": true
+        }
+      ]
+    }
+  ]
+}

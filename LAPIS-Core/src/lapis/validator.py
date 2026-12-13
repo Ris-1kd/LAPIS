@@ -139,6 +139,25 @@ def analyze_validation_code(path: Path) -> dict[str, Any]:
             tainted_names.add(target)
             evidence.append({"kind": "source_assignment", "line": stmt.lineno, "expr": _segment(text, stmt)})
 
+    # Seed tainted-key dictionaries before the second pass. ``ast.walk`` does
+    # not guarantee source order, so discovering ``args = {key: ...}`` only
+    # while iterating the mixed assignment list can make a later dict
+    # comprehension appear uncovered even though the source structure is
+    # present. This pass uses the already-known source names and makes the
+    # structural validator order-independent.
+    for stmt in _iter_assignments(module):
+        target = _assigned_name(stmt)
+        if not target or not isinstance(stmt.value, ast.Dict):
+            continue
+        key_names = {
+            name
+            for key in stmt.value.keys
+            if key is not None
+            for name in _names_in(key)
+        }
+        if tainted_names.intersection(key_names):
+            dict_vars_with_tainted_key.add(target)
+
     for stmt in _iter_assignments(module):
         target = _assigned_name(stmt)
         if not target:
@@ -202,6 +221,27 @@ def analyze_validation_code(path: Path) -> dict[str, Any]:
             if rhs_names.intersection(escaped_vars_preserving_keys) or rhs_names.intersection(dict_vars_with_tainted_key):
                 formatted_query_vars.add(target)
                 evidence.append({"kind": "percent_format_mapping_key", "line": stmt.lineno, "expr": _segment(text, stmt)})
+
+    # Key-preserving comprehensions are commonly returned directly from a
+    # helper (``return {key: ... for key, val in args.items()}``) rather than
+    # assigned to a local variable. Inspect all DictComp nodes so the static
+    # validator covers that form as well.
+    for node in ast.walk(module):
+        if not isinstance(node, ast.DictComp):
+            continue
+        source_dicts = {
+            _name(generator.iter.func.value)
+            for generator in node.generators
+            if isinstance(generator.iter, ast.Call)
+            and isinstance(generator.iter.func, ast.Attribute)
+        }
+        if source_dicts.intersection(dict_vars_with_tainted_key) and _names_in(node.key):
+            escaped_vars_preserving_keys.add("<returned_dict_comprehension>")
+            evidence.append({
+                "kind": "dict_comprehension_key_preserved",
+                "line": node.lineno,
+                "expr": _segment(text, node),
+            })
 
     for node in ast.walk(module):
         if isinstance(node, ast.Call):

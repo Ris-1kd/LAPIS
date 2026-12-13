@@ -10,10 +10,7 @@ from typing import Any
 
 
 def _compact_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "case_id": evidence["case_id"],
-        "project": evidence["project"],
-        "vulnerability": evidence["vulnerability"],
+    compact = {
         "baseline_status": evidence["baseline_status"],
         "source": evidence["source"],
         "sink": evidence["sink"],
@@ -23,6 +20,19 @@ def _compact_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
         "local_convergence": evidence["local_convergence"],
         "top_k_edges": evidence["top_k_edges"],
     }
+
+    def sanitize(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: sanitize(item) for key, item in value.items() if key not in {"path", "case_id", "project", "vulnerability"}}
+        if isinstance(value, list):
+            # Keep prompts bounded after project-wide blind extraction. Ranking
+            # has already placed the strongest obligations in top_k_edges.
+            return [sanitize(item) for item in value[:12]]
+        if isinstance(value, str):
+            return re.sub(r"(?i)cve[-_]\d{4}[-_]\d+", "blind_case", value)
+        return value
+
+    return sanitize(compact)
 
 
 def build_ctpc_prompt(evidence: dict[str, Any]) -> str:
@@ -47,6 +57,13 @@ Goal:
     filesystem_path_assignment, filesystem_sink_argument, sink_argument
   - function_summaries[].pattern.kind: return_fact_from_argument
   - kill_conditions[].pattern.kind: membership_rejection_guard, missing_mapping_key_fact
+- Use the analyzer's canonical fact names when a pattern crosses handler families:
+  tainted_symbol, mapping_key, and sql_structure_value. In particular,
+  return_fact_from_argument must use from.fact=mapping_key when returning a
+  key-preserving mapping so the percent-mapping consumer can resolve it.
+- A key-preserving dict comprehension in a return statement requires both the
+  structural dict_comprehension_key_preserved obligation and a
+  return_fact_from_argument function summary for the observed callee/argument.
 - Do not invent generic pattern kinds such as dict_literal, percent_mapping,
   return_variable, call_assignment, db_execute, arbitrary_callback, or object_graph_magic.
 - Model ordinary variable assignment/return/sink reachability with the existing
@@ -65,7 +82,6 @@ explanations only in description/evidence fields.
 {{
   "schema_version": "ctpc.v2",
   "contract_name": "string",
-  "gap_type": ["string"],
   "applies_to": {{
     "language": "python",
     "risk_kind": "string"
@@ -278,108 +294,6 @@ def _line_record(dataset_path: Path, relative_file: str, line: int, label: str) 
         if 1 <= line <= len(lines):
             code = lines[line - 1].strip()
     return {"label": label, "file": relative_file, "line": line, "code": code}
-
-
-def _python_multipart_ccec_evidence(dataset_path: Path) -> dict[str, Any] | None:
-    multipart = _resolve_dataset_file(dataset_path, "python_multipart/multipart.py")
-    poc = _resolve_dataset_file(dataset_path, "poc/poc_cve_2026_24486_python_multipart.py")
-    if not multipart or not multipart.exists() or not poc or not poc.exists():
-        return None
-
-    rel_multipart = str(multipart.relative_to(dataset_path))
-    rel_poc = str(poc.relative_to(dataset_path))
-    facts = [
-        _line_record(dataset_path, rel_poc, 16, "PoC constructs FormParser"),
-        _line_record(dataset_path, rel_poc, 20, "file_name keyword receives local filename"),
-        _line_record(dataset_path, rel_poc, 23, "public boundary invokes parser.write"),
-        _line_record(dataset_path, rel_multipart, 1556, "octet-stream branch defines on_start callback"),
-        _line_record(dataset_path, rel_multipart, 1558, "on_start materializes FileClass(file_name, ...)"),
-        _line_record(dataset_path, rel_multipart, 1560, "octet-stream branch defines on_data callback"),
-        _line_record(dataset_path, rel_multipart, 1562, "on_data writes sliced bytes into the file object"),
-        _line_record(dataset_path, rel_multipart, 1578, "OctetStreamParser receives callback table"),
-        _line_record(dataset_path, rel_multipart, 1765, "FormParser.write delegates to self.parser.write"),
-        _line_record(dataset_path, rel_multipart, 690, "OctetStreamParser.write emits start callback"),
-        _line_record(dataset_path, rel_multipart, 710, "OctetStreamParser.write emits data callback"),
-        _line_record(dataset_path, rel_multipart, 613, "BaseParser.callback resolves on_<name>"),
-        _line_record(dataset_path, rel_multipart, 625, "BaseParser.callback invokes data callback"),
-        _line_record(dataset_path, rel_multipart, 628, "BaseParser.callback invokes notification callback"),
-    ]
-    guard = {
-        "condition": "content_type == 'application/octet-stream' and callbacks map contains on_start/on_data",
-        "derived_from": "callback_registration",
-        "evidence": _line_record(dataset_path, rel_multipart, 1578, "callback registration"),
-    }
-    edges = [
-        {
-            "edge_id": "ccec_formparser_write_to_octetstream_write",
-            "caller": "python_multipart.multipart.FormParser.write",
-            "callsite": "self.parser.write(data)",
-            "boundary_callsite": "parser.write(b\"file-content\")",
-            "callee": "python_multipart.multipart.OctetStreamParser.write",
-            "callee_kind": "callback",
-            "confidence": 0.88,
-            "guards": ["FormParser constructed an OctetStreamParser for application/octet-stream"],
-            "guard_evidence": [guard],
-            "evidence": [
-                f"{rel_multipart}:1765 FormParser.write delegates to self.parser.write(data)",
-                f"{rel_multipart}:1578 octet-stream branch stores OctetStreamParser in self.parser",
-            ],
-        },
-        {
-            "edge_id": "ccec_octetstream_write_start_callback",
-            "caller": "python_multipart.multipart.OctetStreamParser.write",
-            "callsite": "self.callback(\"start\")",
-            "boundary_callsite": "self.callback(\"start\")",
-            "callee": "python_multipart.multipart.FormParser.__init__.<callback:on_start>",
-            "callee_kind": "callback",
-            "confidence": 0.86,
-            "guards": ["callbacks table registers on_start to the nested on_start function"],
-            "guard_evidence": [guard],
-            "evidence": [
-                f"{rel_multipart}:690 OctetStreamParser.write dispatches start",
-                f"{rel_multipart}:1578 callbacks maps on_start to on_start",
-            ],
-        },
-        {
-            "edge_id": "ccec_octetstream_write_data_callback",
-            "caller": "python_multipart.multipart.OctetStreamParser.write",
-            "callsite": "self.callback(\"data\", data, 0, data_len)",
-            "boundary_callsite": "self.callback(\"data\", data, 0, data_len)",
-            "callee": "python_multipart.multipart.FormParser.__init__.<callback:on_data>",
-            "callee_kind": "callback",
-            "confidence": 0.86,
-            "guards": ["callbacks table registers on_data to the nested on_data function"],
-            "guard_evidence": [guard],
-            "evidence": [
-                f"{rel_multipart}:710 OctetStreamParser.write dispatches data",
-                f"{rel_multipart}:1578 callbacks maps on_data to on_data",
-            ],
-        },
-    ]
-    for edge in edges:
-        edge["contract"] = {
-            "preconditions": edge["guards"],
-            "effects": [{"kind": "add_call_edge", "from": edge["caller"], "to": edge["callee"], "at": edge["callsite"]}],
-            "must_not_apply_when": [
-                "content type is not application/octet-stream",
-                "callback table does not bind the corresponding on_<name> handler",
-            ],
-        }
-    return {
-        "kind": "python_multipart_octet_stream_callback_chain",
-        "oracle_blind": True,
-        "discovery": {
-            "strategy": "project_local_ast_callback_registration_and_dispatch",
-            "note": "Derived from local constructor/callback/delegation sites; no benchmark answer chain is used.",
-        },
-        "observed_boundary": {"file": rel_poc, "line": 23, "expr": "parser.write(b\"file-content\")"},
-        "callback_registration_facts": facts,
-        "suggested_virtual_edges": edges,
-        "ranking_hints": [
-            "Prefer callback edges whose callsite name matches the registered callbacks map key.",
-            "Do not select unrelated test helper calls from baseline dangling edges.",
-        ],
-    }
 
 
 def _function_at_line(module: ast.Module, line: int) -> ast.FunctionDef | None:
@@ -947,28 +861,16 @@ def _suggest_dynamic_virtual_edges(
 
 def _static_ccec_evidence(case: dict[str, Any]) -> dict[str, Any] | None:
     dataset_dir = case.get("dataset_dir")
-    public_callsite = case.get("observed_callsite") or case.get("public_callsite")
     if not dataset_dir:
         return None
 
     dataset_path = Path(dataset_dir)
     sink_fsigs = _sink_fsigs_from_rule(case)
 
-    if case.get("project") == "python-multipart" or "python-multipart" in str(case.get("case_id", "")):
-        multipart_evidence = _python_multipart_ccec_evidence(dataset_path)
-        if multipart_evidence:
-            return multipart_evidence
-
-    if isinstance(public_callsite, dict):
-        boundary = (
-            public_callsite.get("file"),
-            int(public_callsite.get("line", 0) or 0),
-            public_callsite.get("expr", ""),
-        )
-    else:
-        # Do not read case["breakpoint"].frontier here. That field is benchmark
-        # oracle material and must be hidden during repair synthesis.
-        boundary = None
+    # Candidate boundaries are always discovered from the source snapshot.
+    # Hand-authored observed/public callsites and breakpoints are reference
+    # material and are intentionally ignored.
+    boundary = None
 
     if not boundary:
         for candidate_boundary in _dynamic_getattr_boundaries(dataset_path):
@@ -1088,10 +990,7 @@ def _compact_oracle_safe_ccec_payload(
 
     return {
         "oracle_safe_mode": True,
-        "case_id": case.get("case_id"),
-        "project": case.get("project"),
-        "declared_case_group": case.get("gap_type"),
-        "declared_repair_branch": case.get("repair_branch"),
+        "case_id": "blind-case",
         "candidate_gap_type": "connectivity_gap",
         "ccec_generation_modes": {
             "easy": {
@@ -1118,6 +1017,8 @@ def _compact_oracle_safe_ccec_payload(
             "manual breakpoint annotations",
             "manual repair-order annotations",
             "manual source-to-sink chain summaries",
+            "declared case group",
+            "declared repair branch",
         ],
     }
 
@@ -1191,8 +1092,7 @@ Return one JSON object with this exact top-level shape:
 {{
   "schema_version": "lapis.ccec_candidates.v1",
   "case_id": "string",
-  "gap_type": "connectivity_gap",
-  "repair_branch": "ccec | ccec_then_ctpc",
+  "predicted_gap_type": "connectivity_gap",
   "ccec_mode": "easy | middle | hard | deferred",
   "generation_mechanism": "direct_static_edge | top_k_static_edges_then_llm_ranking | llm_synthesized_virtual_or_materialized_edge | insufficient_evidence",
   "llm_role": "string",

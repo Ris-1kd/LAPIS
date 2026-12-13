@@ -3,10 +3,39 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from lapis.prompt import _static_ccec_evidence
+from lapis.prompt import _static_ccec_evidence, build_ccec_prompt, build_ctpc_prompt
 
 
 class CcecPromptEvidenceTests(TestCase):
+    def test_synthesis_prompts_exclude_reference_labels_and_identity(self) -> None:
+        case = {
+            "case_id": "CVE-known",
+            "project": "known-project",
+            "gap_type": "connectivity_gap",
+            "repair_branch": "ccec",
+        }
+        ccec_prompt = build_ccec_prompt(case, None, None)
+        evidence = {
+            "case_id": "CVE-known",
+            "project": "known-project",
+            "vulnerability": "known-answer",
+            "baseline_status": {},
+            "source": {},
+            "sink": {},
+            "source_forward_slice": {},
+            "sink_backward_slice": {},
+            "local_structure_evidence": {},
+            "local_convergence": {},
+            "top_k_edges": [],
+        }
+        ctpc_prompt = build_ctpc_prompt(evidence)
+
+        for prompt in (ccec_prompt, ctpc_prompt):
+            self.assertNotIn("CVE-known", prompt)
+            self.assertNotIn("known-project", prompt)
+            self.assertNotIn("known-answer", prompt)
+            self.assertNotIn("declared_repair_branch", prompt)
+
     def test_auto_discovers_dynamic_getattr_factory_sink_edges(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
