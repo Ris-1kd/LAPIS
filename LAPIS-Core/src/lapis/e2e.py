@@ -404,6 +404,17 @@ def _normalize_ctpc_validation_samples(response: dict[str, Any]) -> dict[str, An
 def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
     """Complete an LLM CTPC with blind static access-path obligations only."""
     edges = contract.get("propagation_edges") or []
+    sink_expr = str((evidence.get("sink") or {}).get("expr") or "")
+    observations = (evidence.get("sink_backward_slice") or {}).get("observations") or []
+    filesystem_sink = "open(" in sink_expr or any("open(" in str(item.get("expr") or "") for item in observations)
+    # Do not allow a generic LLM response to attach filename-constructor
+    # semantics to SQL/command sinks.  Such an unrelated edge makes the
+    # three-way edge-coverage gate reject an otherwise valid CTPC.
+    if not filesystem_sink:
+        edges = [
+            edge for edge in edges
+            if str((edge.get("pattern") or {}).get("kind") or "") != "constructor_keyword_capture"
+        ]
     candidates = evidence.get("top_k_edges") or evidence.get("candidate_edges") or []
     supported = {
         "method_argument_propagation",

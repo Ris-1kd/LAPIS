@@ -157,9 +157,22 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             and not features["call_context_reachable"]
             and features["local_connectivity_candidate_count"] > 0
         )
+        # A concrete receiver/callback-to-sink candidate is connectivity
+        # evidence even when the coarse baseline marks the sink as reachable.
+        # Do not let the generic "source and sink hit" propagation score hide
+        # an unresolved call edge (the IPython receiver-method pattern).
+        or (
+            features["symbolic_or_dangling_callee"]
+            and features["local_connectivity_candidate_count"] > 0
+            and not features["propagation_structure_kinds"]
+        )
         or (not features["sink_hit"] and features["local_connectivity_candidate_count"] > 0)
     )
-    if hard_connectivity and propagation:
+    # Generic forward/backward slices alone do not establish a second
+    # propagation gap: every candidate_fn has those slices. Require an
+    # observed propagation structure before upgrading a concrete call-edge
+    # case to mixed_case.
+    if hard_connectivity and propagation and features["propagation_structure_kinds"]:
         return _result(
             "mixed_case",
             scores=scores,
@@ -174,6 +187,20 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             + [
                 "Both unresolved call context and incomplete taint propagation are supported by evidence",
                 "Run CCEC first, rerun analysis, then consume CTPC if propagation remains open",
+            ],
+        )
+    if hard_connectivity and not features["propagation_structure_kinds"]:
+        return _result(
+            "connectivity_gap",
+            scores=scores,
+            features=features,
+            confirmed_gap_type="connectivity_gap",
+            primary_gap="connectivity_gap",
+            secondary_gap=None,
+            next_step="run_ccec",
+            needs_post_ccec_rediagnosis=False,
+            reason=reasons + [
+                "A concrete unresolved call-edge candidate is present without an observed propagation structure",
             ],
         )
     if propagation and not hard_connectivity:
