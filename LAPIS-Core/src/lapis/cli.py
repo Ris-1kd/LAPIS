@@ -7,6 +7,7 @@ import ast
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -1210,7 +1211,7 @@ def build_evidence(
     return evidence
 
 
-def _manifest_case_file(value: str, source_dir: Path) -> str:
+def _manifest_case_file(value: str, source_dir: Path, benchmark_dir: Path | None = None, poc_dir: str = "poc") -> str:
     path = Path(value)
     parts = path.parts
     if parts and parts[0] == "source":
@@ -1218,6 +1219,14 @@ def _manifest_case_file(value: str, source_dir: Path) -> str:
     direct = source_dir / path
     if direct.exists():
         return str(path)
+    # PoC/driver anchors live beside the analyzed source tree in many raw
+    # benchmarks (for example source=pymysql/... and poc=poc/...). Resolve
+    # those paths without pretending they are part of the package snapshot.
+    if benchmark_dir is not None:
+        poc_relative = Path(*path.parts[1:]) if path.parts and path.parts[0] == poc_dir else path
+        poc_path = benchmark_dir / poc_dir / poc_relative
+        if poc_path.exists():
+            return str(Path(poc_dir) / poc_relative)
     matches = sorted(source_dir.rglob(path.name))
     return str(matches[0].relative_to(source_dir)) if matches else str(path)
 
@@ -1226,6 +1235,27 @@ def _relative_case_path(path: Path, case_dir: Path) -> str:
     """Store generated paths relative to case.json so promoted cases remain portable."""
 
     return Path(os.path.relpath(path.resolve(), case_dir.resolve())).as_posix()
+
+
+def _stage_manifest_dataset(benchmark_dir: Path, source_dir: Path, case_dir: Path, poc_dir: str) -> Path:
+    """Create a lightweight source+poc view for promoted raw benchmarks."""
+    staging = case_dir / "dataset"
+    staging.mkdir(parents=True, exist_ok=True)
+    # Preserve the package's top-level import layout (pymysql/, airflow/, ...)
+    # while exposing the PoC tree as a sibling. Symlinks avoid copying large
+    # benchmark snapshots into every report directory.
+    for child in sorted(source_dir.iterdir()):
+        target = staging / child.name
+        if not target.exists():
+            target.symlink_to(child.resolve(), target_is_directory=child.is_dir())
+    poc_source = benchmark_dir / poc_dir
+    poc_target = staging / poc_dir
+    if poc_source.is_dir() and not poc_target.exists():
+        # YASA's file manager intentionally ignores directory symlinks. PoCs
+        # are small entrypoint drivers, so copy only this tree while keeping
+        # the large package snapshot symlinked above.
+        shutil.copytree(poc_source, poc_target)
+    return staging
 
 
 def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Path, str]:
@@ -1244,11 +1274,15 @@ def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Pat
 
     source = dict(manifest["source"])
     sink = dict(manifest["sink"])
-    source["file"] = _manifest_case_file(str(source["file"]), source_dir)
-    sink["file"] = _manifest_case_file(str(sink["file"]), source_dir)
-    source["expr"] = _read_line(source_dir / source["file"], int(source["line"]))
-    sink["expr"] = _read_line(source_dir / sink["file"], int(sink["line"]))
+    source["file"] = _manifest_case_file(str(source["file"]), source_dir, benchmark_dir, str(manifest.get("poc_dir") or "poc"))
+    sink["file"] = _manifest_case_file(str(sink["file"]), source_dir, benchmark_dir, str(manifest.get("poc_dir") or "poc"))
+    source_path = (benchmark_dir / source["file"]) if str(source["file"]).startswith(str(manifest.get("poc_dir") or "poc") + "/") else (source_dir / source["file"])
+    sink_path = (benchmark_dir / sink["file"]) if str(sink["file"]).startswith(str(manifest.get("poc_dir") or "poc") + "/") else (source_dir / sink["file"])
+    source["expr"] = _read_line(source_path, int(source["line"]))
+    sink["expr"] = _read_line(sink_path, int(sink["line"]))
     entrypoint = manifest.get("entrypoint") or {}
+    case_dir.mkdir(parents=True, exist_ok=True)
+    staged_dataset = _stage_manifest_dataset(benchmark_dir, source_dir, case_dir, str(manifest.get("poc_dir") or "poc"))
     case = {
         "case_id": manifest["case_id"],
         "project": manifest.get("project"),
@@ -1258,7 +1292,7 @@ def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Pat
         "gap_type": manifest["gap_type"],
         "repair_branch": manifest["repair_branch"],
         "category": "manifest_promoted_blind_case",
-        "dataset_dir": _relative_case_path(source_dir, case_dir),
+        "dataset_dir": _relative_case_path(staged_dataset, case_dir),
         "rule_file": _relative_case_path(rule_file, case_dir),
         "source": source,
         "sink": sink,
@@ -1274,7 +1308,6 @@ def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Pat
             "benchmark_dir": _relative_case_path(benchmark_dir, case_dir),
         },
     }
-    case_dir.mkdir(parents=True, exist_ok=True)
     case_path = case_dir / "case.json"
     case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return case_path, checker_ids[0]

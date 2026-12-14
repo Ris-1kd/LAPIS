@@ -48,9 +48,11 @@ class BenchmarkPromotionTests(TestCase):
 
             case_path, checker_id = promote_benchmark_manifest(benchmark, case_dir)
             case = json.loads(case_path.read_text(encoding="utf-8"))
+            staged = (case_dir / case["dataset_dir"]).resolve()
+            self.assertEqual(staged.name, "dataset")
+            self.assertEqual((staged / "sample.py").read_text(encoding="utf-8"), "source = value\nsink(source)\n")
 
         self.assertEqual(checker_id, "sample_checker")
         self.assertFalse(Path(case["dataset_dir"]).is_absolute())
         self.assertFalse(Path(case["rule_file"]).is_absolute())
         self.assertFalse(Path(case["promotion"]["benchmark_dir"]).is_absolute())
-        self.assertEqual((case_dir / case["dataset_dir"]).resolve(), source.resolve())
