@@ -97,9 +97,9 @@ LAPIS 面向静态污点分析中的 under-propagation 问题，提出基于大�
 | Category | Number | 盲测路由 |
 |---|---:|---|
 | connectivity_gap | 19 | CCEC |
-| propagation_gap | 32 | CTPC |
+| propagation_gap | 34 | CTPC |
 | mixed_case | 23 | CCEC → CTPC |
-| no_gap_control | 26 | baseline/no-repair |
+| no_gap_control | 24 | baseline/no-repair |
 | Total | 100 | - |
 
 统计口径：只统计 benchmark case 根目录存在 `manifest.json` 的数据集；排除 `_TEMPLATE_CASE`，不把 `LAPIS-Experiments/cases` 重复加入。

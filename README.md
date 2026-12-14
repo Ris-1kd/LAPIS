@@ -43,7 +43,7 @@ is completed.
 ## Current experiment status
 
 The current benchmark snapshot contains 100 real datasets: 19
-`connectivity_gap`, 32 `propagation_gap`, 23 `mixed_case`, and 26
+`connectivity_gap`, 34 `propagation_gap`, 23 `mixed_case`, and 24
 `no_gap_control`. There are also 12 promoted `case.json` entries for small-case
 smoke tests; these are experiment entry points and must not be added to the
 benchmark count.
