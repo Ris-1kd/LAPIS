@@ -36,13 +36,37 @@ See [docs/README.md](docs/README.md) for the organized LAPIS research
 documentation index.
 
 See [paper-experiments/README.md](paper-experiments/README.md) for paper
-experiment table templates. The current templates intentionally use `TBD`
-placeholders until the full dataset is collected.
+experiment table templates. The benchmark inventory is now fixed at 100 real
+datasets; the paper tables remain `TBD` until the reproducible batch aggregation
+is completed.
+
+## Current experiment status
+
+The current benchmark snapshot contains 100 real datasets: 19
+`connectivity_gap`, 32 `propagation_gap`, 23 `mixed_case`, and 26
+`no_gap_control`. There are also 12 promoted `case.json` entries for small-case
+smoke tests; these are experiment entry points and must not be added to the
+benchmark count.
+
+The implemented workflow has two isolated phases:
+
+```text
+oracle-blind: baseline -> evidence -> diagnosis -> CCEC/CTPC -> three-way
+             validation -> repaired rerun -> trace/closure gate -> freeze
+post-freeze: frozen report -> hidden-oracle comparison -> optional LLM-B judge
+```
+
+The blind phase never reads the hidden oracle or expected intermediate chain.
+`final_result=finding` alone is not sufficient: closure also requires the
+appropriate contract consumption, accepted three-way validation, and an
+accepted trace. Correctness is evaluated only after the inference report is
+hashed and frozen.
 
 ## Reproduce One Experiment Case
 
 The repository contains the LAPIS automation code, the LAPIS-modified YASA tool
-tree, benchmark inputs, case metadata, generated contracts, and latest reports.
+tree, benchmark inputs, and case metadata. Generated reports and API keys are
+local experiment outputs and should not be treated as source inputs.
 After cloning, `LAPIS-Tool` is the modified YASA tool used by the experiments.
 
 Prerequisites:
@@ -64,16 +88,40 @@ SDK is not committed in this repository:
 --uast-sdk-path /path/to/YASA-Engine-upstream/uast4py-linux-amd64
 ```
 
-For LLM-backed CCEC/CTPC generation, keep the API key local and out of git:
+For LLM-backed CCEC/CTPC generation, keep the API key local and out of git.
+The CLI accepts any OpenAI-compatible endpoint; DeepSeek can be selected as
+follows:
 
 ```bash
 cat > .lapis-llm.env <<'EOF'
-LAPIS_LLM_BASE_URL=https://llm-api.net/v1
-LAPIS_LLM_MODEL=gpt-5
+LAPIS_LLM_BASE_URL=https://api.deepseek.com/v1
+LAPIS_LLM_MODEL=deepseek-chat
 LAPIS_LLM_API_KEY=your_api_key_here
 EOF
 
 PYTHONPATH=LAPIS-Core/src python3 -m lapis llm-smoke-test
+```
+
+To run the oracle-blind workflow over every raw benchmark manifest:
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
+  --benchmarks-root LAPIS-Experiments/benchmarks \
+  --out-dir LAPIS-Experiments/reports/full-blind-suite \
+  --tool-dir LAPIS-Tool \
+  --uast-sdk-path /path/to/YASA-Engine-upstream/uast4py-linux-amd64 \
+  --llm-auto --base-url https://api.deepseek.com/v1 \
+  --model deepseek-chat --api-key-stdin
+```
+
+After the suite is frozen, evaluate correctness separately with hidden
+oracles. This stage must not feed results back into the blind run:
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis evaluate-frozen-suite \
+  --suite LAPIS-Experiments/reports/full-blind-suite \
+  --oracle-root /path/to/hidden-oracles \
+  --out-dir LAPIS-Experiments/reports/full-blind-suite-evaluation
 ```
 
 Run a baseline scan for one case:

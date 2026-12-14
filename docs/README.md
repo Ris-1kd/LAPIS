@@ -30,13 +30,15 @@ module READMEs and experiment outputs.
 ## Experiment Design
 
 - [LAPIS Experiment Design](experiment/LAPIS_Experiment_Design.md)
-  records the paper-level RQ design and example table layout. Its numeric
-  tables are placeholders until the final benchmark collection is complete.
+  records the paper-level RQ design, the 100-dataset inventory, blind/frozen
+  evaluation split, and example table layout. Its result cells remain
+  placeholders until the reproducible batch aggregation is completed.
 
 ## Current Implementation Snapshot
 
 The current project is no longer only a repair proposal. The repository now
-contains an implemented closed-loop workflow:
+contains an implemented closed-loop workflow and a separate post-freeze
+correctness evaluator:
 
 ```text
 baseline YASA scan
@@ -46,6 +48,7 @@ baseline YASA scan
 -> structural / three-way validation
 -> LAPIS-modified YASA rerun with --ccec-file / --ctpc-file
 -> finding trace + ordered source-to-sink chain for review
+-> SHA-256 freeze -> hidden-oracle / independent LLM-B evaluation
 ```
 
 Implemented code locations:
@@ -70,6 +73,8 @@ LAPIS-Tool/src/checker/taint/python/lapis-ctpc.ts
 ```
 
 Latest closed-loop experiment artifacts live under `LAPIS-Experiments/reports/`.
+Generated reports are run outputs; benchmark inputs and case metadata are the
+portable source materials for reproducing a run.
 The checked-in latest contracts are LLM-generated through the `llm-generate-*`
 commands, not manually copied oracle chains.
 

@@ -34,8 +34,8 @@ reports/
 
 ## Current Validation Scope
 
-The repository currently contains 100 raw benchmark datasets (excluding
-`_TEMPLATE_CASE` directories) and 12 promoted/runnable cases. The two counts
+The repository currently contains 100 real benchmark datasets (excluding
+templates and non-dataset directories) and 12 promoted/runnable cases. The two counts
 must not be treated as equivalent: batch E2E commands discover `case.json`
 under `cases/`, not every raw benchmark directory.
 
@@ -71,7 +71,8 @@ This means all four routing branches have representative case results, while
 manifest-driven promotion and blind E2E execution have not yet been validated
 across all 100 raw datasets.
 
-Manifest-driven blind-run results:
+Manifest-driven blind-run results (representative orchestration checks, not a
+claim that all 100 cases are semantically repaired):
 
 | Declared class | Raw benchmark | Observed route | Result |
 |---|---|---|---|
@@ -163,3 +164,22 @@ hidden oracle was supplied. It is not equivalent to semantic ground-truth
 validation. Publication-grade acceptance additionally requires a hidden oracle,
 minimal-contract review, duplicate-finding review, and must-flow / must-not-flow
 / must-kill validation.
+
+## Blind run versus correctness evaluation
+
+`run-benchmark-suite` is the oracle-blind inference stage. It may use only the
+benchmark manifest, source tree, rules, and analyzer evidence. Hidden expected
+chains are introduced only after the inference report has been frozen and its
+SHA-256 digest recorded:
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis evaluate-frozen-suite \
+  --suite LAPIS-Experiments/reports/full-blind-suite \
+  --oracle-root /path/to/hidden-oracles \
+  --out-dir LAPIS-Experiments/reports/full-blind-suite-evaluation
+```
+
+This separation is required for a publication-grade result. A finding without
+an accepted trace or without an independent oracle comparison is reported as a
+mechanical result, not as proof that the inferred source-to-sink chain is
+correct.
