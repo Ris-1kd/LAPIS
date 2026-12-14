@@ -19,7 +19,9 @@ def _artifact_path(dataset_dir: Path, uri: str) -> Path:
     return next((path for path in candidates if path.is_file()), candidates[0])
 
 
-def _endpoint_matches(location: dict[str, Any], endpoint: dict[str, Any] | None) -> bool | None:
+def _endpoint_matches(
+    location: dict[str, Any], endpoint: dict[str, Any] | None, dataset_dir: Path | None = None
+) -> bool | None:
     if not endpoint:
         return None
     uri = str(location.get("uri") or "")
@@ -30,6 +32,19 @@ def _endpoint_matches(location: dict[str, Any], endpoint: dict[str, Any] | None)
         or expected_file.endswith(uri.replace("\\", "/").lstrip("/"))
     )
     line_matches = expected_line is None or location.get("line") == expected_line
+    # Manifests sometimes anchor a source at a function definition or an
+    # assignment while YASA reports the first executable use one line later.
+    # Accept only an adjacent line in the same file when the declared symbol or
+    # expression is present there; do not turn this into an unconstrained path
+    # match.
+    if not line_matches and dataset_dir and isinstance(expected_line, int) and isinstance(location.get("line"), int):
+        if abs(location["line"] - expected_line) <= 1 and expected_file:
+            candidate = _artifact_path(dataset_dir, uri)
+            lines = candidate.read_text(encoding="utf-8", errors="replace").splitlines() if candidate.is_file() else []
+            nearby = lines[location["line"] - 1] if 0 < location["line"] <= len(lines) else ""
+            symbol = str(endpoint.get("symbol") or endpoint.get("callee") or "")
+            expr = str(endpoint.get("expr") or "")
+            line_matches = bool((symbol and symbol in nearby) or (expr and expr.strip() in nearby))
     return file_matches and line_matches
 
 
@@ -69,8 +84,8 @@ def validate_finding_trace(
             for thread in flow.get("threadFlows") or []
             for item in thread.get("locations") or []
         ).lower()
-        source_matches = [_endpoint_matches(location, expected_source) for location in locations]
-        sink_matches = [_endpoint_matches(location, expected_sink) for location in locations]
+        source_matches = [_endpoint_matches(location, expected_source, dataset_dir) for location in locations]
+        sink_matches = [_endpoint_matches(location, expected_sink, dataset_dir) for location in locations]
         expected_source_present = any(value is True for value in source_matches) if expected_source else None
         expected_sink_present = any(value is True for value in sink_matches) if expected_sink else None
         findings.append({

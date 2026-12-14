@@ -7,6 +7,25 @@ from lapis.trace_validation import validate_finding_trace
 
 
 class TraceValidationTests(TestCase):
+    def test_accepts_adjacent_executable_source_anchor(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "loader.py").write_text("def load(file):\n    value = file\n    sink(value)\n", encoding="utf-8")
+            locations = [
+                {"location": {"physicalLocation": {"artifactLocation": {"uri": "file:///loader.py"}, "region": {"startLine": 2}}}},
+                {"location": {"physicalLocation": {"artifactLocation": {"uri": "file:///loader.py"}, "region": {"startLine": 3}}}},
+            ]
+            sarif = root / "report.sarif"
+            sarif.write_text(json.dumps({"runs": [{"results": [{"codeFlows": [{"threadFlows": [{"locations": locations}]}]}]}]}), encoding="utf-8")
+            report = validate_finding_trace(
+                sarif,
+                root,
+                expected_source={"file": "loader.py", "line": 1, "symbol": "file", "expr": "def load("},
+                expected_sink={"file": "loader.py", "line": 3, "callee": "sink", "expr": "sink(value)"},
+            )
+        self.assertTrue(report["accepted"])
+        self.assertTrue(report["findings"][0]["expected_source_present"])
+
     def test_accepts_existing_source_to_sink_locations(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

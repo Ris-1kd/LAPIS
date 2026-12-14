@@ -30,7 +30,7 @@ def make_xlsx(out: Path, rows: list[list[object]], failures: list[list[object]],
         [f"类别：{category}；数据来源：当前 benchmark manifest + fresh end_to_end_report.json；不含 hidden oracle", "", "", "", "", "", "", "", "", "", ""],
         ["案例数", len(rows), "Closure通过", sum(r[8] == "是" for r in rows), "Finding", sum(r[5] == "是" for r in rows), "失败", sum(r[8] != "是" for r in rows), "Oracle读取", "否（全部）", ""],
     ]
-    sheets = {"Overview": overview, "Case Details": [HEADERS, *rows], "Failures": [["Case", "Failure", "Baseline", "Raw", "Final", "Initial gap", "Effective gap", "Repair route", "Diagnostic note"], *failures]}
+    sheets = {"Overview": overview, "Case Details": [HEADERS, *rows], "Failures": [["Case", "Failure", "Baseline", "Raw", "Final", "Initial gap", "Effective gap", "Repair route", "Expected source", "Expected sink", "Diagnostic note"], *failures]}
     sheet_parts = []
     for index, (name, sheet_data) in enumerate(sheets.items(), 1):
         xml_rows = []
@@ -95,7 +95,9 @@ def main() -> int:
             failures.append([
                 item["case_id"], "; ".join(item.get("failures") or []), item.get("baseline"),
                 item.get("raw"), item.get("final"), item.get("predicted"), item.get("effective"),
-                ",".join(item.get("route", [])), "See the case end_to_end_report.json for trace and gate details.",
+                ",".join(item.get("route", [])), json.dumps(item.get("expected_source"), ensure_ascii=False),
+                json.dumps(item.get("expected_sink"), ensure_ascii=False),
+                "See the case end_to_end_report.json for exact SARIF locations and gate details.",
             ])
     make_xlsx(Path(sys.argv[2]), rows, failures, summary.get("category", "unknown"))
     print(sys.argv[2])
