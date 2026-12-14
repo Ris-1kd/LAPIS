@@ -2077,24 +2077,24 @@ def main() -> None:
             benchmark = manifest_path.parent
             case_id = manifest_path.parent.name
             case_dir = args.out_dir.resolve() / "promoted" / case_id
-            case_path, checker_id = promote_benchmark_manifest(benchmark, case_dir)
-            case = _load_json(case_path)
-            baseline_dir = args.out_dir.resolve() / "runs" / case_id / "preparation"
-            baseline = run_yasa_case(
-                tool_dir=args.tool_dir,
-                case_path=case_path,
-                out_dir=baseline_dir,
-                uast_sdk_path=args.uast_sdk_path,
-                label="baseline",
-                timeout_seconds=args.timeout_seconds,
-                checker_ids=checker_id,
-                dump_cg=True,
-            )
-            baseline_summary = baseline_dir / "baseline" / "scan_summary.json"
-            if baseline_summary.exists():
-                case["baseline_summary"] = _relative_case_path(baseline_summary, case_path.parent)
-                case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             try:
+                case_path, checker_id = promote_benchmark_manifest(benchmark, case_dir)
+                case = _load_json(case_path)
+                baseline_dir = args.out_dir.resolve() / "runs" / case_id / "preparation"
+                baseline = run_yasa_case(
+                    tool_dir=args.tool_dir,
+                    case_path=case_path,
+                    out_dir=baseline_dir,
+                    uast_sdk_path=args.uast_sdk_path,
+                    label="baseline",
+                    timeout_seconds=args.timeout_seconds,
+                    checker_ids=checker_id,
+                    dump_cg=True,
+                )
+                baseline_summary = baseline_dir / "baseline" / "scan_summary.json"
+                if baseline_summary.exists():
+                    case["baseline_summary"] = _relative_case_path(baseline_summary, case_path.parent)
+                    case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
                 report = run_end_to_end_case(
                     tool_dir=args.tool_dir,
                     case_path=case_path,
@@ -2113,7 +2113,10 @@ def main() -> None:
                     "report": str(args.out_dir.resolve() / "reports" / case_id / "end_to_end_report.json"),
                 })
             except Exception as exc:
-                suite_rows.append({"case_id": case_id, "category": benchmark.parent.name, "final_result": "error", "error": str(exc)})
+                # A single malformed/unsupported benchmark must not abort the
+                # 100-case suite. Preserve the error for later repair and keep
+                # processing the remaining categories.
+                suite_rows.append({"case_id": case_id, "category": benchmark.parent.name, "final_result": "error", "closure_accepted": False, "error": str(exc)})
         summary = {
             "schema_version": "lapis.benchmark_blind_suite.v1",
             "oracle_accessed": False,
