@@ -2065,7 +2065,14 @@ def main() -> None:
     elif args.command == "run-benchmark-suite":
         llm_config = _llm_config_from_args(args) if args.llm_auto else None
         suite_rows = []
-        manifests = sorted(args.benchmarks_root.resolve().glob("*/*/manifest.json"))
+        # The benchmark tree contains one _TEMPLATE_CASE per repair family.
+        # Templates are authoring aids, not runnable datasets and must not
+        # inflate the 100-case blind suite.
+        manifests = sorted(
+            path
+            for path in args.benchmarks_root.resolve().glob("*/*/manifest.json")
+            if path.parent.name != "_TEMPLATE_CASE"
+        )
         for manifest_path in manifests:
             benchmark = manifest_path.parent
             case_id = manifest_path.parent.name
