@@ -1573,6 +1573,11 @@ def main() -> None:
         help="Run only one benchmark category; omit to run all real datasets",
     )
     benchmark_suite_cmd.add_argument("--max-cases", type=int, help="Optional cap for a resumable smoke batch")
+    benchmark_suite_cmd.add_argument(
+        "--resume",
+        action="store_true",
+        help="Skip cases with an existing end_to_end_report.json in out-dir",
+    )
     benchmark_suite_cmd.add_argument("--llm-auto", action="store_true")
     _add_llm_args(benchmark_suite_cmd, max_tokens=16000)
 
@@ -2082,6 +2087,11 @@ def main() -> None:
         )
         if args.max_cases is not None:
             manifests = manifests[: max(0, args.max_cases)]
+        if args.resume:
+            manifests = [
+                path for path in manifests
+                if not (args.out_dir.resolve() / "reports" / path.parent.name / "end_to_end_report.json").exists()
+            ]
         for manifest_path in manifests:
             benchmark = manifest_path.parent
             case_id = manifest_path.parent.name
