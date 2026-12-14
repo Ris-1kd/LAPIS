@@ -26,6 +26,7 @@ from .ccec import (
 from .ctpc_schema import upgrade_ctpc_file
 from .diagnosis import build_gap_diagnosis_report
 from .evaluation import evaluate_frozen_result, evaluate_frozen_suite
+from .judge import judge_frozen_result
 from .e2e import run_end_to_end_case, run_end_to_end_cases
 from .gate import build_evidence_gate_report, summarize_callgraph
 from .trace_validation import validate_finding_trace
@@ -607,13 +608,16 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
     sink_files = set(case.get("analysis_scope", {}).get("sink_files", []) or [])
     relative_files = sorted(source_files | sink_files)
     if not requested_functions:
-        # Blind inference must not rely on a hand-curated function chain. Scan
-        # the source snapshot and let structural ranking choose candidates.
-        relative_files = sorted(
-            _safe_dataset_relative(path, dataset_dir, case_dir)
-            for path in dataset_dir.rglob("*.py")
-            if path.is_file()
-        )
+        # Blind inference must not rely on a hand-curated function chain, but
+        # it also must not rescan a whole multi-thousand-file repository after
+        # every CCEC attempt. Source/sink files are allowed structural anchors
+        # and are sufficient for the boundary/candidate extraction here.
+        if not relative_files:
+            relative_files = sorted(
+                _safe_dataset_relative(path, dataset_dir, case_dir)
+                for path in dataset_dir.rglob("*.py")
+                if path.is_file()
+            )
     if not relative_files:
         relative_files = sorted(
             {
@@ -824,6 +828,33 @@ def _generate_candidate_edges(structure: dict[str, Any]) -> list[dict[str, Any]]
                     "function": item.get("function"),
                 }
             )
+
+    # After a connectivity repair, expose the residual method-argument fact
+    # needed by mixed cases such as terminal.set_term_title(title): the call
+    # edge may be materialized while the argument taint still needs a CTPC
+    # summary into the resolved method/sink body.
+    for candidate in structure.get("connectivity_candidates", []) or []:
+        boundary = candidate.get("boundary_callsite") or {}
+        target_defs = candidate.get("candidate_definitions") or []
+        if not boundary or not target_defs:
+            continue
+        args = boundary.get("args") or []
+        if not args:
+            continue
+        target = target_defs[0]
+        edges.append(
+            {
+                "from": args[0],
+                "to": f"{target.get('name', 'method')}.arg0",
+                "kind": "method_argument_propagation",
+                "score": 0.91,
+                "evidence": boundary.get("expr", ""),
+                "location": f"{boundary.get('file')}:{boundary.get('line')}",
+                "function": target.get("name"),
+                "callee": target.get("name"),
+                "argument_index": 0,
+            }
+        )
 
     for item in structure["format_operations"]:
         targets = item.get("targets") or []
@@ -1429,6 +1460,15 @@ def main() -> None:
     evaluate_suite_cmd.add_argument("--oracle-root", required=True, type=Path, help="Hidden oracles named by case ID")
     evaluate_suite_cmd.add_argument("--out-dir", required=True, type=Path, help="Independent suite evaluation directory")
 
+    judge_cmd = subparsers.add_parser(
+        "judge-frozen-result",
+        help="Use an independent LLM to judge a frozen CVE source-to-sink chain",
+    )
+    judge_cmd.add_argument("--inference", required=True, type=Path, help="Frozen inference report")
+    judge_cmd.add_argument("--oracle", required=True, type=Path, help="Hidden oracle/reference file")
+    judge_cmd.add_argument("--out", required=True, type=Path, help="Independent LLM judgement report")
+    _add_llm_args(judge_cmd, max_tokens=2048)
+
     list_cases_cmd = subparsers.add_parser(
         "list-cases",
         help="List CVE cases grouped by repair gap type",
@@ -1517,6 +1557,18 @@ def main() -> None:
     benchmark_e2e_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per YASA run")
     benchmark_e2e_cmd.add_argument("--llm-auto", action="store_true", help="Use the configured LLM when repair synthesis is required")
     _add_llm_args(benchmark_e2e_cmd, max_tokens=16000)
+
+    benchmark_suite_cmd = subparsers.add_parser(
+        "run-benchmark-suite",
+        help="Run the oracle-blind E2E workflow for every benchmark manifest",
+    )
+    benchmark_suite_cmd.add_argument("--benchmarks-root", required=True, type=Path, help="LAPIS-Experiments/benchmarks")
+    benchmark_suite_cmd.add_argument("--out-dir", required=True, type=Path, help="Batch report directory")
+    benchmark_suite_cmd.add_argument("--tool-dir", required=True, type=Path)
+    benchmark_suite_cmd.add_argument("--uast-sdk-path", required=True, type=Path)
+    benchmark_suite_cmd.add_argument("--timeout-seconds", default=180, type=int)
+    benchmark_suite_cmd.add_argument("--llm-auto", action="store_true")
+    _add_llm_args(benchmark_suite_cmd, max_tokens=16000)
 
     llm_smoke_cmd = subparsers.add_parser(
         "llm-smoke-test",
@@ -1859,6 +1911,12 @@ def main() -> None:
         print(f"evaluated={evaluation['evaluated_count']}/{evaluation['case_count']}")
         print(f"accepted={evaluation['accepted_count']}")
         print(f"wrote={args.out_dir / 'suite_evaluation.json'}")
+    elif args.command == "judge-frozen-result":
+        config = _llm_config_from_args(args)
+        report = judge_frozen_result(args.inference, args.oracle, args.out, config)
+        print(f"chain_complete={report['judgement'].get('chain_complete')}")
+        print(f"official_cve_consistent={report['judgement'].get('official_cve_consistent')}")
+        print(f"wrote={args.out}")
     elif args.command == "list-cases":
         report = build_case_index(args.cases_root, args.out)
         print(f"cases_root={report['cases_root']}")
@@ -2004,6 +2062,66 @@ def main() -> None:
         print(f"final_result={wrapper['final_result']}")
         print("oracle_accessed=False")
         print(f"wrote={wrapper_path}")
+    elif args.command == "run-benchmark-suite":
+        llm_config = _llm_config_from_args(args) if args.llm_auto else None
+        suite_rows = []
+        manifests = sorted(args.benchmarks_root.resolve().glob("*/*/manifest.json"))
+        for manifest_path in manifests:
+            benchmark = manifest_path.parent
+            case_id = manifest_path.parent.name
+            case_dir = args.out_dir.resolve() / "promoted" / case_id
+            case_path, checker_id = promote_benchmark_manifest(benchmark, case_dir)
+            case = _load_json(case_path)
+            baseline_dir = args.out_dir.resolve() / "runs" / case_id / "preparation"
+            baseline = run_yasa_case(
+                tool_dir=args.tool_dir,
+                case_path=case_path,
+                out_dir=baseline_dir,
+                uast_sdk_path=args.uast_sdk_path,
+                label="baseline",
+                timeout_seconds=args.timeout_seconds,
+                checker_ids=checker_id,
+                dump_cg=True,
+            )
+            baseline_summary = baseline_dir / "baseline" / "scan_summary.json"
+            if baseline_summary.exists():
+                case["baseline_summary"] = _relative_case_path(baseline_summary, case_path.parent)
+                case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            try:
+                report = run_end_to_end_case(
+                    tool_dir=args.tool_dir,
+                    case_path=case_path,
+                    out_dir=args.out_dir.resolve() / "reports" / case_id,
+                    uast_sdk_path=args.uast_sdk_path,
+                    timeout_seconds=args.timeout_seconds,
+                    checker_ids=checker_id,
+                    llm_config=llm_config,
+                )
+                suite_rows.append({
+                    "case_id": case_id,
+                    "category": benchmark.parent.name,
+                    "baseline_result": baseline.get("result"),
+                    "final_result": report["inference_result"]["final_result"],
+                    "closure_accepted": report["inference_result"].get("closure_accepted", False),
+                    "report": str(args.out_dir.resolve() / "reports" / case_id / "end_to_end_report.json"),
+                })
+            except Exception as exc:
+                suite_rows.append({"case_id": case_id, "category": benchmark.parent.name, "final_result": "error", "error": str(exc)})
+        summary = {
+            "schema_version": "lapis.benchmark_blind_suite.v1",
+            "oracle_accessed": False,
+            "benchmark_root": str(args.benchmarks_root.resolve()),
+            "case_count": len(suite_rows),
+            "closure_accepted_count": sum(row.get("closure_accepted") is True for row in suite_rows),
+            "cases": suite_rows,
+        }
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        output = args.out_dir.resolve() / "benchmark_suite_report.json"
+        output.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"cases={summary['case_count']}")
+        print(f"closure_accepted={summary['closure_accepted_count']}")
+        print(f"oracle_accessed=False")
+        print(f"wrote={output}")
     elif args.command == "llm-smoke-test":
         config = _llm_config_from_args(args)
         prompt_text = (

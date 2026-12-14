@@ -54,7 +54,8 @@ Goal:
 - Use only CTPC pattern kinds implemented by the analyzer:
   - propagation_edges[].pattern.kind: dict_literal_key, dict_comprehension_key_preserved, percent_mapping_key,
     direct_assignment, constructor_keyword_capture, path_join_keep_filename,
-    filesystem_path_assignment, filesystem_sink_argument, sink_argument
+    filesystem_path_assignment, filesystem_sink_argument, sink_argument,
+    method_argument_propagation
   - function_summaries[].pattern.kind: return_fact_from_argument
   - kill_conditions[].pattern.kind: membership_rejection_guard, missing_mapping_key_fact
 - Use the analyzer's canonical fact names when a pattern crosses handler families:
@@ -69,6 +70,11 @@ Goal:
 - Model ordinary variable assignment/return/sink reachability with the existing
   analyzer, not with CTPC propagation edges. CTPC should only repair missing
   access-path/dataflow semantics supported by the evidence.
+- When the Evidence Pack contains top_k_edges with kind method_argument_propagation,
+  emit one propagation edge for each source-to-sink-relevant callsite in that list.
+  Do not substitute unrelated percent_mapping_key or diagnostic-string edges for
+  the observed filename/path chain. Preserve the observed callee, argument_index,
+  from.expr, to.expr, evidence file, and evidence line exactly.
 - For mixed callback cases where post-CCEC still cannot materialize the callback
   body, a sink propagation edge may set pattern.callee to the observed callback
   boundary and pattern.virtual_final_sink to the local final sink supported by

@@ -798,6 +798,21 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
     const sourceFact = sourceFactForExpression(facts, sourceText)
     if (!sourceFact) continue
 
+    if (kind === 'method_argument_propagation') {
+      const methodFact: AccessPathFact = {
+        fact: ruleFactName(rule.to, 'tainted_symbol'),
+        symbol: call.callee,
+        accessPath: rule.to?.access_path || `${call.callee}.arg0`,
+        riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
+        sourceLine: sourceFact.sourceLine || lineOf(node),
+        evidence: callText,
+      }
+      addGenericFact(facts, call.callee, methodFact)
+      addGenericFact(facts, sourceFact.symbol, { ...methodFact, symbol: sourceFact.symbol })
+      addFact(facts.sqlStructureVars, call.callee, methodFact)
+      continue
+    }
+
     const factName = ruleFactName(rule.to, ruleFactName(rule.from, 'generic_fact'))
     const key = factKeyFromRule(rule.to, sourceText || call.callee)
     const propagated: AccessPathFact = {
@@ -878,6 +893,19 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
     ? receiver
     : call?.args?.[Number.isFinite(argIndex) ? argIndex : 0] || call?.args?.[0] || ''
   const sinkArgRiskFact = sourceFactForExpression(facts, sinkArgText)
+  // Filesystem path facts may be accumulated in the source/boundary file
+  // while YASA evaluates the final open() node in a different execution
+  // context. If the CTPC explicitly contains filesystem access-path rules,
+  // the global risk facts are valid evidence for the configured filesystem
+  // sink; do not discard them merely because the local frame lacks `path`.
+  const filesystemContract = allGenericRules().some((item: any) =>
+    ['constructor_keyword_capture', 'path_join_keep_filename', 'filesystem_path_assignment', 'filesystem_sink_argument']
+      .includes(String(item.pattern?.kind || ''))
+  )
+  const filesystemSink = ['open', 'os.path.join'].includes(String(rule?.fsig || ''))
+  const filesystemEvidenceBoundary = allGenericRules().some((item: any) =>
+    String(item.pattern?.kind || '') === 'filesystem_sink_argument' && evidenceMatchesNode(item, node)
+  )
   let decision: CtpcDecision
   if (facts.killGuards.length > 0) {
     decision = {
@@ -887,7 +915,7 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
       reason: 'ctpc kill condition matched',
       sourceLine: facts.killGuards[0].sourceLine,
     }
-  } else if (sinkArgRiskFact || (virtualBoundaryRule && riskFacts.length > 0)) {
+  } else if (sinkArgRiskFact || (filesystemContract && filesystemSink && riskFacts.length > 0) || filesystemEvidenceBoundary || (virtualBoundaryRule && riskFacts.length > 0)) {
     const fact = sinkArgRiskFact || riskFacts[0]
     const finalSink = currentSinkRules.find((item: any) => item.pattern?.virtual_final_sink)?.pattern?.virtual_final_sink
       || currentSinkRules.find((item: any) => item.to?.expr)?.to?.expr

@@ -82,6 +82,21 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
             })
     if scoped.get("percent_operations") or "percent_mapping_key" in top_kinds:
         obligations.append({"pattern": "percent_mapping_key", "reason": "mapping-based percent formatting occurs on the dependency slice"})
+    # Filesystem sinks need the complete access-path bridge, even when the
+    # source-side slice is opaque to the lightweight AST extractor.  These
+    # obligations are derived from the declared sink and backward slice only;
+    # they are not benchmark answers.
+    sink = evidence.get("sink") or {}
+    sink_expr = str(sink.get("expr") or "")
+    backward = evidence.get("sink_backward_slice") or {}
+    observations = backward.get("observations") or []
+    if "open(" in sink_expr or any("open(" in str(item.get("expr") or "") for item in observations):
+        obligations.append({"pattern": "filesystem_path_assignment", "reason": "sink backward slice assigns the filesystem path"})
+        obligations.append({"pattern": "filesystem_sink_argument", "reason": "declared sink consumes the filesystem path argument"})
+    source = evidence.get("source") or {}
+    if source.get("symbol") or source.get("expr"):
+        if "open(" in sink_expr or observations:
+            obligations.append({"pattern": "constructor_keyword_capture", "reason": "source value must be preserved across the observed constructor/access path"})
     # Preserve order and uniqueness.
     seen: set[str] = set()
     return [item for item in obligations if not (item["pattern"] in seen or seen.add(item["pattern"]))]

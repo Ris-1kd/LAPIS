@@ -17,6 +17,81 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _normalize_chain_item(item: Any) -> tuple[str, int | None]:
+    if isinstance(item, str):
+        return item.replace("\\", "/"), None
+    if not isinstance(item, dict):
+        return str(item), None
+    file_name = item.get("file") or item.get("uri") or item.get("path") or item.get("location") or ""
+    line = item.get("line") or item.get("startLine")
+    normalized = str(file_name).replace("\\", "/")
+    if normalized.startswith("file://"):
+        normalized = normalized[7:]
+    normalized = normalized.lstrip("/")
+    return normalized, int(line) if isinstance(line, int) else None
+
+
+def _chain_item_matches(expected: tuple[str, int | None], actual: tuple[str, int | None]) -> bool:
+    expected_file, expected_line = expected
+    actual_file, actual_line = actual
+    return (
+        (actual_file.endswith(expected_file) or expected_file.endswith(actual_file))
+        and (expected_line is None or expected_line == actual_line)
+    )
+
+
+def _order_is_preserved(expected: list[Any], actual: list[Any]) -> bool:
+    if not expected:
+        return True
+    index = 0
+    for item in actual:
+        if item == expected[index]:
+            index += 1
+            if index == len(expected):
+                return True
+    return False
+
+
+def _oracle_chain(oracle: dict[str, Any]) -> list[tuple[str, int | None]] | None:
+    chain = (
+        oracle.get("source_to_sink_chain")
+        or oracle.get("expected_chain")
+        or oracle.get("chain")
+        or (oracle.get("classification") or {}).get("expected_chain")
+    )
+    if not isinstance(chain, list):
+        return None
+    return [_normalize_chain_item(item) for item in chain]
+
+
+def _inferred_chain(inference: dict[str, Any]) -> list[tuple[str, int | None]]:
+    artifacts = inference.get("artifacts") or {}
+    final_report = None
+    for key in ("final_run", "post_ctpc_run", "post_ccec_run", "baseline_run"):
+        value = artifacts.get(key)
+        if value and Path(value).is_file():
+            final_report = _load(Path(value))
+            break
+    if not final_report:
+        return []
+    report_dir = Path(final_report.get("report_dir") or "")
+    sarif_path = report_dir / "report.sarif"
+    if not sarif_path.is_file():
+        return []
+    sarif = _load(sarif_path)
+    locations: list[tuple[str, int | None]] = []
+    for result in ((sarif.get("runs") or [{}])[0].get("results") or []):
+        for flow in result.get("codeFlows") or []:
+            for thread in flow.get("threadFlows") or []:
+                for item in thread.get("locations") or []:
+                    physical = (item.get("location") or {}).get("physicalLocation") or {}
+                    uri = (physical.get("artifactLocation") or {}).get("uri")
+                    line = (physical.get("region") or {}).get("startLine")
+                    if uri:
+                        locations.append(_normalize_chain_item({"uri": uri, "line": line}))
+    return locations
+
+
 def _verify_freeze(inference_path: Path) -> dict[str, Any]:
     """Verify the digest emitted when the inference report was frozen."""
 
@@ -70,15 +145,41 @@ def evaluate_frozen_result(inference_path: Path, oracle_path: Path, out_path: Pa
         expected_result = "finding" if oracle["should_report"] else "no_finding"
 
     predicted_gap = inferred.get("predicted_gap_type")
-    selected_order = inferred.get("selected_repair_order") or []
+    selected_order = inferred.get("executed_repair_order") or inferred.get("selected_repair_order") or []
     final_result = inferred.get("final_result")
+    expected_chain = _oracle_chain(oracle)
+    inferred_chain = _inferred_chain(inference)
+    chain_match = None
+    chain_details: dict[str, Any] = {"available": False}
+    if expected_chain is not None:
+        matched = [any(_chain_item_matches(expected, actual) for actual in inferred_chain) for expected in expected_chain]
+        cursor = 0
+        ordered_positions: list[int] = []
+        for expected in expected_chain:
+            found = next((index for index in range(cursor, len(inferred_chain)) if _chain_item_matches(expected, inferred_chain[index])), None)
+            if found is None:
+                break
+            ordered_positions.append(found)
+            cursor = found + 1
+        ordered_match = len(ordered_positions) == len(expected_chain)
+        chain_match = all(matched) and ordered_match
+        chain_details = {
+            "available": True,
+            "expected_count": len(expected_chain),
+            "inferred_count": len(inferred_chain),
+            "missing": [item for item, present in zip(expected_chain, matched) if not present],
+            "extra": [item for item in inferred_chain if not any(_chain_item_matches(expected, item) for expected in expected_chain)],
+            "ordered_match": ordered_match,
+            "matched_positions": ordered_positions,
+        }
     checks = {
         "freeze_verified": freeze["verified"],
         "blind_inference_schema": inference.get("schema_version") == "lapis.blind_inference.v1",
         "oracle_not_accessed_during_inference": inference.get("oracle_accessed") is False,
         "gap_type_match": predicted_gap == expected_gap if expected_gap is not None else None,
-        "repair_order_match": selected_order == expected_order if expected_order else None,
+        "repair_order_match": _order_is_preserved(expected_order, selected_order) if expected_order else None,
         "final_result_match": final_result == expected_result if expected_result is not None else None,
+        "source_to_sink_chain_match": chain_match,
     }
     interpreted = [value for value in checks.values() if value is not None]
     accepted = bool(interpreted) and all(interpreted)
@@ -96,7 +197,11 @@ def evaluate_frozen_result(inference_path: Path, oracle_path: Path, out_path: Pa
             "gap_type": expected_gap,
             "repair_order": expected_order,
             "final_result": expected_result,
+            "source_to_sink_chain": expected_chain,
         },
+        "inferred_chain": inferred_chain,
+        "chain_comparison": chain_details,
+        "evaluation_phase": "post_freeze_oracle_comparison",
         "checks": checks,
         "accepted": accepted,
         "note": "The oracle was loaded only after the inference freeze digest was verified.",
@@ -137,6 +242,7 @@ def evaluate_frozen_suite(suite_path: Path, oracle_root: Path, out_dir: Path) ->
         "gap_type_correct": sum(1 for row in evaluated if row["checks"].get("gap_type_match") is True),
         "repair_order_correct": sum(1 for row in evaluated if row["checks"].get("repair_order_match") is True),
         "final_result_correct": sum(1 for row in evaluated if row["checks"].get("final_result_match") is True),
+        "source_to_sink_chain_correct": sum(1 for row in evaluated if row["checks"].get("source_to_sink_chain_match") is True),
         "cases": rows,
     }
     out_dir.mkdir(parents=True, exist_ok=True)

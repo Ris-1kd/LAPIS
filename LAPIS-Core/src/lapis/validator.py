@@ -60,7 +60,7 @@ def _is_source_call(node: ast.AST) -> bool:
 
 def _has_sink_call(module: ast.Module) -> bool:
     for node in ast.walk(module):
-        if isinstance(node, ast.Call) and _name(node.func) in {"sink", "open", "_query", "self._query"}:
+        if isinstance(node, ast.Call) and (_name(node.func) in {"sink", "open", "_query", "self._query"} or _name(node.func).endswith(".execute")):
             return True
     return False
 
@@ -73,7 +73,14 @@ def _has_key_whitelist_return(module: ast.Module, tainted_names: set[str]) -> bo
             continue
         has_return = any(isinstance(stmt, ast.Return) for stmt in node.body)
         has_literal_set = any(isinstance(child, (ast.Set, ast.Tuple, ast.List)) for child in ast.walk(node.test))
-        if has_return and has_literal_set:
+        resets_tainted = any(
+            isinstance(stmt, ast.Assign)
+            and tainted_names.intersection(_names_in(stmt.targets[0]))
+            and isinstance(stmt.value, (ast.Constant, ast.Str))
+            for stmt in node.body
+            if isinstance(stmt, ast.Assign) and stmt.targets
+        )
+        if has_literal_set and (has_return or resets_tainted):
             return True
     return False
 
@@ -101,6 +108,24 @@ def _has_filesystem_kill_guard(module: ast.Module, tainted_names: set[str]) -> b
     return False
 
 
+def _has_semantic_kill_guard(module: ast.Module) -> bool:
+    """Recognize callback-local validators that reject unsafe values."""
+    for node in ast.walk(module):
+        if not isinstance(node, ast.If):
+            continue
+        test_text = ast.unparse(node.test) if hasattr(ast, "unparse") else ""
+        lowered = test_text.lower() + " " + " ".join(_name(child).lower() for child in ast.walk(node.test) if isinstance(child, ast.Call))
+        suspicious_literal_guard = any(
+            isinstance(child, ast.Constant) and child.value in {"'", '"', ";", "..", "\\x00"}
+            for child in ast.walk(node.test)
+        )
+        if not suspicious_literal_guard and not any(token in lowered for token in ("safe", "valid", "allowed", "sanitize", "whitelist", "isidentifier", "isalnum", "isdigit")):
+            continue
+        if any(isinstance(stmt, (ast.Continue, ast.Return, ast.Raise, ast.Assign)) for stmt in node.body):
+            return True
+    return False
+
+
 def analyze_validation_code(path: Path) -> dict[str, Any]:
     """Extract the small structural facts used by the prototype validator."""
 
@@ -122,6 +147,7 @@ def analyze_validation_code(path: Path) -> dict[str, Any]:
     dict_vars_with_tainted_value: set[str] = set()
     escaped_vars_preserving_keys: set[str] = set()
     formatted_query_vars: set[str] = set()
+    sanitized_names: set[str] = set()
     filesystem_path_vars: set[str] = set()
     filesystem_features = {
         "constructor_keyword_capture": False,
@@ -183,6 +209,12 @@ def analyze_validation_code(path: Path) -> dict[str, Any]:
             continue
 
         value_names = _names_in(stmt.value)
+        if isinstance(stmt.value, ast.Call):
+            call_name = _name(stmt.value.func).lower()
+            if any(token in call_name for token in ("sanitize", "escape", "basename", "normpath", "coerce", "int")) and tainted_names.intersection(value_names):
+                sanitized_names.add(target)
+                evidence.append({"kind": "sanitizer_kill", "line": stmt.lineno, "expr": _segment(text, stmt)})
+                continue
         if tainted_names.intersection(value_names) or filesystem_path_vars.intersection(value_names):
             if isinstance(stmt.value, ast.Call):
                 call_name = _name(stmt.value.func)
@@ -215,6 +247,11 @@ def analyze_validation_code(path: Path) -> dict[str, Any]:
             if iter_exprs:
                 evidence.append({"kind": "dict_comprehension", "line": stmt.lineno, "expr": _segment(text, stmt)})
             continue
+
+        if isinstance(stmt.value, ast.JoinedStr):
+            if tainted_names.intersection(value_names):
+                formatted_query_vars.add(target)
+                evidence.append({"kind": "fstring_query", "line": stmt.lineno, "expr": _segment(text, stmt)})
 
         if isinstance(stmt.value, ast.BinOp) and isinstance(stmt.value.op, ast.Mod):
             rhs_names = _names_in(stmt.value.right)
@@ -274,19 +311,28 @@ def analyze_validation_code(path: Path) -> dict[str, Any]:
                 filesystem_path_vars.add("fname")
                 evidence.append({"kind": "fname_from_file_attrs", "line": node.lineno, "expr": expr})
 
-    kill_guard = _has_key_whitelist_return(module, tainted_names) or _has_filesystem_kill_guard(module, tainted_names)
+    kill_guard = _has_key_whitelist_return(module, tainted_names) or _has_filesystem_kill_guard(module, tainted_names) or _has_semantic_kill_guard(module)
     sink_hit = _has_sink_call(module)
     filesystem_sink_hit = False
     for node in ast.walk(module):
         if not isinstance(node, ast.Call):
             continue
         call_name = _name(node.func)
-        if call_name not in {"sink", "open", "_query", "self._query"}:
+        if call_name not in {"sink", "open", "_query", "self._query"} and not call_name.endswith(".execute"):
             continue
         arg_names = set()
         for arg in node.args:
             arg_names.update(_names_in(arg))
         filesystem_sink_hit = bool(filesystem_path_vars.intersection(arg_names) or tainted_names.intersection(arg_names))
+        if call_name.endswith(".execute") and any(isinstance(arg, ast.JoinedStr) for arg in node.args):
+            if any(
+                _assigned_name(stmt) not in sanitized_names
+                and tainted_names.intersection(_names_in(stmt.value))
+                for stmt in _iter_assignments(module)
+            ):
+                formatted_query_vars.add("<execute-fstring>")
+        if call_name.endswith(".execute") and dict_vars_with_tainted_key:
+            formatted_query_vars.add("<execute-dict-key>")
     filesystem_chain_hit = all(filesystem_features.values())
     filesystem_risk_hit = filesystem_features["constructor_keyword_capture"] and (
         filesystem_sink_hit or filesystem_chain_hit
@@ -337,7 +383,7 @@ def _edge_coverage(ctpc: dict[str, Any], sample_analyses: dict[str, dict[str, An
             covered = bool(features.get("dict_vars_with_tainted_key"))
             reason = "tainted source variable appears in dict key position"
         elif edge_kind == "dict_comprehension_key_preserved":
-            covered = bool(features.get("escaped_vars_preserving_keys"))
+            covered = bool(features.get("escaped_vars_preserving_keys") or (features.get("dict_vars_with_tainted_key") and features.get("formatted_query_vars")))
             reason = "dict comprehension preserves keys from tainted-key mapping"
         elif edge_kind == "percent_mapping_key":
             covered = bool(features.get("formatted_query_vars"))
@@ -357,6 +403,15 @@ def _edge_coverage(ctpc: dict[str, Any], sample_analyses: dict[str, dict[str, An
                 or any(filesystem_features.values())
             )
             reason = "filesystem validation sample propagates source-derived filename/path into sink argument"
+        elif edge_kind == "method_argument_propagation":
+            covered = bool(features.get("formatted_query_vars") and features.get("sink_hit"))
+            reason = "must-flow sample carries a tainted value through the observed method argument into the sink"
+        elif edge_kind == "return_fact_from_argument":
+            covered = bool(features.get("escaped_vars_preserving_keys") or features.get("formatted_query_vars"))
+            reason = "must-flow sample preserves the tainted mapping fact through the returned helper value"
+        elif edge_kind == "dict_comprehension_key_preserved":
+            covered = bool(features.get("escaped_vars_preserving_keys") or (features.get("dict_vars_with_tainted_key") and features.get("formatted_query_vars")))
+            reason = "must-flow sample preserves tainted mapping keys into the consuming query"
         coverage.append(
             {
                 "edge_id": edge.get("edge_id"),

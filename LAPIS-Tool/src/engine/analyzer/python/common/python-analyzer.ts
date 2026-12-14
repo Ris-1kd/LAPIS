@@ -108,11 +108,20 @@ function sourceMatches(actual: string | undefined, expected: string): boolean {
   if (!actual || !expected) return false
   const normalizedActual = path.normalize(actual)
   const normalizedExpected = path.normalize(expected)
-  return normalizedActual === normalizedExpected || normalizedActual.endsWith(normalizedExpected)
+  if (normalizedActual === normalizedExpected || normalizedActual.endsWith(normalizedExpected)) return true
+  // LLM CCEC targets may use a dotted module path while UAST locations use
+  // filesystem separators (``src.pyload...file_database.py`` vs
+  // ``src/pyload/.../file_database.py``). Normalize that representation only
+  // for path matching; the target function and boundary evidence remain
+  // independently checked below.
+  const modulePath = normalizedExpected.endsWith('.py')
+    ? `${normalizedExpected.slice(0, -3).replace(/\./g, path.sep)}.py`
+    : normalizedExpected.replace(/\./g, path.sep)
+  return normalizedActual === modulePath || normalizedActual.endsWith(modulePath)
 }
 
 function boundaryLocationMatches(node: any, boundary: string): boolean {
-  const match = String(boundary || '').match(/^(.+\.py):(\d+)(?::\d+)?:/)
+  const match = String(boundary || '').match(/^(.+\.py):(\d+)(?::.*)?$/)
   if (!match) return false
   return (
     sourceMatches(node?.loc?.sourcefile, match[1]) &&

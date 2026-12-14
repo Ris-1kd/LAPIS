@@ -25,6 +25,26 @@ def _connectivity_candidates(gate: dict[str, Any]) -> list[dict[str, Any]]:
     return candidates if isinstance(candidates, list) else []
 
 
+def _strong_connectivity_candidates(gate: dict[str, Any]) -> list[dict[str, Any]]:
+    """Keep only candidates with an observed callsite/target relation.
+
+    A global same-name callee match is not enough to reroute a mixed case. The
+    candidate must expose a concrete boundary callsite or a suggested target
+    edge derived from that callsite.
+    """
+    candidates = _connectivity_candidates(gate)
+    return [
+        item for item in candidates
+        if isinstance(item, dict)
+        and (
+            item.get("boundary_callsite")
+            or item.get("frontier_callsite")
+            or item.get("suggested_materialized_edges")
+            or item.get("sink_reaching_definitions")
+        )
+    ]
+
+
 def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     baseline = gate.get("baseline_status") or {}
     local = gate.get("local_structure_evidence") or {}
@@ -40,12 +60,15 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         "function_summaries",
         "access_paths",
     }
-    candidates = _connectivity_candidates(gate)
+    candidates = _strong_connectivity_candidates(gate)
     return {
         "source_hit": bool(baseline.get("source_hit")),
         "sink_hit": bool(baseline.get("sink_hit")),
         "complete_taint_path_found": bool(baseline.get("complete_taint_path_found")),
         "symbolic_or_dangling_callee": _has_symbolic_callee(gate),
+        "call_context_reachable": bool(
+            baseline.get("call_context_reachable", baseline.get("call_context_related"))
+        ),
         "local_connectivity_candidate_count": len(candidates),
         "forward_frontier_available": bool(frontier.get("available")),
         "sink_backward_dependency_available": bool(backward.get("available")),
@@ -64,6 +87,18 @@ def _score_evidence(features: dict[str, Any]) -> tuple[dict[str, int], list[str]
     if candidate_count and not features["sink_hit"]:
         connectivity += 4
         reasons.append(f"{candidate_count} local call-edge candidate(s) were derived from scoped AST evidence")
+    if (
+        candidate_count
+        and features["source_hit"]
+        and features["sink_hit"]
+        and not features["complete_taint_path_found"]
+        and (
+            (features["symbolic_or_dangling_callee"] and not features["call_context_reachable"])
+            or not features["call_context_reachable"]
+        )
+    ):
+        connectivity += 3
+        reasons.append(f"{candidate_count} local call-edge candidate(s) remain on an unresolved call context")
     if not features["sink_hit"] and features["symbolic_or_dangling_callee"]:
         connectivity += 3
         reasons.append("the final sink was not reached and the baseline call graph has a symbolic/dangling callee")
@@ -116,22 +151,42 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
     connectivity = scores["connectivity"] >= 3
     propagation = scores["propagation"] >= 3
 
-    if connectivity and propagation:
+    hard_connectivity = bool(
+        (
+            features["symbolic_or_dangling_callee"]
+            and not features["call_context_reachable"]
+            and features["local_connectivity_candidate_count"] > 0
+        )
+        or (not features["sink_hit"] and features["local_connectivity_candidate_count"] > 0)
+    )
+    if hard_connectivity and propagation:
         return _result(
-            "connectivity_gap",
+            "mixed_case",
             scores=scores,
             features=features,
             confirmed_gap_type=None,
-            primary_gap="connectivity_gap",
-            secondary_gap="possible_propagation_gap",
+            primary_gap="mixed_case",
+            secondary_gap="propagation_gap",
             next_step="run_ccec_first",
             needs_post_ccec_rediagnosis=True,
             rediagnosis_after="post_ccec_rerun",
             reason=reasons
             + [
-                "Baseline evidence cannot confirm a mixed case before CCEC repair",
-                "Accept call-edge contracts first, rerun analysis, then diagnose whether a propagation gap remains",
+                "Both unresolved call context and incomplete taint propagation are supported by evidence",
+                "Run CCEC first, rerun analysis, then consume CTPC if propagation remains open",
             ],
+        )
+    if propagation and not hard_connectivity:
+        return _result(
+            "propagation_gap",
+            scores=scores,
+            features=features,
+            confirmed_gap_type="propagation_gap",
+            primary_gap="propagation_gap",
+            secondary_gap=None,
+            next_step="run_ctpc",
+            needs_post_ccec_rediagnosis=False,
+            reason=reasons + ["Source and sink are reachable; unresolved evidence is limited to taint propagation"],
         )
     if connectivity:
         return _result(

@@ -1,5 +1,44 @@
 # LAPIS: 实验方案设计
 
+> 版本更新：2026-12-14。本文档以本地与远端 `origin/main` 一致的 12.13 benchmark 为准。当前 benchmark 共 100 个真实数据集；`cases/` 是实验入口/元数据，不重复计数。
+
+## 当前实验实现状态
+
+当前实验分为两个严格隔离阶段：
+
+### 阶段 A：oracle-blind inference
+
+```text
+benchmark manifest + source/sink 规则
+→ YASA baseline
+→ 静态 Evidence Pack
+→ gap diagnosis
+→ DeepSeek 生成 CCEC/CTPC
+→ CCEC/CTPC 三分验证
+→ contract 注入并重新分析
+→ runtime feedback/retry
+→ trace validation
+→ closure gate
+→ SHA-256 freeze
+```
+
+推断阶段不读取 hidden oracle、expected chain 或预置 contract。source/sink 只作为分析边界，不提供中间正确链路。
+
+### 阶段 B：post-freeze correctness evaluation
+
+```text
+冻结 inference report
+→ SHA-256 校验
+→ deterministic oracle comparison
+→ source-to-sink chain 顺序比较
+→ 独立 LLM-B judge
+→ 输出最终正确性报告
+```
+
+阶段 B 的 oracle 不得反馈回阶段 A。
+
+当前四类小型 smoke case 已使用统一 closure gate 测试；完整 benchmark 需要使用 `run-benchmark-suite` 批量执行。
+
 ## 1. 实验总体目标
 
 LAPIS 面向静态污点分析中的 under-propagation 问题，提出基于大模型的污点传播契约增强框架。
@@ -45,7 +84,7 @@ LAPIS 面向静态污点分析中的 under-propagation 问题，提出基于大�
 
 目标：
 
-约 100 个真实 CVE。
+12.13 benchmark 中的 100 个真实数据集。
 
 来源：
 
@@ -55,13 +94,15 @@ LAPIS 面向静态污点分析中的 under-propagation 问题，提出基于大�
 数据分类：
 
 
-| Category         | Number |
-| ---------------- | ------ |
-| Connectivity Gap | 30     |
-| Propagation Gap  | 30     |
-| Mixed Gap        | 20     |
-| Safe Case        | 10     |
-| Total            | 100    |
+| Category | Number | 盲测路由 |
+|---|---:|---|
+| connectivity_gap | 19 | CCEC |
+| propagation_gap | 32 | CTPC |
+| mixed_case | 23 | CCEC → CTPC |
+| no_gap_control | 26 | baseline/no-repair |
+| Total | 100 | - |
+
+统计口径：只统计 benchmark case 根目录存在 `manifest.json` 的数据集；排除 `_TEMPLATE_CASE`，不把 `LAPIS-Experiments/cases` 重复加入。
 
 
 ---
@@ -101,6 +142,10 @@ Re-analysis
 - Precision；
 - F1；
 - Complete Path Recovery；
+- Closure Acceptance Rate；
+- CCEC/CTPC 三分验证通过率；
+- Source-to-sink Chain Match；
+- LLM-B 独立判断通过率；
 - False Positive。
 
 ---
@@ -122,10 +167,10 @@ Re-analysis
 ### Table 2 Overall Detection Results
 
 
-| Method | Detected CVEs | Recall | Precision | F1 | Path Recovery |
-|---|---:|---:|---:|---:|---:|
-| YASA | | | | | |
-| LAPIS | | | | | |
+| Method | Detected CVEs | Recall | Precision | F1 | Path Recovery | Closure Rate | Chain Match |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| YASA | | | | | | n/a | n/a |
+| LAPIS | | | | | | | |
 
 
 # RQ2: Component Effectiveness and Ablation Study
@@ -230,9 +275,8 @@ Re-analysis
 
 | Model             | Description |
 | ----------------- | ----------- |
-| GPT-5             | OpenAI 高能力闭源模型 |
-| Claude Opus 5     | Anthropic 高能力闭源模型 |
-| DeepSeek V4 Flash | DeepSeek 低延迟、低成本模型 |
+| DeepSeek-chat | 当前主实验 generator/judge 后端 |
+| 其他 OpenAI-compatible 模型 | 可选 robustness 对照后端 |
 
 
 ---
@@ -264,9 +308,8 @@ Re-analysis
 
 | Model | Contract Accuracy | Triple Pass | Path Recovery | Cost |
 |---|---:|---:|---:|---:|
-| GPT-5|||||
-| Claude Opus 5|||||
-| DeepSeek V4 Flash|||||
+| DeepSeek-chat|||||
+| Other backend|||||
 
 
 ---
@@ -367,6 +410,50 @@ Manual Validation
 
 
 # 3. SANER Evaluation章节结构
+
+## 3.1 闭环验收标准
+
+单个 case 只有同时满足以下条件，才计为 `closure_accepted=true`：
+
+```text
+oracle_accessed == false
+需要 CCEC 时 materializedMatched > 0
+需要 CTPC 时 forcedFindings > 0
+CCEC/CTPC 三分验证 accepted
+trace_validation.accepted == true
+final_result == finding（no_gap_control 除外）
+```
+
+CCEC 三分验证为 must-link / must-not-link / must-kill；CTPC 三分验证为 must-flow / must-not-flow / must-kill。验证失败只能触发 bounded feedback retry，不能直接把 finding 计为成功。
+
+## 3.2 正确性评估与盲测隔离
+
+盲测 inference report 生成后写入 SHA-256 digest 并冻结。hidden oracle 和独立 LLM-B judge 只能在 freeze 之后运行。最终正确性同时报告：
+
+```text
+blind closure success
+classification correctness
+executed repair-order correctness
+source-to-sink chain match
+official-CVE consistency
+```
+
+LLM-A 负责 evidence-based contract inference；LLM-B 只负责 post-freeze chain judgement，不修改 contract，也不反馈回 inference。
+
+## 3.3 批量实验入口
+
+100 个 benchmark 使用：
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
+  --benchmarks-root LAPIS-Experiments/benchmarks \
+  --out-dir LAPIS-Experiments/reports/full-blind-suite \
+  --tool-dir LAPIS-Tool \
+  --uast-sdk-path external-tools/YASA-Engine-upstream/uast4py-linux-amd64 \
+  --llm-auto --base-url https://api.deepseek.com/v1 --model deepseek-chat
+```
+
+批量 suite 只执行 oracle-blind inference；`evaluate-frozen-suite` 和 `judge-frozen-result` 属于独立的 post-freeze evaluation。
 
 ```
 5 Evaluation
