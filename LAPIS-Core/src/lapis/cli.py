@@ -2125,7 +2125,7 @@ def main() -> None:
                 )
                 suite_rows.append({
                     "case_id": case_id,
-                    "category": benchmark.parent.name,
+                    "category": case.get("gap_type") or benchmark.parent.name,
                     "baseline_result": baseline.get("result"),
                     "final_result": report["inference_result"]["final_result"],
                     "closure_accepted": report["inference_result"].get("closure_accepted", False),
@@ -2135,7 +2135,7 @@ def main() -> None:
                 # A single malformed/unsupported benchmark must not abort the
                 # 100-case suite. Preserve the error for later repair and keep
                 # processing the remaining categories.
-                suite_rows.append({"case_id": case_id, "category": benchmark.parent.name, "final_result": "error", "closure_accepted": False, "error": str(exc)})
+                suite_rows.append({"case_id": case_id, "category": case.get("gap_type") if "case" in locals() else benchmark.parent.name, "final_result": "error", "closure_accepted": False, "error": str(exc)})
         summary = {
             "schema_version": "lapis.benchmark_blind_suite.v1",
             "oracle_accessed": False,
