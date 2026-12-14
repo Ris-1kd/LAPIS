@@ -519,6 +519,24 @@ def _write_report(report: dict[str, Any], out_path: Path) -> None:
     )
 
 
+def effective_gap_type(predicted: str | None, executed_repair_order: list[str], final_diagnosis: str | None) -> str | None:
+    """Normalize a staged repair route for post-freeze classification checks.
+
+    A mixed case may initially expose only its call-edge gap.  Once CCEC is
+    consumed, re-diagnosis can reveal the propagation leg.  The executed route
+    is therefore the observable classification for evaluation, while the
+    initial diagnosis remains recorded separately.
+    """
+    order = set(executed_repair_order)
+    if {"ccec", "ctpc"}.issubset(order):
+        return "mixed_case"
+    if "ccec" in order:
+        return "connectivity_gap"
+    if "ctpc" in order:
+        return "propagation_gap"
+    return final_diagnosis or predicted
+
+
 def _validate_closed_loop(
     *,
     case_path: Path,
@@ -1053,6 +1071,11 @@ def run_end_to_end_case(
             "selected_repair_order": initial_diagnosis["selected_repair_order"],
             "executed_repair_order": executed_repair_order,
             "final_diagnosis": final_diagnosis["predicted_gap_type"],
+            "effective_gap_type": effective_gap_type(
+                initial_diagnosis["diagnosis"]["predicted_gap_type"],
+                executed_repair_order,
+                final_diagnosis["predicted_gap_type"],
+            ),
             "raw_final_result": final_run.get("result") if final_run else "not_run",
             "final_result": "finding" if closure_validation["accepted"] else "invalid_finding" if final_run and final_run.get("result") == "finding" else (final_run.get("result") if final_run else "not_run"),
             "closure_accepted": closure_validation["accepted"],

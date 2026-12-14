@@ -8,6 +8,36 @@ from lapis.evaluation import evaluate_frozen_result
 
 
 class FrozenEvaluationTests(TestCase):
+    def test_staged_ccec_then_ctpc_route_is_evaluated_as_mixed(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inference = root / "inference.json"
+            oracle = root / "oracle.json"
+            inference.write_text(json.dumps({
+                "schema_version": "lapis.blind_inference.v1",
+                "oracle_accessed": False,
+                "inference_result": {
+                    "predicted_gap_type": "connectivity_gap",
+                    "executed_repair_order": ["ccec", "ctpc"],
+                    "final_diagnosis": "propagation_gap",
+                    "final_result": "finding",
+                },
+            }), encoding="utf-8")
+            inference.with_suffix(".sha256").write_text(
+                hashlib.sha256(inference.read_bytes()).hexdigest() + "  inference.json\n",
+                encoding="utf-8",
+            )
+            oracle.write_text(json.dumps({
+                "expected_gap_type": "mixed_case",
+                "expected_repair_order": ["ccec", "ctpc"],
+                "expected_result": "finding",
+            }), encoding="utf-8")
+            report = evaluate_frozen_result(inference, oracle, root / "evaluation.json")
+
+        self.assertTrue(report["accepted"])
+        self.assertEqual(report["predicted"]["gap_type"], "connectivity_gap")
+        self.assertEqual(report["predicted"]["effective_gap_type"], "mixed_case")
+
     def test_compares_only_after_inference_is_frozen(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

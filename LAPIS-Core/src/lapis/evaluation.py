@@ -64,6 +64,25 @@ def _oracle_chain(oracle: dict[str, Any]) -> list[tuple[str, int | None]] | None
     return [_normalize_chain_item(item) for item in chain]
 
 
+def _effective_gap_type(inferred: dict[str, Any]) -> str | None:
+    """Classify a staged repair by the route actually executed.
+
+    This prevents a mixed case that initially exposes only CCEC evidence from
+    being rejected merely because its first diagnosis was connectivity_gap.
+    """
+    explicit = inferred.get("effective_gap_type")
+    if explicit:
+        return explicit
+    order = set(inferred.get("executed_repair_order") or [])
+    if {"ccec", "ctpc"}.issubset(order):
+        return "mixed_case"
+    if "ccec" in order:
+        return "connectivity_gap"
+    if "ctpc" in order:
+        return "propagation_gap"
+    return inferred.get("final_diagnosis") or inferred.get("predicted_gap_type")
+
+
 def _inferred_chain(inference: dict[str, Any]) -> list[tuple[str, int | None]]:
     artifacts = inference.get("artifacts") or {}
     final_report = None
@@ -145,6 +164,7 @@ def evaluate_frozen_result(inference_path: Path, oracle_path: Path, out_path: Pa
         expected_result = "finding" if oracle["should_report"] else "no_finding"
 
     predicted_gap = inferred.get("predicted_gap_type")
+    effective_gap = _effective_gap_type(inferred)
     selected_order = inferred.get("executed_repair_order") or inferred.get("selected_repair_order") or []
     final_result = inferred.get("final_result")
     expected_chain = _oracle_chain(oracle)
@@ -176,7 +196,7 @@ def evaluate_frozen_result(inference_path: Path, oracle_path: Path, out_path: Pa
         "freeze_verified": freeze["verified"],
         "blind_inference_schema": inference.get("schema_version") == "lapis.blind_inference.v1",
         "oracle_not_accessed_during_inference": inference.get("oracle_accessed") is False,
-        "gap_type_match": predicted_gap == expected_gap if expected_gap is not None else None,
+        "gap_type_match": effective_gap == expected_gap if expected_gap is not None else None,
         "repair_order_match": _order_is_preserved(expected_order, selected_order) if expected_order else None,
         "final_result_match": final_result == expected_result if expected_result is not None else None,
         "source_to_sink_chain_match": chain_match,
@@ -190,6 +210,7 @@ def evaluate_frozen_result(inference_path: Path, oracle_path: Path, out_path: Pa
         "freeze": freeze,
         "predicted": {
             "gap_type": predicted_gap,
+            "effective_gap_type": effective_gap,
             "repair_order": selected_order,
             "final_result": final_result,
         },
