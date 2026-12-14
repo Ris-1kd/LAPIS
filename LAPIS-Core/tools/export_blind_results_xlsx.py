@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -76,8 +77,11 @@ def main() -> int:
         closure = "是" if item.get("closure") else "否"
         raw = item.get("raw")
         final = item.get("final")
+        match = re.match(r"^(cve-\d{4}-\d+)-(.+)$", item["case_id"], re.IGNORECASE)
+        cve = match.group(1).upper() if match else item["case_id"].upper()
+        project = match.group(2) if match else item["case_id"]
         rows.append([
-            item["case_id"].split("-")[-1], item["case_id"].upper(), summary.get("category"), "是",
+            project, cve, summary.get("category"), "是",
             "是" if raw == "finding" else "否", "是" if final == "finding" else "否",
             "否" if raw == "finding" else "是", "是" if final == "invalid_finding" else "否",
             closure, failures,
