@@ -24,28 +24,30 @@ def cell(value: object, row: int, col: int) -> str:
     return f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
 
 
-def make_xlsx(out: Path, rows: list[list[object]], category: str) -> None:
-    all_rows = [
+def make_xlsx(out: Path, rows: list[list[object]], failures: list[list[object]], category: str) -> None:
+    overview = [
         ["LAPIS DeepSeek oracle-blind fresh test results", "", "", "", "", "", "", "", "", "", ""],
         [f"类别：{category}；数据来源：当前 benchmark manifest + fresh end_to_end_report.json；不含 hidden oracle", "", "", "", "", "", "", "", "", "", ""],
         ["案例数", len(rows), "Closure通过", sum(r[8] == "是" for r in rows), "Finding", sum(r[5] == "是" for r in rows), "失败", sum(r[8] != "是" for r in rows), "Oracle读取", "否（全部）", ""],
-        HEADERS,
-        *rows,
     ]
-    sheet_rows = []
-    for rnum, row in enumerate(all_rows, 1):
-        sheet_rows.append(f'<row r="{rnum}">' + "".join(cell(v, rnum, c) for c, v in enumerate(row)) + "</row>")
-    sheet = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-             '<sheetData>' + "".join(sheet_rows) + '</sheetData></worksheet>')
+    sheets = {"Overview": overview, "Case Details": [HEADERS, *rows], "Failures": [["Case", "Failure", "Baseline", "Raw", "Final", "Initial gap", "Effective gap", "Repair route", "Diagnostic note"], *failures]}
+    sheet_parts = []
+    for index, (name, sheet_data) in enumerate(sheets.items(), 1):
+        xml_rows = []
+        for rnum, row in enumerate(sheet_data, 1):
+            xml_rows.append(f'<row r="{rnum}">' + "".join(cell(v, rnum, c) for c, v in enumerate(row)) + "</row>")
+        sheet_parts.append((index, name, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+            + "".join(xml_rows) + '</sheetData></worksheet>'))
+    sheet_refs = "".join(f'<sheet name="{escape(name)}" sheetId="{index}" r:id="rId{index}"/>' for index, name, _ in sheet_parts)
     workbook = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                 '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
                 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-                '<sheets><sheet name="blind-results" sheetId="1" r:id="rId1"/></sheets></workbook>')
+                f'<sheets>{sheet_refs}</sheets></workbook>')
     rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-            '</Relationships>')
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + "".join(
+                f'<Relationship Id="rId{index}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{index}.xml"/>'
+                for index, _, _ in sheet_parts) + '</Relationships>')
     root_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                  '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
@@ -55,7 +57,7 @@ def make_xlsx(out: Path, rows: list[list[object]], category: str) -> None:
              '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
              '<Default Extension="xml" ContentType="application/xml"/>'
              '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-             '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+             + "".join(f'<Override PartName="/xl/worksheets/sheet{index}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' for index, _, _ in sheet_parts) +
              '</Types>')
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
@@ -63,7 +65,8 @@ def make_xlsx(out: Path, rows: list[list[object]], category: str) -> None:
         z.writestr("_rels/.rels", root_rels)
         z.writestr("xl/workbook.xml", workbook)
         z.writestr("xl/_rels/workbook.xml.rels", rels)
-        z.writestr("xl/worksheets/sheet1.xml", sheet)
+        for index, _, sheet in sheet_parts:
+            z.writestr(f"xl/worksheets/sheet{index}.xml", sheet)
 
 
 def main() -> int:
@@ -72,8 +75,9 @@ def main() -> int:
         return 2
     summary = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     rows = []
+    failures = []
     for item in summary.get("rows", []):
-        failures = "; ".join(item.get("failures") or []) or "无"
+        failure_text = "; ".join(item.get("failures") or []) or "无"
         closure = "是" if item.get("closure") else "否"
         raw = item.get("raw")
         final = item.get("final")
@@ -84,10 +88,16 @@ def main() -> int:
             project, cve, summary.get("category"), "是",
             "是" if raw == "finding" else "否", "是" if final == "finding" else "否",
             "否" if raw == "finding" else "是", "是" if final == "invalid_finding" else "否",
-            closure, failures,
+            closure, failure_text,
             f"initial={item.get('predicted')}; effective={item.get('effective')}; route={','.join(item.get('route', []))}; oracle_accessed={item.get('oracle_accessed')}",
         ])
-    make_xlsx(Path(sys.argv[2]), rows, summary.get("category", "unknown"))
+        if item.get("failures"):
+            failures.append([
+                item["case_id"], "; ".join(item.get("failures") or []), item.get("baseline"),
+                item.get("raw"), item.get("final"), item.get("predicted"), item.get("effective"),
+                ",".join(item.get("route", [])), "See the case end_to_end_report.json for trace and gate details.",
+            ])
+    make_xlsx(Path(sys.argv[2]), rows, failures, summary.get("category", "unknown"))
     print(sys.argv[2])
     return 0
 
