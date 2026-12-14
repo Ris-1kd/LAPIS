@@ -997,7 +997,9 @@ def _compact_oracle_safe_ccec_payload(
     return {
         "oracle_safe_mode": True,
         "case_id": "blind-case",
-        "candidate_gap_type": "connectivity_gap",
+        # The caller may select the CCEC generator after an internal diagnosis,
+        # but that routing decision is not an answer label for the model. Do
+        # not place the benchmark's gap type in the synthesis payload.
         "ccec_generation_modes": {
             "easy": {
                 "mechanism": "direct_static_edge",
@@ -1067,6 +1069,10 @@ Goal:
 - Every guard must be derived from baseline/static evidence and must include
   derived_from + evidence. Do not use benchmark oracle, known final chain, or
   case metadata breakpoint fields to create guards.
+- Do not infer or repeat a benchmark gap label. The surrounding application may
+  select this contract-generation task after an internal diagnosis; your job is
+  to judge whether the exposed evidence supports a call-edge repair and to
+  synthesize candidates from that evidence.
 - Keep candidates inside the observed callee universe or explicitly mark
   materialized factory-generated callees.
 - If static_call_evidence.suggested_virtual_edges is non-empty, candidate_edges
@@ -1098,7 +1104,7 @@ Return one JSON object with this exact top-level shape:
 {{
   "schema_version": "lapis.ccec_candidates.v1",
   "case_id": "string",
-  "predicted_gap_type": "connectivity_gap",
+  "predicted_gap_type": "unknown",
   "ccec_mode": "easy | middle | hard | deferred",
   "generation_mechanism": "direct_static_edge | top_k_static_edges_then_llm_ranking | llm_synthesized_virtual_or_materialized_edge | insufficient_evidence",
   "llm_role": "string",
