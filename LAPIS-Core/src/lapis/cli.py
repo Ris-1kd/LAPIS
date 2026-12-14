@@ -1567,6 +1567,12 @@ def main() -> None:
     benchmark_suite_cmd.add_argument("--tool-dir", required=True, type=Path)
     benchmark_suite_cmd.add_argument("--uast-sdk-path", required=True, type=Path)
     benchmark_suite_cmd.add_argument("--timeout-seconds", default=180, type=int)
+    benchmark_suite_cmd.add_argument(
+        "--category",
+        choices=["connectivity_gap", "propagation_gap", "mixed_case", "no_gap_control"],
+        help="Run only one benchmark category; omit to run all real datasets",
+    )
+    benchmark_suite_cmd.add_argument("--max-cases", type=int, help="Optional cap for a resumable smoke batch")
     benchmark_suite_cmd.add_argument("--llm-auto", action="store_true")
     _add_llm_args(benchmark_suite_cmd, max_tokens=16000)
 
@@ -2072,7 +2078,10 @@ def main() -> None:
             path
             for path in args.benchmarks_root.resolve().glob("*/*/manifest.json")
             if path.parent.name != "_TEMPLATE_CASE"
+            and (args.category is None or path.parent.parent.name == args.category)
         )
+        if args.max_cases is not None:
+            manifests = manifests[: max(0, args.max_cases)]
         for manifest_path in manifests:
             benchmark = manifest_path.parent
             case_id = manifest_path.parent.name
