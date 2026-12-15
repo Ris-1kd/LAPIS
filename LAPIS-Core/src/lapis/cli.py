@@ -1592,6 +1592,8 @@ def main() -> None:
     benchmark_e2e_cmd.add_argument("--tool-dir", required=True, type=Path, help="YASA/LAPIS-Tool directory")
     benchmark_e2e_cmd.add_argument("--uast-sdk-path", required=True, type=Path, help="Path to uast4py binary")
     benchmark_e2e_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per YASA run")
+    benchmark_e2e_cmd.add_argument("--scan-timeout-retry-seconds", default=0, type=int, help="One larger retry budget when the baseline scan times out")
+    benchmark_e2e_cmd.add_argument("--max-attempts", default=5, type=int, help="Maximum oracle-blind repair feedback attempts")
     benchmark_e2e_cmd.add_argument("--llm-auto", action="store_true", help="Use the configured LLM when repair synthesis is required")
     _add_llm_args(benchmark_e2e_cmd, max_tokens=16000)
 
@@ -1604,6 +1606,8 @@ def main() -> None:
     benchmark_suite_cmd.add_argument("--tool-dir", required=True, type=Path)
     benchmark_suite_cmd.add_argument("--uast-sdk-path", required=True, type=Path)
     benchmark_suite_cmd.add_argument("--timeout-seconds", default=180, type=int)
+    benchmark_suite_cmd.add_argument("--scan-timeout-retry-seconds", default=300, type=int, help="One larger baseline retry for a timed-out large project")
+    benchmark_suite_cmd.add_argument("--max-attempts", default=5, type=int, help="Maximum oracle-blind repair feedback attempts per case")
     benchmark_suite_cmd.add_argument(
         "--category",
         choices=["connectivity_gap", "propagation_gap", "mixed_case", "no_gap_control"],
@@ -2090,6 +2094,8 @@ def main() -> None:
             timeout_seconds=args.timeout_seconds,
             checker_ids=checker_id,
             llm_config=llm_config,
+            scan_timeout_retry_seconds=args.scan_timeout_retry_seconds,
+            max_attempts=args.max_attempts,
         )
         wrapper = {
             "schema_version": "lapis.manifest_benchmark_e2e.v1",
@@ -2122,13 +2128,16 @@ def main() -> None:
             if path.parent.name != "_TEMPLATE_CASE"
             and (args.category is None or path.parent.parent.name == args.category)
         )
-        if args.max_cases is not None:
-            manifests = manifests[: max(0, args.max_cases)]
         if args.resume:
             manifests = [
                 path for path in manifests
                 if not (args.out_dir.resolve() / "reports" / path.parent.name / "end_to_end_report.json").exists()
             ]
+        # Resume filtering must run before limiting the smoke batch; otherwise
+        # a completed alphabetically-first case makes every later resume batch
+        # empty forever.
+        if args.max_cases is not None:
+            manifests = manifests[: max(0, args.max_cases)]
         for manifest_path in manifests:
             benchmark = manifest_path.parent
             case_id = manifest_path.parent.name
@@ -2159,6 +2168,8 @@ def main() -> None:
                     timeout_seconds=args.timeout_seconds,
                     checker_ids=checker_id,
                     llm_config=llm_config,
+                    scan_timeout_retry_seconds=args.scan_timeout_retry_seconds,
+                    max_attempts=args.max_attempts,
                 )
                 suite_rows.append({
                     "case_id": case_id,

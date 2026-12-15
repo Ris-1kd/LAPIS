@@ -5,6 +5,28 @@ from lapis.gate import _decide_gate
 
 
 class DiagnosisRoutingTests(TestCase):
+    def test_verified_unmarked_anchors_are_instrumentation_incomplete(self) -> None:
+        status, _ = _decide_gate(
+            baseline={
+                "complete_taint_path_found": False,
+                "source_hit": False,
+                "sink_hit": False,
+                "call_context_related": False,
+            },
+            frontier={"available": False},
+            backward={"available": False},
+            symbolic_present=False,
+            local_structure={"available": False},
+            negative_evidence=[],
+            explosion_risk={"level": "low"},
+            evidence={"source": {"matches_anchor": True}, "sink": {"matches_anchor": True}},
+        )
+
+        diagnosis = diagnose_gap({"gate_status": status, "baseline_status": {}})
+        self.assertEqual(status, "instrumentation_incomplete")
+        self.assertEqual(diagnosis["predicted_gap_type"], "insufficient_baseline_evidence")
+        self.assertEqual(diagnosis["next_step"], "repair_instrumentation")
+
     def test_gate_uses_verified_anchors_without_declared_branch(self) -> None:
         status, reasons = _decide_gate(
             baseline={

@@ -175,6 +175,14 @@ def _decide_gate(
     if baseline["complete_taint_path_found"]:
         return "already_reported", ["baseline already produced a finding"]
     if not baseline["source_hit"]:
+        source_anchor = (evidence or {}).get("source") or {}
+        sink_anchor = (evidence or {}).get("sink") or {}
+        if bool(source_anchor.get("matches_anchor")) and bool(sink_anchor.get("matches_anchor")):
+            return "instrumentation_incomplete", [
+                "configured source and sink anchors were verified in the staged source tree, "
+                "but the baseline did not mark the source",
+                "repair classification is deferred until source/rule/entrypoint instrumentation is repaired",
+            ]
         return "true_negative", ["source was not marked by baseline"]
     if not baseline["sink_hit"]:
         sink_anchor = (evidence or {}).get("sink") or {}
@@ -186,6 +194,12 @@ def _decide_gate(
             return "candidate_fn", [
                 "final sink anchor exists in source but was not matched by baseline",
                 "verified source and sink anchors support evidence-driven false-negative investigation",
+            ]
+        if bool(source_anchor.get("matches_anchor")):
+            return "instrumentation_incomplete", [
+                "configured source and sink anchors were verified in the staged source tree, "
+                "but the baseline did not match the sink",
+                "repair classification is deferred until sink/rule/entrypoint instrumentation is repaired",
             ]
         return "true_negative", ["sink was not matched by baseline"]
     if not baseline["call_context_related"]:

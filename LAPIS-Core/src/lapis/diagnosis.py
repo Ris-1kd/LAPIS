@@ -134,6 +134,22 @@ def _result(predicted: str, *, scores: dict[str, int], features: dict[str, Any],
 def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
     gate_status = gate.get("gate_status")
     features = _evidence_features(gate)
+    if gate_status == "instrumentation_incomplete":
+        return _result(
+            "insufficient_baseline_evidence",
+            scores={"connectivity": 0, "propagation": 0},
+            features=features,
+            confirmed_gap_type=None,
+            primary_gap=None,
+            secondary_gap=None,
+            next_step="repair_instrumentation",
+            needs_post_ccec_rediagnosis=False,
+            reason=(gate.get("decision_reason") or [])
+            + [
+                "This is not a no-repair decision and not a benchmark reclassification signal.",
+                "Repair source/sink/entrypoint rule instrumentation, rerun the baseline, then diagnose the gap.",
+            ],
+        )
     if gate_status != "candidate_fn":
         return _result(
             "not_repair_candidate",
