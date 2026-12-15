@@ -61,6 +61,14 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         "access_paths",
     }
     candidates = _strong_connectivity_candidates(gate)
+    source_rooted_connectivity = any(
+        isinstance(item, dict)
+        and (
+            item.get("kind") == "callgraph_symbolic_to_concrete_definition"
+            or (item.get("baseline_reachability") or {}).get("caller_reachable") is True
+        )
+        for item in candidates
+    )
     return {
         "source_hit": bool(baseline.get("source_hit")),
         "sink_hit": bool(baseline.get("sink_hit")),
@@ -70,6 +78,7 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
             baseline.get("call_context_reachable", baseline.get("call_context_related"))
         ),
         "local_connectivity_candidate_count": len(candidates),
+        "source_rooted_connectivity_candidate": source_rooted_connectivity,
         "forward_frontier_available": bool(frontier.get("available")),
         "sink_backward_dependency_available": bool(backward.get("available")),
         "propagation_structure_kinds": sorted(local_kinds.intersection(propagation_kinds)),
@@ -99,6 +108,9 @@ def _score_evidence(features: dict[str, Any]) -> tuple[dict[str, int], list[str]
     ):
         connectivity += 3
         reasons.append(f"{candidate_count} local call-edge candidate(s) remain on an unresolved call context")
+    if features.get("source_rooted_connectivity_candidate"):
+        connectivity += 3
+        reasons.append("a source-rooted symbolic callgraph edge has a concrete sink-reaching target definition")
     if not features["sink_hit"] and features["symbolic_or_dangling_callee"]:
         connectivity += 3
         reasons.append("the final sink was not reached and the baseline call graph has a symbolic/dangling callee")
@@ -166,7 +178,20 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             and features["local_connectivity_candidate_count"] > 0
             and not features["propagation_structure_kinds"]
         )
+        or features.get("source_rooted_connectivity_candidate", False)
         or (not features["sink_hit"] and features["local_connectivity_candidate_count"] > 0)
+        # A dynamic callback/factory can leave the final sink reported as
+        # reachable while exposing no local propagation structure at all.
+        # Treat that shape as a CCEC candidate: the missing call edge must be
+        # materialized before CTPC can reason about dataflow through it.
+        or (
+            features["symbolic_or_dangling_callee"]
+            and features["source_hit"]
+            and features["sink_hit"]
+            and not features["complete_taint_path_found"]
+            and features["local_connectivity_candidate_count"] == 0
+            and not features["propagation_structure_kinds"]
+        )
     )
     # Generic forward/backward slices alone do not establish a second
     # propagation gap: every candidate_fn has those slices. Require an

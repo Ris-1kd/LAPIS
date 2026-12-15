@@ -76,7 +76,7 @@ def _has_key_whitelist_return(module: ast.Module, tainted_names: set[str]) -> bo
         resets_tainted = any(
             isinstance(stmt, ast.Assign)
             and tainted_names.intersection(_names_in(stmt.targets[0]))
-            and isinstance(stmt.value, (ast.Constant, ast.Str))
+            and isinstance(stmt.value, (ast.Constant, getattr(ast, "Str", ast.Constant)))
             for stmt in node.body
             if isinstance(stmt, ast.Assign) and stmt.targets
         )

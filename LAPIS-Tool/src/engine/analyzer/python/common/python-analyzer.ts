@@ -66,6 +66,12 @@ const {
 
 let cachedCcecPath = ''
 let cachedCcecEdges: any[] = []
+// A CCEC target can be a valid definition which was not reached through the
+// ordinary Python import walk (for example, a module alias left as an
+// unresolved symbolic value).  Keep the explicit target loading attempt
+// bounded per analyzer/target so materialization can reuse the same fclos
+// identity without repeatedly processing the module on every callsite.
+const materializedTargetLoadAttempts = new WeakMap<object, Set<string>>()
 
 function loadMaterializedCcecEdges(): any[] {
   const ccecPath = Config.lapisCcecFile
@@ -78,7 +84,18 @@ function loadMaterializedCcecEdges(): any[] {
       const target = edge?.target
       if (!target?.file || !target?.line || !target?.function) return false
       if (edge?.virtual_sink === true || edge?.virtual_boundary_sink === true) return false
-      return edge?.callee_kind === 'rebound_function' || edge?.callee_kind === 'real_function'
+      // A factory boundary is still consumable when the LLM supplied a
+      // concrete definition target.  Older code discarded this kind before
+      // the materializer could resolve the generated method, which made a
+      // valid CCEC contract look like a no-op.
+      return (
+        edge?.callee_kind === 'rebound_function' ||
+        edge?.callee_kind === 'real_function' ||
+        (edge?.callee_kind === 'materialized_factory_method' &&
+          typeof target.file === 'string' &&
+          Number.isFinite(Number(target.line)) &&
+          typeof target.function === 'string')
+      )
     })
   } catch (error) {
     cachedCcecEdges = []
@@ -120,8 +137,23 @@ function sourceMatches(actual: string | undefined, expected: string): boolean {
   return normalizedActual === modulePath || normalizedActual.endsWith(modulePath)
 }
 
-function boundaryLocationMatches(node: any, boundary: string): boolean {
-  const match = String(boundary || '').match(/^(.+\.py):(\d+)(?::.*)?$/)
+function boundaryText(boundary: any): string {
+  if (typeof boundary === 'string') return boundary
+  if (!boundary || typeof boundary !== 'object') return ''
+  const file = boundary.file
+  const line = boundary.line
+  const func = boundary.function
+  const expr = boundary.expr
+  if (file && line && func && expr) return `${file}:${line}:${func}:${expr}`
+  if (file && line) return `${file}:${line}`
+  return ''
+}
+
+function boundaryLocationMatches(node: any, boundary: any): boolean {
+  // The canonical boundary may contain a multiline pretty-printed callsite.
+  // Parse only its stable file:line prefix instead of anchoring the regexp to
+  // the end of the string (which rejects embedded newlines).
+  const match = boundaryText(boundary).match(/^(.+\.py):(\d+)(?::|$)/)
   if (!match) return false
   return (
     sourceMatches(node?.loc?.sourcefile, match[1]) &&
@@ -167,6 +199,36 @@ function collectMaterializedFclos(analyzer: any): any[] {
     worklist.push(item.parent, item._this, item.object, item.ast)
   }
   return found
+}
+
+function targetPathMatches(actual: string, expected: string): boolean {
+  return sourceMatches(actual, expected) || sourceMatches(expected, actual)
+}
+
+function loadMaterializedTargetModule(analyzer: any, target: any): void {
+  if (!analyzer || !target?.file || !analyzer.pyAstParseManager) return
+  let attempts = materializedTargetLoadAttempts.get(analyzer)
+  if (!attempts) {
+    attempts = new Set<string>()
+    materializedTargetLoadAttempts.set(analyzer, attempts)
+  }
+  const key = `${target.file}:${target.line}:${target.function}`
+  if (attempts.has(key)) return
+  attempts.add(key)
+
+  for (const [filename, ast] of Object.entries(analyzer.pyAstParseManager)) {
+    if (!targetPathMatches(String(filename), String(target.file))) continue
+    try {
+      // Use the analyzer's own parser/module loader so the resulting fclos,
+      // parent scopes and AST identity are exactly the same objects consumed
+      // by normal call processing.  This is intentionally a consumer-side
+      // recovery path; no YASA/UAST source is changed.
+      analyzer.processModule(ast, filename)
+    } catch (error) {
+      // A failed optional target load must not affect the ordinary scan.
+    }
+    break
+  }
 }
 
 function appendMaterializedCcecDiagnostic(edge: any, node: any, matchedFclos: any | null, reason: string): void {
@@ -215,13 +277,15 @@ function findMaterializedCcecFclos(analyzer: any, node: any): any | null {
   }
   const edge = edges.find((candidate: any) => {
     const boundary = candidate.boundary_callsite || candidate.boundary || candidate.frontier_callsite || candidate.callsite
-    return typeof boundary === 'string' && (
-      boundaryLocationMatches(node, boundary) || textMatches(callText, boundary)
-    )
+    const normalizedBoundary = boundaryText(boundary)
+    return boundaryLocationMatches(node, boundary) || textMatches(callText, normalizedBoundary)
   })
   if (!edge?.target) return null
 
-  for (const candidate of collectMaterializedFclos(analyzer)) {
+  let materializedFclos = collectMaterializedFclos(analyzer)
+  loadMaterializedTargetModule(analyzer, edge.target)
+  materializedFclos = collectMaterializedFclos(analyzer)
+  for (const candidate of materializedFclos) {
     const fdef = fclosFunctionDef(candidate)
     if (!fdef?.loc?.sourcefile || !fdef?.loc?.start?.line) continue
     if (!sourceMatches(fdef.loc.sourcefile, String(edge.target.file))) continue

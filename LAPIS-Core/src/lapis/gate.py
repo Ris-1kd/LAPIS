@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import re
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -136,6 +139,261 @@ def _local_structure(evidence: dict[str, Any] | None) -> dict[str, Any]:
     return {"available": bool(kinds), "kinds": kinds, "items": structure}
 
 
+def _relative_dataset_file(dataset_dir: Path, source_file: str | None) -> str | None:
+    """Convert a callgraph source path into a dataset-relative path."""
+
+    if not source_file:
+        return None
+    try:
+        return str(Path(source_file).resolve().relative_to(dataset_dir.resolve()))
+    except ValueError:
+        source = str(source_file).replace("\\", "/")
+        root = str(dataset_dir.resolve()).replace("\\", "/").rstrip("/")
+        if source.startswith(root + "/"):
+            return source[len(root) + 1 :]
+    return None
+
+
+def _callsite_source(dataset_dir: Path, relative_file: str, line: int) -> str:
+    path = dataset_dir / relative_file
+    if not path.exists():
+        return ""
+    try:
+        text = path.read_text(encoding="utf-8")
+        module = ast.parse(text)
+    except (OSError, UnicodeDecodeError, SyntaxError):
+        return ""
+    calls = [node for node in ast.walk(module) if isinstance(node, ast.Call) and node.lineno == line]
+    if not calls:
+        return ""
+    # A dynamic receiver often contains nested calls, e.g.
+    # ``mistralclient(request).workbooks.validate(definition)``.  The repair
+    # boundary is the outer call, not the inner factory call.
+    call = max(
+        calls,
+        key=lambda node: (
+            int(getattr(node, "end_col_offset", 0)) - int(getattr(node, "col_offset", 0)),
+            int(getattr(node, "end_col_offset", 0)),
+        ),
+    )
+    return ast.get_source_segment(text, call) or ""
+
+
+def _target_module_file(dataset_dir: Path, target_id: str) -> Path | None:
+    normalized = target_id.replace("\\", "/").replace(".", "/")
+    matches: list[Path] = []
+    for path in dataset_dir.rglob("*.py"):
+        relative = str(path.relative_to(dataset_dir)).replace("\\", "/")
+        module = relative[:-3]
+        if module in target_id or module in normalized:
+            matches.append(path)
+    return max(matches, key=lambda path: len(str(path))) if matches else None
+
+
+def _target_definition(dataset_dir: Path, target_id: str) -> dict[str, Any] | None:
+    """Resolve a symbolic target to a unique local class/function definition."""
+
+    method_match = re.search(r"\.([A-Za-z_]\w*)\([^)]*\)\.([A-Za-z_]\w*)$", target_id)
+    method_name = method_match.group(2) if method_match else target_id.rsplit(".", 1)[-1]
+    owner_name = method_match.group(1) if method_match else None
+    # The UAST symbolic id often names the expression result rather than the
+    # imported module (for example ``...motioneye.add_camera`` or
+    # ``...DatastoreBackend._active_backend.search_sql``).  In that form the
+    # normal module-id lookup cannot locate the real definition.  Fall back to
+    # a repository-wide search, preferring module-level functions so that a
+    # class method with the same name does not shadow a dynamically selected
+    # backend implementation.
+    paths = [_target_module_file(dataset_dir, target_id)]
+    if paths[0] is None:
+        paths = list(dataset_dir.rglob("*.py"))
+    parsed: list[tuple[Path, ast.Module]] = []
+    for candidate_path in paths:
+        if candidate_path is None:
+            continue
+        try:
+            text = candidate_path.read_text(encoding="utf-8")
+            parsed.append((candidate_path, ast.parse(text)))
+        except (OSError, UnicodeDecodeError, SyntaxError):
+            continue
+
+    matches: list[tuple[Path, ast.FunctionDef | ast.AsyncFunctionDef]] = []
+    for path, module in parsed:
+        candidates: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+        if owner_name:
+            for cls in ast.walk(module):
+                if isinstance(cls, ast.ClassDef) and cls.name == owner_name:
+                    candidates.extend(
+                        node
+                        for node in ast.walk(cls)
+                        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == method_name
+                    )
+        if not candidates:
+            # Only direct module children are considered by the fallback.  A
+            # symbolic receiver such as ``backend.search_sql`` is resolved to
+            # the concrete module function, not an unrelated class override.
+            candidates = [
+                node
+                for node in module.body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == method_name
+            ]
+        matches.extend((path, function) for function in candidates)
+    if len(matches) != 1:
+        return None
+    path, function = matches[0]
+    relative = str(path.relative_to(dataset_dir)).replace("\\", "/")
+    module_name = relative[:-3].replace("/", ".")
+    return {
+        "file": relative,
+        "line": int(function.lineno),
+        "function": method_name,
+        "args": [arg.arg for arg in function.args.args],
+        "qualified": f"{module_name}.{method_name}#line_{function.lineno}",
+    }
+
+
+def _node_location(node: dict[str, Any]) -> tuple[str | None, int, int]:
+    func_def = node.get("funcDef") if isinstance(node, dict) else None
+    if not isinstance(func_def, dict):
+        return None, 0, 0
+    loc = func_def.get("loc") or {}
+    start = loc.get("start") or {}
+    end = loc.get("end") or {}
+    return loc.get("sourcefile"), int(start.get("line") or 0), int(end.get("line") or start.get("line") or 0)
+
+
+def _reachable(adjacency: dict[str, list[str]], starts: set[str], targets: set[str]) -> bool:
+    if not starts or not targets:
+        return False
+    queue: deque[str] = deque(starts)
+    seen = set(starts)
+    while queue:
+        current = queue.popleft()
+        if current in targets:
+            return True
+        for target in adjacency.get(current, []):
+            if target not in seen:
+                seen.add(target)
+                queue.append(target)
+    return False
+
+
+def _callgraph_connectivity_candidates(
+    case: dict[str, Any], dataset_dir: Path | None, callgraph_path: Path | None
+) -> list[dict[str, Any]]:
+    """Derive conservative candidates from a symbolic edge on the observed path.
+
+    This is an Evidence Gate fallback, not a YASA callgraph mutation. It only
+    emits an edge when the baseline graph connects the source region to a
+    symbolic target and the corresponding concrete definition already exists
+    locally and reaches the sink-side function region.
+    """
+
+    if dataset_dir is None or not dataset_dir.is_dir() or not callgraph_path or not callgraph_path.exists():
+        return []
+    try:
+        callgraph = load_json(callgraph_path)
+    except (OSError, json.JSONDecodeError):
+        return []
+    nodes = callgraph.get("nodes", {}) or {}
+    edges = [edge for edge in (callgraph.get("edges", {}) or {}).values() if isinstance(edge, dict)]
+    adjacency: dict[str, list[str]] = {}
+    symbolic_ids: set[str] = set()
+    for node_id, node in nodes.items():
+        if isinstance(node, dict) and _is_symbolic_node(node):
+            symbolic_ids.add(node_id)
+    for edge in edges:
+        source = edge.get("sourceNodeId")
+        target = edge.get("targetNodeId")
+        if source and target:
+            adjacency.setdefault(str(source), []).append(str(target))
+
+    source_anchor = case.get("source") or {}
+    sink_anchor = case.get("sink") or {}
+    source_file = str(source_anchor.get("file") or "")
+    sink_file = str(sink_anchor.get("file") or "")
+    source_line = int(source_anchor.get("line") or 0)
+    sink_line = int(sink_anchor.get("line") or 0)
+    source_nodes: set[str] = set()
+    sink_nodes: set[str] = set()
+    for node_id, node in nodes.items():
+        file_name, start, end = _node_location(node if isinstance(node, dict) else {})
+        relative = _relative_dataset_file(dataset_dir, file_name)
+        if relative == source_file and start <= source_line <= max(end, start):
+            source_nodes.add(str(node_id))
+        if relative == sink_file and start <= sink_line <= max(end, start):
+            sink_nodes.add(str(node_id))
+
+    candidates: list[dict[str, Any]] = []
+    for edge in edges:
+        target_id = str(edge.get("targetNodeId") or "")
+        source_id = str(edge.get("sourceNodeId") or "")
+        if target_id not in symbolic_ids or not source_id:
+            continue
+        if not _reachable(adjacency, source_nodes, {source_id}):
+            continue
+        target = _target_definition(dataset_dir, target_id)
+        if not target:
+            continue
+        concrete_node = None
+        for node_id, node in nodes.items():
+            file_name, start, _ = _node_location(node if isinstance(node, dict) else {})
+            relative = _relative_dataset_file(dataset_dir, file_name)
+            if relative == target["file"] and start == target["line"]:
+                concrete_node = str(node_id)
+                break
+        if concrete_node:
+            if not _reachable(adjacency, {concrete_node}, sink_nodes):
+                continue
+        else:
+            # A dynamically selected module/function may not have a node in
+            # the baseline graph at all.  That missing node is precisely the
+            # connectivity gap this evidence fallback is meant to expose.
+            # Keep the candidate only when the concrete definition is a
+            # unique module-level function; generic result methods (get/pop,
+            # etc.) are not useful call targets and remain rejected.
+            if target["function"] in {"get", "pop", "items", "keys", "values"}:
+                continue
+        call_site = edge.get("callSite") or {}
+        location = call_site.get("loc") or {}
+        start_loc = location.get("start") or {}
+        boundary_file = _relative_dataset_file(dataset_dir, location.get("sourcefile"))
+        boundary_line = int(start_loc.get("line") or 0)
+        if not boundary_file or not boundary_line:
+            continue
+        expression = _callsite_source(dataset_dir, boundary_file, boundary_line)
+        if not expression:
+            continue
+        source_node = nodes.get(source_id) if isinstance(nodes.get(source_id), dict) else {}
+        source_full_name = str(source_node.get("fullName") or source_id).lstrip("/")
+        candidate = {
+            "kind": "callgraph_symbolic_to_concrete_definition",
+            "boundary_callsite": {
+                "file": boundary_file,
+                "line": boundary_line,
+                "function": source_full_name.rsplit(".", 1)[-1],
+                "expr": expression,
+                "callee_symbol": target_id,
+            },
+            "candidate_definitions": [target],
+            "suggested_materialized_edges": [{
+                "from": source_full_name,
+                "to": target["qualified"],
+                "at": expression,
+                "callee_kind": "real_function",
+                "target": {
+                    "file": target["file"],
+                    "line": target["line"],
+                    "function": target["function"],
+                    "args": target["args"],
+                },
+                "reason": "Baseline source-rooted callgraph edge targets a symbolic node whose unique local definition reaches the sink-side function region.",
+            }],
+            "reason": "Derived from a source-rooted symbolic callgraph edge and a unique concrete target definition with sink-side reachability.",
+        }
+        candidates.append(candidate)
+    return candidates
+
+
 def _negative_evidence(evidence: dict[str, Any] | None) -> list[dict[str, Any]]:
     if not evidence:
         return []
@@ -230,6 +488,24 @@ def build_evidence_gate_report(
     frontier = _source_frontier(evidence, callgraph_summary)
     backward = _sink_backward(evidence)
     local = _local_structure(evidence)
+    dataset_file = _resolve_case_file(case_dir, case.get("dataset_dir"))
+    if not (local.get("items") or {}).get("connectivity_candidates"):
+        derived_candidates = _callgraph_connectivity_candidates(case, dataset_file, cg_file)
+        if derived_candidates:
+            local["items"]["connectivity_candidates"] = derived_candidates
+            if "connectivity_candidates" not in local["kinds"]:
+                local["kinds"].append("connectivity_candidates")
+            local["available"] = True
+            # Keep the derived, oracle-blind evidence available to the normal
+            # CCEC planner.  The planner consumes evidence_pack.json rather
+            # than this gate report, so dropping it here would route the next
+            # stage back to an empty static candidate set.
+            if evidence_file and evidence_file.exists() and evidence is not None:
+                evidence["local_structure_evidence"] = local["items"]
+                evidence_file.write_text(
+                    json.dumps(evidence, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
     negatives = _negative_evidence(evidence)
     symbolic_present = callgraph_summary.get("dangling_edge_count", 0) > 0
     risk = _explosion_risk(callgraph_summary)
