@@ -897,8 +897,14 @@ def _build_yasa_command(
     command = [
         "timeout",
         f"{timeout_seconds}s",
-        "npx",
-        "tsx",
+        # Invoke tsx through Node's CJS require hook.  `npx tsx` starts an
+        # IPC pipe for every scan; in long blind suites the sandbox can reject
+        # that pipe with EPERM, leaving a false baseline failure before YASA
+        # even starts.  The require hook provides the same TypeScript runtime
+        # without the per-process IPC listener.
+        "node",
+        "-r",
+        "tsx/cjs",
         "src/main.ts",
         "--sourcePath",
         str(source_path),

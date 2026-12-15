@@ -1,0 +1,1762 @@
+{
+  "schema_version": "lapis.propagation_blind_summary.v1",
+  "oracle_accessed": false,
+  "suite": "deepseek-propagation-32-2026-12-14",
+  "case_count": 32,
+  "closure_accepted_count": 2,
+  "final_result_counts": {
+    "finding": 2,
+    "no_finding": 20,
+    "invalid_finding": 7,
+    "infrastructure_timeout": 3
+  },
+  "predicted_gap_type_counts": {
+    "propagation_gap": 17,
+    "not_repair_candidate": 11,
+    "connectivity_gap": 1,
+    "null": 3
+  },
+  "failure_counts": {
+    "final_finding": 20,
+    "trace_validation_accepted": 23,
+    "ctpc_three_way_when_required": 16,
+    "ctpc_forced_when_required": 8,
+    "ccec_materialized_when_required": 1,
+    "ccec_three_way_when_required": 1,
+    "baseline_scan_timeout_before_scan_summary": 3
+  },
+  "cases": [
+    {
+      "case_id": "cve-2024-36039-pymysql",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "attempt_count": 1,
+      "pass_at": 1,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 4,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": {
+        "schema_version": "lapis.finding_trace_validation.v1",
+        "finding_count": 1,
+        "accepted": true,
+        "expected_source": {
+          "file": "poc/poc_cve_2024_36039_pymysql.py",
+          "line": 30,
+          "symbol": "key",
+          "expr": "key = cve_2024_36039_source()"
+        },
+        "expected_sink": {
+          "file": "pymysql/cursors.py",
+          "line": 153,
+          "callee": "self._query",
+          "argument": "query",
+          "expr": "result = self._query(query)"
+        },
+        "findings": [
+          {
+            "index": 0,
+            "location_count": 8,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///poc/poc_cve_2024_36039_pymysql.py",
+                "line": 30,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///poc/poc_cve_2024_36039_pymysql.py",
+                "line": 31,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///pymysql/cursors.py",
+                "line": 104,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///poc/poc_cve_2024_36039_pymysql.py",
+                "line": 33,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///pymysql/cursors.py",
+                "line": 182,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///pymysql/cursors.py",
+                "line": 191,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///pymysql/cursors.py",
+                "line": 129,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///pymysql/cursors.py",
+                "line": 153,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          }
+        ]
+      },
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2024-36039-pymysql/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-1753-llama-index",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 0,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2025-1753-llama-index/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-51480-onnx",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 0,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2025-51480-onnx/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-54381-bentoml",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2025-54381-bentoml/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-66040-spotipy",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 0,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2025-66040-spotipy/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-67511-cai",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 0,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2025-67511-cai/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-67644-langgraph",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 2,
+        "matchedSinkCount": 2,
+        "entryPointCount": 1,
+        "findingCount": 1,
+        "returncode": 0
+      },
+      "trace_validation": {
+        "schema_version": "lapis.finding_trace_validation.v1",
+        "finding_count": 1,
+        "accepted": false,
+        "expected_source": {
+          "file": "langgraph/checkpoint/sqlite/__init__.py",
+          "line": 292,
+          "symbol": "filter",
+          "expr": "filter: dict[str, Any] | None = None,"
+        },
+        "expected_sink": {
+          "file": "langgraph/checkpoint/sqlite/__init__.py",
+          "line": 335,
+          "callee": "cur.execute",
+          "argument": "query",
+          "expr": "cur.execute(query, param_values)"
+        },
+        "findings": [
+          {
+            "index": 0,
+            "location_count": 15,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": false,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/__init__.py",
+                "line": 327,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/__init__.py",
+                "line": 327,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/utils.py",
+                "line": 57,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/utils.py",
+                "line": 86,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/utils.py",
+                "line": 12,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/utils.py",
+                "line": 52,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/utils.py",
+                "line": 86,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/utils.py",
+                "line": 86,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/utils.py",
+                "line": 87,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/utils.py",
+                "line": 95,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/__init__.py",
+                "line": 327,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/__init__.py",
+                "line": 327,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/__init__.py",
+                "line": 328,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/__init__.py",
+                "line": 333,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///langgraph/checkpoint/sqlite/__init__.py",
+                "line": 335,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          }
+        ]
+      },
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2025-67644-langgraph/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-67720-pyrofork",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "ctpc_three_way_when_required"
+      ],
+      "attempt_count": 1,
+      "pass_at": 1,
+      "baseline": {
+        "markedSourceCount": 2,
+        "matchedSinkCount": 2,
+        "entryPointCount": 2,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": {
+        "schema_version": "lapis.finding_trace_validation.v1",
+        "finding_count": 1,
+        "accepted": true,
+        "expected_source": {
+          "file": "methods/messages/download_media.py",
+          "line": 145,
+          "symbol": "media_file_name",
+          "expr": "media_file_name = getattr(media, \"file_name\", \"\")"
+        },
+        "expected_sink": {
+          "file": "client.py",
+          "line": 1126,
+          "callee": "open",
+          "argument": "temp_file_path",
+          "expr": "file = BytesIO() if in_memory else open(temp_file_path, \"wb\")"
+        },
+        "findings": [
+          {
+            "index": 0,
+            "location_count": 6,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///methods/messages/download_media.py",
+                "line": 145,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///methods/messages/download_media.py",
+                "line": 145,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///methods/messages/download_media.py",
+                "line": 181,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///client.py",
+                "line": 1125,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///client.py",
+                "line": 1126,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///client.py",
+                "line": 1126,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          }
+        ]
+      },
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2025-67720-pyrofork/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-68477-langflow",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_forced_when_required",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 2,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2025-68477-langflow/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-6853-langchain-chatchat",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "ctpc_three_way_when_required"
+      ],
+      "attempt_count": 1,
+      "pass_at": 1,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 12,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": {
+        "schema_version": "lapis.finding_trace_validation.v1",
+        "finding_count": 1,
+        "accepted": true,
+        "expected_source": {
+          "file": "libs/chatchat-server/chatchat/server/chat/file_chat.py",
+          "line": 76,
+          "symbol": "files",
+          "expr": "def upload_temp_docs("
+        },
+        "expected_sink": {
+          "file": "libs/chatchat-server/chatchat/server/chat/file_chat.py",
+          "line": 57,
+          "callee": "open",
+          "argument": "file_path",
+          "expr": "with open(file_path, \"wb\") as f:"
+        },
+        "findings": [
+          {
+            "index": 0,
+            "location_count": 7,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///libs/chatchat-server/chatchat/server/chat/file_chat.py",
+                "line": 59,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///libs/chatchat-server/chatchat/server/chat/file_chat.py",
+                "line": 76,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///libs/chatchat-server/chatchat/server/chat/file_chat.py",
+                "line": 52,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///libs/chatchat-server/chatchat/server/chat/file_chat.py",
+                "line": 60,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///libs/chatchat-server/chatchat/server/chat/file_chat.py",
+                "line": 71,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///libs/chatchat-server/chatchat/server/chat/file_chat.py",
+                "line": 57,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///libs/chatchat-server/chatchat/server/chat/file_chat.py",
+                "line": 57,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          }
+        ]
+      },
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2025-6853-langchain-chatchat/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-23949-jaraco-context",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "ctpc_three_way_when_required"
+      ],
+      "attempt_count": 1,
+      "pass_at": 1,
+      "baseline": {
+        "markedSourceCount": 2,
+        "matchedSinkCount": 3,
+        "entryPointCount": 2,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": {
+        "schema_version": "lapis.finding_trace_validation.v1",
+        "finding_count": 1,
+        "accepted": true,
+        "expected_source": {
+          "file": "jaraco/context/__init__.py",
+          "line": 78,
+          "symbol": "req",
+          "expr": "req = urllib.request.urlopen(url)"
+        },
+        "expected_sink": {
+          "file": "jaraco/context/__init__.py",
+          "line": 80,
+          "callee": "tf.extractall",
+          "argument": "tf",
+          "expr": "tf.extractall(path=target_dir, filter=strip_first_component)"
+        },
+        "findings": [
+          {
+            "index": 0,
+            "location_count": 2,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///jaraco/context/__init__.py",
+                "line": 78,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///jaraco/context/__init__.py",
+                "line": 80,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          }
+        ]
+      },
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-23949-jaraco-context/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-24489-gakido",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_forced_when_required",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 656,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-24489-gakido/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-25580-pydantic-ai-slim",
+      "predicted_gap_type": "connectivity_gap",
+      "effective_gap_type": "connectivity_gap",
+      "selected_repair_order": [
+        "ccec"
+      ],
+      "executed_repair_order": [
+        "ccec"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ccec_materialized_when_required",
+        "ccec_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 0,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-25580-pydantic-ai-slim/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-33057-mesop",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_forced_when_required",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 4,
+        "matchedSinkCount": 4,
+        "entryPointCount": 3,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-33057-mesop/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-33155-deepdiff",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_forced_when_required",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 7,
+        "matchedSinkCount": 12,
+        "entryPointCount": 4,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-33155-deepdiff/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-41140-poetry",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_forced_when_required",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 6,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-41140-poetry/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-44017-docling",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 7,
+        "matchedSinkCount": 6,
+        "entryPointCount": 1,
+        "findingCount": 2,
+        "returncode": 0
+      },
+      "trace_validation": {
+        "schema_version": "lapis.finding_trace_validation.v1",
+        "finding_count": 2,
+        "accepted": true,
+        "expected_source": {
+          "file": "docling/models/stages/ocr/easyocr_model.py",
+          "line": 123,
+          "symbol": "download_url_with_progress",
+          "expr": "buf = download_url_with_progress(model_details[\"url\"], progress=progress)"
+        },
+        "expected_sink": {
+          "file": "docling/models/stages/ocr/easyocr_model.py",
+          "line": 125,
+          "callee": "zip_ref.extractall",
+          "argument": "zip_ref",
+          "expr": "zip_ref.extractall(local_dir)"
+        },
+        "findings": [
+          {
+            "index": 0,
+            "location_count": 2,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": false,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///docling/models/stages/ocr/easyocr_model.py",
+                "line": 125,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling/models/stages/ocr/easyocr_model.py",
+                "line": 125,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "location_count": 4,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///docling/models/stages/ocr/easyocr_model.py",
+                "line": 123,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling/models/stages/ocr/easyocr_model.py",
+                "line": 123,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling/models/stages/ocr/easyocr_model.py",
+                "line": 124,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling/models/stages/ocr/easyocr_model.py",
+                "line": 125,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          }
+        ]
+      },
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-44017-docling/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-44023-docling-core",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 2,
+        "entryPointCount": 1,
+        "findingCount": 2,
+        "returncode": 0
+      },
+      "trace_validation": {
+        "schema_version": "lapis.finding_trace_validation.v1",
+        "finding_count": 2,
+        "accepted": false,
+        "expected_source": {
+          "file": "docling_core/utils/file.py",
+          "line": 18,
+          "symbol": "response_headers",
+          "expr": "def resolve_remote_filename("
+        },
+        "expected_sink": {
+          "file": "docling_core/utils/file.py",
+          "line": 134,
+          "callee": "local_path.open",
+          "argument": "local_path",
+          "expr": "with local_path.open(\"wb\") as f:"
+        },
+        "findings": [
+          {
+            "index": 0,
+            "location_count": 10,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": false,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 35,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 35,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 38,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 106,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 107,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 115,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 123,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 123,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 133,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 134,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "location_count": 4,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": false,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 35,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 35,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 38,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///docling_core/utils/file.py",
+                "line": 134,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          }
+        ]
+      },
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-44023-docling-core/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-4506-mindsql",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_forced_when_required",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 4,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-4506-mindsql/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-45370-python-utcp",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_forced_when_required",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 3,
+        "matchedSinkCount": 2,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-45370-python-utcp/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46345-compliance-trestle",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 2,
+        "matchedSinkCount": 10,
+        "entryPointCount": 2,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-46345-compliance-trestle/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46439-compliance-trestle",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 6,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-46439-compliance-trestle/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46606-glances",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "ctpc_three_way_when_required"
+      ],
+      "attempt_count": 1,
+      "pass_at": 1,
+      "baseline": {
+        "markedSourceCount": 2,
+        "matchedSinkCount": 16,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": {
+        "schema_version": "lapis.finding_trace_validation.v1",
+        "finding_count": 2,
+        "accepted": true,
+        "expected_source": {
+          "file": "glances/plugins/vms/engines/virsh.py",
+          "line": 68,
+          "symbol": "domain",
+          "expr": "domain = re.split(r'\\s{2,}', line)"
+        },
+        "expected_sink": {
+          "file": "glances/plugins/vms/engines/virsh.py",
+          "line": 185,
+          "callee": "secure_popen",
+          "argument": "f'{VIRSH_PATH} {VIRSH_DOMAIN_STATS_OPTIONS} {domain}'",
+          "expr": "ret_cmd = secure_popen(f'{VIRSH_PATH} {VIRSH_DOMAIN_STATS_OPTIONS} {domain}')"
+        },
+        "findings": [
+          {
+            "index": 0,
+            "location_count": 9,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 68,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 68,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 222,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 236,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 237,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 45,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 185,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 204,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 185,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "location_count": 9,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "locations": [
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 68,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/secure.py",
+                "line": 27,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 222,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 236,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 237,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 45,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 185,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 204,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///glances/plugins/vms/engines/virsh.py",
+                "line": 204,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          }
+        ]
+      },
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-46606-glances/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-47708-stata-mcp",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 30,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-47708-stata-mcp/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-47731-ait-core",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "ctpc_forced_when_required",
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 3,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 50,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-47731-ait-core/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-52830-fast-mcp-telegram",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 0,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-52830-fast-mcp-telegram/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-54785-gemini-bridge",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 0,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-54785-gemini-bridge/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-55403-datamodel-code-generator",
+      "predicted_gap_type": "not_repair_candidate",
+      "effective_gap_type": "not_repair_candidate",
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "final_finding",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 0,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": null,
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-55403-datamodel-code-generator/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-57516-ray",
+      "predicted_gap_type": "propagation_gap",
+      "effective_gap_type": "propagation_gap",
+      "selected_repair_order": [
+        "ctpc"
+      ],
+      "executed_repair_order": [
+        "ctpc"
+      ],
+      "raw_final_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "closure_failures": [
+        "ctpc_three_way_when_required",
+        "trace_validation_accepted"
+      ],
+      "attempt_count": 2,
+      "pass_at": 2,
+      "baseline": {
+        "markedSourceCount": 1,
+        "matchedSinkCount": 4,
+        "entryPointCount": 1,
+        "findingCount": 0,
+        "returncode": 0
+      },
+      "trace_validation": {
+        "schema_version": "lapis.finding_trace_validation.v1",
+        "finding_count": 2,
+        "accepted": false,
+        "expected_source": {
+          "file": "python/ray/data/_internal/datasource/webdataset_datasource.py",
+          "line": 328,
+          "symbol": "stream",
+          "expr": "def _read_stream(self, stream: \"pyarrow.NativeFile\", path: str):"
+        },
+        "expected_sink": {
+          "file": "python/ray/data/_internal/datasource/webdataset_datasource.py",
+          "line": 220,
+          "callee": "pickle.loads",
+          "argument": "value",
+          "expr": "elif extension in [\"pickle\", \"pkl\"]:"
+        },
+        "findings": [
+          {
+            "index": 0,
+            "location_count": 7,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": true,
+            "expected_sink_present": false,
+            "locations": [
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 128,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 328,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 31,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 169,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 200,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 223,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 219,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          },
+          {
+            "index": 1,
+            "location_count": 7,
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "expected_source_present": true,
+            "expected_sink_present": false,
+            "locations": [
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 128,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 328,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 31,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 169,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 200,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 223,
+                "exists": true,
+                "line_valid": true
+              },
+              {
+                "uri": "file:///python/ray/data/_internal/datasource/webdataset_datasource.py",
+                "line": 223,
+                "exists": true,
+                "line_valid": true
+              }
+            ]
+          }
+        ]
+      },
+      "report": "LAPIS-Experiments/reports/deepseek-propagation-32-2026-12-14/reports/cve-2026-57516-ray/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-39306-praisonai",
+      "predicted_gap_type": null,
+      "effective_gap_type": null,
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "infrastructure_timeout",
+      "final_result": "infrastructure_timeout",
+      "closure_accepted": false,
+      "closure_failures": [
+        "baseline_scan_timeout_before_scan_summary"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 0,
+        "findingCount": 0,
+        "returncode": 124
+      },
+      "trace_validation": {},
+      "report": null
+    },
+    {
+      "case_id": "cve-2026-44340-praisonai",
+      "predicted_gap_type": null,
+      "effective_gap_type": null,
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "infrastructure_timeout",
+      "final_result": "infrastructure_timeout",
+      "closure_accepted": false,
+      "closure_failures": [
+        "baseline_scan_timeout_before_scan_summary"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 0,
+        "findingCount": 0,
+        "returncode": 124
+      },
+      "trace_validation": {},
+      "report": null
+    },
+    {
+      "case_id": "cve-2026-45360-airflow",
+      "predicted_gap_type": null,
+      "effective_gap_type": null,
+      "selected_repair_order": [],
+      "executed_repair_order": [],
+      "raw_final_result": "infrastructure_timeout",
+      "final_result": "infrastructure_timeout",
+      "closure_accepted": false,
+      "closure_failures": [
+        "baseline_scan_timeout_before_scan_summary"
+      ],
+      "attempt_count": 0,
+      "pass_at": null,
+      "baseline": {
+        "markedSourceCount": 0,
+        "matchedSinkCount": 0,
+        "entryPointCount": 0,
+        "findingCount": 0,
+        "returncode": 124
+      },
+      "trace_validation": {},
+      "report": null
+    }
+  ]
+}
