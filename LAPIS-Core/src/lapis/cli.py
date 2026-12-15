@@ -1241,13 +1241,17 @@ def _stage_manifest_dataset(benchmark_dir: Path, source_dir: Path, case_dir: Pat
     """Create a lightweight source+poc view for promoted raw benchmarks."""
     staging = case_dir / "dataset"
     staging.mkdir(parents=True, exist_ok=True)
-    # Preserve the package's top-level import layout (pymysql/, airflow/, ...)
-    # while exposing the PoC tree as a sibling. Symlinks avoid copying large
-    # benchmark snapshots into every report directory.
+    # Preserve the package's top-level import layout (pymysql/, airflow/, ...).
+    # YASA's file manager does not traverse directory symlinks, so source must
+    # be copied into the staging view; otherwise every promoted entrypoint is
+    # silently absent from the call graph.
     for child in sorted(source_dir.iterdir()):
         target = staging / child.name
         if not target.exists():
-            target.symlink_to(child.resolve(), target_is_directory=child.is_dir())
+            if child.is_dir():
+                shutil.copytree(child, target, symlinks=False)
+            else:
+                shutil.copy2(child, target)
     poc_source = benchmark_dir / poc_dir
     poc_target = staging / poc_dir
     if poc_source.is_dir() and not poc_target.exists():
