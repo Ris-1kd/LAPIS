@@ -7,14 +7,13 @@
       "category": "connectivity_gap",
       "benchmark_samples": 19,
       "latest_available_run": {
-        "suite": "deepseek-first-100-blind-2026-12-14-v2",
+        "suite": "pr-12-15-connectivity-v2-2026-12-15",
         "tested": 19,
         "closure_pass": 0,
         "result_counts": {
-          "invalid_finding": 1,
-          "error": 6,
-          "no_finding": 12
-        }
+          "no_finding": 19
+        },
+        "analyzer_revision": "PR #9 merged on integrate-pr-12-15, plus benchmark PoC path normalization fix"
       },
       "independent_evaluation": null
     },

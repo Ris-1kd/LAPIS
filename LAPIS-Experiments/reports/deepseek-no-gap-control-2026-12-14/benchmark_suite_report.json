@@ -1,0 +1,217 @@
+{
+  "schema_version": "lapis.benchmark_blind_suite.v1",
+  "oracle_accessed": false,
+  "benchmark_root": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks",
+  "case_count": 26,
+  "closure_accepted_count": 15,
+  "cases": [
+    {
+      "case_id": "cve-2023-4033-mlflow",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2023-4033-mlflow/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-14931-smolagents",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2025-14931-smolagents/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-1793-llama-index",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2025-1793-llama-index/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-49089-moneyprinterturbo",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2025-49089-moneyprinterturbo/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-55013-assemblyline-service-client",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2025-55013-assemblyline-service-client/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-67729-lmdeploy",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2025-67729-lmdeploy/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-67895-airflow-edge3",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2025-67895-airflow-edge3/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-10108-xiaomusic",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-10108-xiaomusic/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-11529-mysql-mcp-server",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-11529-mysql-mcp-server/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-22607-fickling",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-22607-fickling/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-22609-fickling",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-22609-fickling/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-23877-swingmusic",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-23877-swingmusic/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-2970-datapizza-ai",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-2970-datapizza-ai/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-31072-apscheduler",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-31072-apscheduler/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-42080-pptagent",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-42080-pptagent/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-42196-django-s3file",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-42196-django-s3file/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-44017-docling",
+      "category": "no_gap_control",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-44017-docling/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-45360-airflow",
+      "category": "no_gap_control",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-45360-airflow/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-45568-zrok",
+      "category": "no_gap_control",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-45568-zrok/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46338-pymdown-extensions",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-46338-pymdown-extensions/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46556-flaskbb",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-46556-flaskbb/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46607-glances",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-46607-glances/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-47103-python-statemachine",
+      "category": "no_gap_control",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-47103-python-statemachine/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-48818-starlette",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-48818-starlette/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-49853-tornado",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-49853-tornado/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-52726-dulwich",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/reports/cve-2026-52726-dulwich/end_to_end_report.json"
+    }
+  ]
+}

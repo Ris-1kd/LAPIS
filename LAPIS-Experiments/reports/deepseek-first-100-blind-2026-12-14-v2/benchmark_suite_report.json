@@ -1,0 +1,790 @@
+{
+  "schema_version": "lapis.benchmark_blind_suite.v1",
+  "oracle_accessed": false,
+  "benchmark_root": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks",
+  "case_count": 100,
+  "closure_accepted_count": 19,
+  "cases": [
+    {
+      "case_id": "cve-2021-4472-openstack-mistral",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2021-4472-openstack-mistral/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2023-24816-ipython",
+      "category": "connectivity_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "[Errno 2] No such file or directory: '/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks/connectivity_gap/cve-2023-24816-ipython/source/poc/poc_cve_2023_24816_ipython.py'"
+    },
+    {
+      "case_id": "cve-2023-43804-urllib3",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2023-43804-urllib3/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2024-27758-rpyc",
+      "category": "connectivity_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "[Errno 2] No such file or directory: '/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks/connectivity_gap/cve-2024-27758-rpyc/source/poc/poc_cve_2024_27758_rpyc.py'"
+    },
+    {
+      "case_id": "cve-2024-51751-gradio",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2024-51751-gradio/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2024-55587-python-libarchive",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2024-55587-python-libarchive/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-27520-bentoml",
+      "category": "connectivity_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "[Errno 2] No such file or directory: '/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks/connectivity_gap/cve-2025-27520-bentoml/dataset/source/poc/poc_cve_2025_27520_bentoml.py'"
+    },
+    {
+      "case_id": "cve-2025-3108-llama-index",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-3108-llama-index/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-47273-setuptools",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-47273-setuptools/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-47782-motioneye",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-47782-motioneye/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-62373-pipecat",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-62373-pipecat/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-24123-bentoml",
+      "category": "connectivity_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "'NoneType' object is not subscriptable"
+    },
+    {
+      "case_id": "cve-2026-27794-langgraph",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-27794-langgraph/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-31978-motioneye",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-31978-motioneye/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-42031-ckan",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-42031-ckan/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-42351-pygeoapi",
+      "category": "connectivity_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "blind inference baseline produced no scan_summary.json; pre-existing baseline artifacts are not allowed"
+    },
+    {
+      "case_id": "cve-2026-43901-wireshark-mcp",
+      "category": "connectivity_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "'NoneType' object is not subscriptable"
+    },
+    {
+      "case_id": "cve-2026-44520-docling-graph",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-44520-docling-graph/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-55488-motioneye",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-55488-motioneye/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2023-5752-pip",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2023-5752-pip/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2024-27320-autolabel",
+      "category": "mixed_case",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "Expecting ',' delimiter: line 545 column 4 (char 25900)"
+    },
+    {
+      "case_id": "cve-2024-32982-litestar",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2024-32982-litestar/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2024-42367-aiohttp",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2024-42367-aiohttp/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2024-56201-jinja",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2024-56201-jinja/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2024-9774-python-sql",
+      "category": "mixed_case",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "'NoneType' object is not subscriptable"
+    },
+    {
+      "case_id": "cve-2025-53000-nbconvert",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-53000-nbconvert/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-54412-skops",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-54412-skops/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-55156-pyload",
+      "category": "mixed_case",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "[Errno 2] No such file or directory: '/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks/mixed_case/cve-2025-55156-pyload/src/poc/poc_cve_2025_55156_pyload.py'"
+    },
+    {
+      "case_id": "cve-2025-64104-langgraph",
+      "category": "mixed_case",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "'NoneType' object is not subscriptable"
+    },
+    {
+      "case_id": "cve-2026-10566-metagpt",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-10566-metagpt/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-24486-python-multipart",
+      "category": "mixed_case",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "[Errno 2] No such file or directory: '/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks/mixed_case/cve-2026-24486-python-multipart/source/poc/poc_cve_2026_24486_python_multipart.py'"
+    },
+    {
+      "case_id": "cve-2026-33017-langflow",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-33017-langflow/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-33310-intake",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-33310-intake/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-33509-pyload",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-33509-pyload/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-40162-bugsink",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-40162-bugsink/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-42352-pygeoapi",
+      "category": "mixed_case",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "blind inference baseline produced no scan_summary.json; pre-existing baseline artifacts are not allowed"
+    },
+    {
+      "case_id": "cve-2026-42359-airflow",
+      "category": "mixed_case",
+      "baseline_result": "error",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-42359-airflow/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-44018-docling",
+      "category": "mixed_case",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "Expecting ',' delimiter: line 503 column 10 (char 23577)"
+    },
+    {
+      "case_id": "cve-2026-54499-stanza",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-54499-stanza/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-54654-datamodel-code-generator",
+      "category": "mixed_case",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "blind inference baseline produced no scan_summary.json; pre-existing baseline artifacts are not allowed"
+    },
+    {
+      "case_id": "cve-2026-54655-datamodel-code-generator",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-54655-datamodel-code-generator/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-54690-datamodel-code-generator",
+      "category": "mixed_case",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-54690-datamodel-code-generator/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2023-4033-mlflow",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2023-4033-mlflow/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-14931-smolagents",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-14931-smolagents/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-1793-llama-index",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-1793-llama-index/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-49089-moneyprinterturbo",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-49089-moneyprinterturbo/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-55013-assemblyline-service-client",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-55013-assemblyline-service-client/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-67729-lmdeploy",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-67729-lmdeploy/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-67895-airflow-edge3",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-67895-airflow-edge3/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-10108-xiaomusic",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-10108-xiaomusic/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-11529-mysql-mcp-server",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-11529-mysql-mcp-server/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-22607-fickling",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-22607-fickling/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-22609-fickling",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-22609-fickling/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-23877-swingmusic",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-23877-swingmusic/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-2970-datapizza-ai",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-2970-datapizza-ai/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-31072-apscheduler",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-31072-apscheduler/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-42080-pptagent",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-42080-pptagent/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-42196-django-s3file",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-42196-django-s3file/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-44017-docling",
+      "category": "no_gap_control",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "[Errno 2] No such file or directory: '/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks/no_gap_control/cve-2026-44017-docling/manifest.json'"
+    },
+    {
+      "case_id": "cve-2026-45360-airflow",
+      "category": "no_gap_control",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "[Errno 2] No such file or directory: '/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks/no_gap_control/cve-2026-45360-airflow/manifest.json'"
+    },
+    {
+      "case_id": "cve-2026-45568-zrok",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-45568-zrok/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46338-pymdown-extensions",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-46338-pymdown-extensions/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46556-flaskbb",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-46556-flaskbb/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46607-glances",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-46607-glances/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-47103-python-statemachine",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-47103-python-statemachine/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-48818-starlette",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-48818-starlette/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-49853-tornado",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-49853-tornado/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-52726-dulwich",
+      "category": "no_gap_control",
+      "baseline_result": "finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-52726-dulwich/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2024-36039-pymysql",
+      "category": "propagation_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "[Errno 2] No such file or directory: '/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks/propagation_gap/cve-2024-36039-pymysql/source/poc/poc_cve_2024_36039_pymysql.py'"
+    },
+    {
+      "case_id": "cve-2025-10950-ml-logger",
+      "category": "propagation_gap",
+      "baseline_result": "finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-10950-ml-logger/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-10952-ml-logger",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-10952-ml-logger/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-1753-llama-index",
+      "category": "propagation_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "'NoneType' object is not subscriptable"
+    },
+    {
+      "case_id": "cve-2025-51480-onnx",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-51480-onnx/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-54381-bentoml",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-54381-bentoml/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-66040-spotipy",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-66040-spotipy/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-67511-cai",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-67511-cai/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-67644-langgraph",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-67644-langgraph/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-67720-pyrofork",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-67720-pyrofork/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-68477-langflow",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-68477-langflow/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-6853-langchain-chatchat",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2025-6853-langchain-chatchat/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-23949-jaraco-context",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-23949-jaraco-context/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-24489-gakido",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-24489-gakido/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-25580-pydantic-ai-slim",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-25580-pydantic-ai-slim/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-33057-mesop",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-33057-mesop/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-33155-deepdiff",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-33155-deepdiff/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-39306-praisonai",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-39306-praisonai/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-41140-poetry",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-41140-poetry/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-44023-docling-core",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-44023-docling-core/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-44340-praisonai",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-44340-praisonai/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-4506-mindsql",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-4506-mindsql/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-45370-python-utcp",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-45370-python-utcp/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46345-compliance-trestle",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-46345-compliance-trestle/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46439-compliance-trestle",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-46439-compliance-trestle/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-46606-glances",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-46606-glances/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-47708-stata-mcp",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-47708-stata-mcp/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-47731-ait-core",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-47731-ait-core/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-52830-fast-mcp-telegram",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-52830-fast-mcp-telegram/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-54785-gemini-bridge",
+      "category": "propagation_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "[Errno 2] No such file or directory: '/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks/propagation_gap/cve-2026-54785-gemini-bridge/source/poc/driver.py'"
+    },
+    {
+      "case_id": "cve-2026-55403-datamodel-code-generator",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-55403-datamodel-code-generator/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-57516-ray",
+      "category": "propagation_gap",
+      "baseline_result": "no_finding",
+      "final_result": "invalid_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/reports/cve-2026-57516-ray/end_to_end_report.json"
+    }
+  ]
+}

@@ -1,0 +1,611 @@
+{
+  "category": "no_gap_control",
+  "case_count": 24,
+  "evaluation_note": "Corrected 24-case report; docling/airflow reclassified to propagation_gap.",
+  "rows": [
+    {
+      "case_id": "cve-2023-4033-mlflow",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "mlflow/models/cli.py",
+        "line": 133,
+        "symbol": "input_path",
+        "expr": "input_path,"
+      },
+      "expected_sink": {
+        "file": "mlflow/utils/process.py",
+        "line": 95,
+        "callee": "subprocess.Popen",
+        "argument": "cmd",
+        "expr": "process = subprocess.Popen("
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2025-14931-smolagents",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": null,
+      "expected_sink": null,
+      "posthoc_revalidated": true
+    },
+    {
+      "case_id": "cve-2025-1793-llama-index",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "llama_index/vector_stores/clickhouse/base.py",
+        "line": 378,
+        "symbol": "ref_doc_id",
+        "expr": "def delete(self, ref_doc_id: str, **delete_kwargs: Any) -> None:"
+      },
+      "expected_sink": {
+        "file": "llama_index/vector_stores/clickhouse/base.py",
+        "line": 385,
+        "callee": "self._client.command",
+        "argument": "f\"DELETE FROM {self._config.database}.{self._config.table} WHERE doc_id='{ref_doc_id}'\"",
+        "expr": "self._client.command("
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2025-49089-moneyprinterturbo",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "app/controllers/v1/video.py",
+        "line": 269,
+        "symbol": "file_path",
+        "expr": "async def download_video(_: Request, file_path: str):"
+      },
+      "expected_sink": {
+        "file": "app/controllers/v1/video.py",
+        "line": 282,
+        "callee": "FileResponse",
+        "argument": "video_path",
+        "expr": "return FileResponse("
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2025-55013-assemblyline-service-client",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "assemblyline_service_client/task_handler.py",
+        "line": 367,
+        "symbol": "sha256",
+        "expr": "def download_file(self, sha256, sid) -> Optional[str]:"
+      },
+      "expected_sink": {
+        "file": "assemblyline_service_client/task_handler.py",
+        "line": 379,
+        "callee": "open",
+        "argument": "file_path",
+        "expr": "with open(file_path, 'wb') as f:"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2025-67729-lmdeploy",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "lmdeploy/vl/model/utils.py",
+        "line": 17,
+        "symbol": "ckpt",
+        "expr": "def load_weight_ckpt(ckpt: str) -> Dict[str, torch.Tensor]:"
+      },
+      "expected_sink": {
+        "file": "lmdeploy/vl/model/utils.py",
+        "line": 22,
+        "callee": "torch.load",
+        "argument": "ckpt",
+        "expr": "return torch.load(ckpt)"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2025-67895-airflow-edge3",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "airflow/providers/edge3/worker_api/routes/_v2_routes.py",
+        "line": 64,
+        "symbol": "body",
+        "expr": "def rpcapi_v2(body: dict[str, Any]) -> APIResponse:"
+      },
+      "expected_sink": {
+        "file": "airflow/providers/edge3/worker_api/routes/_v2_routes.py",
+        "line": 103,
+        "callee": "handler",
+        "argument": "params",
+        "expr": "output = handler(**params, session=session)"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2026-10108-xiaomusic",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "xiaomusic/api/routers/file.py",
+        "line": 10,
+        "symbol": "file_path",
+        "expr": "async def music_file(file_path: str):"
+      },
+      "expected_sink": {
+        "file": "xiaomusic/api/routers/file.py",
+        "line": 18,
+        "callee": "FileResponse",
+        "argument": "absolute_file_path",
+        "expr": "return FileResponse(absolute_file_path)"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2026-11529-mysql-mcp-server",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "src/mysql_mcp_server/server.py",
+        "line": 64,
+        "symbol": "uri",
+        "expr": "async def read_resource(uri: AnyUrl) -> str:"
+      },
+      "expected_sink": {
+        "file": "src/mysql_mcp_server/server.py",
+        "line": 79,
+        "callee": "cursor.execute",
+        "argument": "f\"SELECT * FROM {table} LIMIT 100\"",
+        "expr": "cursor.execute(f\"SELECT * FROM {table} LIMIT 100\")"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2026-22607-fickling",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "fickling/loader.py",
+        "line": 9,
+        "symbol": "file",
+        "expr": "def load("
+      },
+      "expected_sink": {
+        "file": "fickling/loader.py",
+        "line": 24,
+        "callee": "pickle.loads",
+        "argument": "pickled_data.dumps()",
+        "expr": "return pickle.loads(pickled_data.dumps(), *args, **kwargs)"
+      },
+      "posthoc_revalidated": true
+    },
+    {
+      "case_id": "cve-2026-22609-fickling",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "fickling/loader.py",
+        "line": 35,
+        "symbol": "data",
+        "expr": "def loads("
+      },
+      "expected_sink": {
+        "file": "fickling/loader.py",
+        "line": 24,
+        "callee": "pickle.loads",
+        "argument": "pickled_data.dumps()",
+        "expr": "return pickle.loads(pickled_data.dumps(), *args, **kwargs)"
+      },
+      "posthoc_revalidated": true
+    },
+    {
+      "case_id": "cve-2026-23877-swingmusic",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "src/swingmusic/api/folder.py",
+        "line": 216,
+        "symbol": "body",
+        "expr": "def list_folders(body: DirBrowserBody):"
+      },
+      "expected_sink": {
+        "file": "src/swingmusic/api/folder.py",
+        "line": 238,
+        "callee": "os.scandir",
+        "argument": "req_dir",
+        "expr": "entries = os.scandir(req_dir)"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2026-2970-datapizza-ai",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "datapizza-ai-cache/redis/datapizza/cache/redis/cache.py",
+        "line": 24,
+        "symbol": "pickled_obj",
+        "expr": "pickled_obj = self.redis.get(key)"
+      },
+      "expected_sink": {
+        "file": "datapizza-ai-cache/redis/datapizza/cache/redis/cache.py",
+        "line": 27,
+        "callee": "pickle.loads",
+        "argument": "pickled_obj",
+        "expr": "return pickle.loads(pickled_obj)  # type: ignore"
+      },
+      "posthoc_revalidated": true
+    },
+    {
+      "case_id": "cve-2026-31072-apscheduler",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "src/apscheduler/serializers/json.py",
+        "line": 9,
+        "symbol": "obj_state",
+        "expr": "def _object_hook(self, obj_state: dict[str, Any]):"
+      },
+      "expected_sink": {
+        "file": "src/apscheduler/_marshalling.py",
+        "line": 15,
+        "callee": "instance.__setstate__",
+        "argument": "state",
+        "expr": "instance.__setstate__(state)"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2026-42080-pptagent",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "pptagent/mcp_server.py",
+        "line": 288,
+        "symbol": "pptx_path",
+        "expr": "async def save_generated_slides(pptx_path: str):"
+      },
+      "expected_sink": {
+        "file": "pptagent/mcp_server.py",
+        "line": 300,
+        "callee": "self.empty_prs.save",
+        "argument": "pptx_path",
+        "expr": "self.empty_prs.save(pptx_path)"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2026-42196-django-s3file",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "s3file/middleware.py",
+        "line": 21,
+        "symbol": "paths",
+        "expr": "paths = request.POST.getlist(field_name)"
+      },
+      "expected_sink": {
+        "file": "s3file/middleware.py",
+        "line": 57,
+        "callee": "storage.open",
+        "argument": "relative_path",
+        "expr": "f = storage.open(relative_path)"
+      },
+      "posthoc_revalidated": true
+    },
+    {
+      "case_id": "cve-2026-45568-zrok",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": null,
+      "expected_sink": null,
+      "posthoc_revalidated": true
+    },
+    {
+      "case_id": "cve-2026-46338-pymdown-extensions",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "pymdownx/snippets.py",
+        "line": 26,
+        "symbol": "path",
+        "expr": "def parse_snippets(self, path):"
+      },
+      "expected_sink": {
+        "file": "pymdownx/snippets.py",
+        "line": 29,
+        "callee": "open",
+        "argument": "snippet",
+        "expr": "with open(snippet, 'r', encoding=self.encoding) as f:"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2026-46556-flaskbb",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "flaskbb/utils/helpers.py",
+        "line": 9,
+        "symbol": "url",
+        "expr": "def check_image(url: str):"
+      },
+      "expected_sink": {
+        "file": "flaskbb/utils/helpers.py",
+        "line": 6,
+        "callee": "requests.get",
+        "argument": "url",
+        "expr": "return requests.get(url, timeout=(3.05, 27), stream=True)"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2026-46607-glances",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": null,
+      "expected_sink": null,
+      "posthoc_revalidated": true
+    },
+    {
+      "case_id": "cve-2026-47103-python-statemachine",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": null,
+      "expected_sink": null,
+      "posthoc_revalidated": true
+    },
+    {
+      "case_id": "cve-2026-48818-starlette",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "starlette/staticfiles.py",
+        "line": 8,
+        "symbol": "path",
+        "expr": "def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:"
+      },
+      "expected_sink": {
+        "file": "starlette/staticfiles.py",
+        "line": 15,
+        "callee": "os.path.realpath",
+        "argument": "joined_path",
+        "expr": "full_path = os.path.realpath(joined_path)"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2026-49853-tornado",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "tornado/simple_httpclient.py",
+        "line": 6,
+        "symbol": "request",
+        "expr": "def finish(self, request, location):"
+      },
+      "expected_sink": {
+        "file": "tornado/simple_httpclient.py",
+        "line": 10,
+        "callee": "self.client.fetch",
+        "argument": "new_request",
+        "expr": "return self.client.fetch(new_request, raise_error=False)"
+      },
+      "posthoc_revalidated": false
+    },
+    {
+      "case_id": "cve-2026-52726-dulwich",
+      "predicted": "not_repair_candidate",
+      "effective": "not_repair_candidate",
+      "route": [],
+      "baseline": "finding",
+      "raw": "finding",
+      "final": "finding",
+      "closure": true,
+      "oracle_accessed": false,
+      "failures": [],
+      "trace": true,
+      "expected_source": {
+        "file": "dulwich/porcelain/submodule.py",
+        "line": 27,
+        "symbol": "path",
+        "expr": "for path, sha in iter_cached_submodules(repo.object_store, repo.head_tree):"
+      },
+      "expected_sink": {
+        "file": "dulwich/porcelain/submodule.py",
+        "line": 21,
+        "callee": "build_file_from_blob",
+        "argument": "full_path",
+        "expr": "build_file_from_blob(entry.obj, entry.mode, full_path)"
+      },
+      "posthoc_revalidated": true
+    }
+  ]
+}

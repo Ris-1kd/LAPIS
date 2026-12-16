@@ -11,7 +11,7 @@ Benchmark 共 100 个样本。类别运行时间和评估口径不同，下面�
 
 按每类当前可用运行直接相加，闭环通过 19/100（19.0%）。
 
-该总率仅作状态快照。connectivity/mixed 来自 100-case 首轮，no-gap 来自分类批次，propagation 来自 v6 新版重跑，不能作为同一协议下的论文准确率。
+connectivity 已在 PR #9 本地合并分支（含 benchmark PoC 路径修复）重新批测，19 例均有报告，结果全为 no_finding，闭环通过 0 例。mixed_case 仍引用 100-case 首轮结果。no-gap 来自分类批次，propagation 来自 v6 新版重跑。各批次时间和评估口径不同，总率只能作为当前状态快照，不能作为统一实验协议下的论文准确率。
 
 Propagation 冻结后评估为 2/30 完整匹配。评估的 source/sink 端点来自 manifest，并且作为端点提示进入了推断阶段，所以该检查不证明模型独立发现端点，也不完整评价每个中间链路。
 

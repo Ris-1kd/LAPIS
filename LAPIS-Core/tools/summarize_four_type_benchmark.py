@@ -6,6 +6,7 @@ from pathlib import Path
 
 BENCH = Path("LAPIS-Experiments/benchmarks")
 FIRST = Path("LAPIS-Experiments/reports/deepseek-first-100-blind-2026-12-14-v2/benchmark_suite_report.json")
+CONNECTIVITY = Path("LAPIS-Experiments/reports/pr-12-15-connectivity-v2-2026-12-15/benchmark_suite_report.json")
 NO_GAP = Path("LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/benchmark_suite_report.json")
 NO_GAP_POSTHOC = Path("LAPIS-Experiments/reports/deepseek-no-gap-control-2026-12-14/no_gap_control_final_summary.json")
 PROP = Path("LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/benchmark_suite_report.json")
@@ -53,10 +54,16 @@ def main():
                     "posthoc_closure_pass": sum(x.get("closure") is True for x in post_rows)}
             independent = None
         else:
-            tested = cases_in(first, category)
+            selected = CONNECTIVITY if category == "connectivity_gap" and CONNECTIVITY.is_file() else FIRST
+            suite_name = selected.parent.name
+            source_report = read(selected) if selected == CONNECTIVITY else first
+            tested = cases_in(source_report, category)
             base = {"suite": FIRST.parent.name, "tested": len(tested),
                     "closure_pass": sum(x.get("closure_accepted") is True for x in tested),
                     "result_counts": dict(Counter(x.get("final_result") for x in tested))}
+            base["suite"] = suite_name
+            if selected == CONNECTIVITY:
+                base["analyzer_revision"] = "PR #9 merged on integrate-pr-12-15, plus benchmark PoC path normalization fix"
             independent = None
         rows.append({"category": category, "benchmark_samples": benchmark_n,
                      "latest_available_run": base, "independent_evaluation": independent})
@@ -85,7 +92,7 @@ def main():
             ev_text += f"；后处理复核 {run['posthoc_closure_pass']}/{run['posthoc_reported_subset']}"
         md.append(f"| `{r['category']}` | {r['benchmark_samples']} | {run['tested']} | {run['closure_pass']} | {rate:.1%} | {ev_text} |")
     md += ["", f"按每类当前可用运行直接相加，闭环通过 {snapshot_pass}/{total}（{snapshot_pass/total:.1%}）。", "",
-           "该总率仅作状态快照。connectivity/mixed 来自 100-case 首轮，no-gap 来自分类批次，propagation 来自 v6 新版重跑，不能作为同一协议下的论文准确率。", "",
+           "connectivity 已在 PR #9 本地合并分支（含 benchmark PoC 路径修复）重新批测，19 例均有报告，结果全为 no_finding，闭环通过 0 例。mixed_case 仍引用 100-case 首轮结果。no-gap 来自分类批次，propagation 来自 v6 新版重跑。各批次时间和评估口径不同，总率只能作为当前状态快照，不能作为统一实验协议下的论文准确率。", "",
            "Propagation 冻结后评估为 2/30 完整匹配。评估的 source/sink 端点来自 manifest，并且作为端点提示进入了推断阶段，所以该检查不证明模型独立发现端点，也不完整评价每个中间链路。", "",
            "No-gap 后处理汇总覆盖 24 个样本，其中 24 个 closure 通过。当前 benchmark 类别有 26 个样本，因此另 2 个没有进入这份后处理汇总。"]
     DOC.parent.mkdir(parents=True, exist_ok=True)
