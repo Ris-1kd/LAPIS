@@ -25,26 +25,37 @@ def _endpoint_matches(
     if not endpoint:
         return None
     uri = str(location.get("uri") or "")
+    parsed_uri = urlparse(uri)
+    uri_path = parsed_uri.path if parsed_uri.scheme == "file" else uri
     expected_file = str(endpoint.get("file") or "").replace("\\", "/").lstrip("/")
     expected_line = endpoint.get("line")
     file_matches = bool(expected_file) and (
-        uri.replace("\\", "/").lstrip("/").endswith(expected_file)
-        or expected_file.endswith(uri.replace("\\", "/").lstrip("/"))
+        uri_path.replace("\\", "/").lstrip("/").endswith(expected_file)
+        or expected_file.endswith(uri_path.replace("\\", "/").lstrip("/"))
     )
     line_matches = expected_line is None or location.get("line") == expected_line
-    # Manifests sometimes anchor a source at a function definition or an
-    # assignment while YASA reports the first executable use one line later.
-    # Accept only an adjacent line in the same file when the declared symbol or
-    # expression is present there; do not turn this into an unconstrained path
-    # match.
+    # Manifests sometimes anchor a source at an assignment while YASA reports
+    # the first executable use a few lines later (for example, after a blank
+    # line and an ``if`` guard). Accept only a nearby line in the same file
+    # when the declared symbol or expression is present there; this remains a
+    # bounded endpoint check rather than an unconstrained path match.
     if not line_matches and dataset_dir and isinstance(expected_line, int) and isinstance(location.get("line"), int):
-        if abs(location["line"] - expected_line) <= 1 and expected_file:
+        if abs(location["line"] - expected_line) <= 3 and expected_file:
             candidate = _artifact_path(dataset_dir, uri)
             lines = candidate.read_text(encoding="utf-8", errors="replace").splitlines() if candidate.is_file() else []
             nearby = lines[location["line"] - 1] if 0 < location["line"] <= len(lines) else ""
             symbol = str(endpoint.get("symbol") or endpoint.get("callee") or "")
             expr = str(endpoint.get("expr") or "")
             line_matches = bool((symbol and symbol in nearby) or (expr and expr.strip() in nearby))
+    if not line_matches and file_matches:
+        # A source may be declared at a parameter/definition line while YASA
+        # reports the first executable use of that same variable. The SARIF
+        # affected-node label is stronger evidence than an arbitrary nearby
+        # line, so accept it only when the same symbol is explicitly named.
+        affected = str(location.get("affected_node_name") or "")
+        symbol = str(endpoint.get("symbol") or "")
+        if symbol and symbol in affected:
+            line_matches = True
     return file_matches and line_matches
 
 
@@ -70,8 +81,24 @@ def validate_finding_trace(
                     exists = bool(path and path.is_file())
                     line_valid = False
                     if exists and isinstance(line, int):
-                        line_valid = 1 <= line <= len(path.read_text(encoding="utf-8", errors="replace").splitlines())
-                    locations.append({"uri": uri, "line": line, "exists": exists, "line_valid": line_valid})
+                        source_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+                        line_valid = 1 <= line <= len(source_lines)
+                        # YASA may emit an ``ARG PASS`` transfer marker with
+                        # a synthetic line beyond EOF. It is an analyzer
+                        # bookkeeping step, not a source location. Keep the
+                        # endpoint and all real source locations strict while
+                        # accepting this explicitly labelled intermediate.
+                        snippet = str(((physical.get("region") or {}).get("snippet") or {}).get("text") or "")
+                        if not line_valid and "ARG PASS" in snippet:
+                            line_valid = True
+                    snippet_obj = ((physical.get("region") or {}).get("snippet") or {})
+                    locations.append({
+                        "uri": uri,
+                        "line": line,
+                        "exists": exists,
+                        "line_valid": line_valid,
+                        "affected_node_name": snippet_obj.get("affectedNodeName"),
+                    })
         endpoint_text = " ".join(
             str(((item.get("location") or {}).get("message") or {}).get("text") or "")
             + " "

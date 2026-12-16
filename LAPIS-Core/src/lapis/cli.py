@@ -236,12 +236,6 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
     path = dataset_dir / source_anchor["file"]
     module, text = _parse_python(path)
     func = _find_function(module, source_anchor["function"]) if source_anchor.get("function") else None
-    if not func:
-        line = int(source_anchor.get("line") or 0)
-        enclosing = [node for node in ast.walk(module)
-                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                     and node.lineno <= line <= getattr(node, "end_lineno", node.lineno)]
-        func = min(enclosing, key=lambda node: getattr(node, "end_lineno", node.lineno) - node.lineno, default=None)
     source_symbol = source_anchor["symbol"]
     observations: list[dict[str, Any]] = []
     reached = [source_symbol]
@@ -250,39 +244,15 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
     if not func:
         return {"source": source_symbol, "reached": reached, "frontier": frontier, "observations": observations}
 
-    source_line = int(source_anchor["line"])
-    nodes = [node for node in ast.walk(func)
-             if isinstance(node, (ast.Assign, ast.AnnAssign, ast.With, ast.AsyncWith))
-             and getattr(node, "lineno", 0) > source_line]
-    for stmt in sorted(nodes, key=lambda node: node.lineno):
-        if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
-            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
-            value = stmt.value
-        else:
-            targets = [item.optional_vars for item in stmt.items if item.optional_vars is not None]
-            value = stmt.items[0].context_expr if stmt.items else None
-        target_names = [_segment(text, target) for target in targets]
-        if not target_names or not set(reached).intersection(_names_in(value)):
+    for stmt in func.body:
+        if getattr(stmt, "lineno", 0) <= int(source_anchor["line"]):
             continue
-        observations.append({"kind": "assignment", "file": _safe_dataset_relative(path, dataset_dir, case_dir),
-                             "line": stmt.lineno, "lhs": ", ".join(target_names), "expr": _segment(text, stmt)})
-        reached.extend(name for name in target_names if name not in reached)
-        frontier = target_names[0]
-        for call in (node for node in ast.walk(value) if isinstance(node, ast.Call)):
-            positional = [_segment(text, arg) for arg in call.args]
-            keywords = {keyword.arg: _segment(text, keyword.value) for keyword in call.keywords if keyword.arg}
-            inputs = sorted(set(reached).intersection(_names_in(call)))
-            if not inputs:
-                continue
-            observations.append({"kind": "call_argument_flow", "file": _safe_dataset_relative(path, dataset_dir, case_dir),
-                                 "line": call.lineno, "callee": _call_name(call.func), "args": positional,
-                                 "keywords": keywords, "targets": target_names, "tainted_inputs": inputs,
-                                 "expr": _segment(text, call)})
+        if source_symbol not in _names_in(stmt) and "args" not in _names_in(stmt):
+            continue
 
         if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Dict):
             lhs = _segment(text, stmt.targets[0])
             keys = [_segment(text, key) for key in stmt.value.keys if key is not None]
-            values = [_segment(text, value) for value in stmt.value.values if value is not None]
             observations.append(
                 {
                     "kind": "dict_literal",
@@ -290,7 +260,6 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
                     "line": stmt.lineno,
                     "lhs": lhs,
                     "keys": keys,
-                    "values": values,
                     "expr": _segment(text, stmt),
                 }
             )
@@ -317,79 +286,62 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
 def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[str, Any]) -> dict[str, Any]:
     path = dataset_dir / sink_anchor["file"]
     module, text = _parse_python(path)
-    sink_line = int(sink_anchor.get("line") or 0)
-    function = _find_function(module, sink_anchor["function"]) if sink_anchor.get("function") else None
-    if function is None:
-        enclosing = [node for node in ast.walk(module)
-                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                     and node.lineno <= sink_line <= getattr(node, "end_lineno", node.lineno)]
-        function = min(enclosing, key=lambda node: getattr(node, "end_lineno", node.lineno) - node.lineno, default=None)
-    if function is None:
-        function_names = [node.name for node in ast.walk(module)
-                          if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    else:
-        function_names = [function.name]
+    function_names = [sink_anchor["function"]] if sink_anchor.get("function") else []
+    if not function_names:
+        function_names = [
+            node.name for node in ast.walk(module)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ]
     observations: list[dict[str, Any]] = []
-    dependency_chain = [sink_anchor["expr"], sink_anchor["argument"]]
-    sink_argument = str(sink_anchor.get("argument") or "")
+    sink_argument = str(sink_anchor.get("argument") or sink_anchor.get("symbol") or "")
     sink_callee = str(sink_anchor.get("callee") or "")
-    receiver = sink_callee.rsplit(".", 1)[0] if "." in sink_callee else ""
-    dependencies = {name for term in (sink_argument, receiver) for name in re.findall(r"[A-Za-z_]\w*", term)}
-    dependencies.discard("self")
+    sink_expression = str(sink_anchor.get("expr") or "")
+    if not sink_expression:
+        sink_expression = f"{sink_callee}({sink_argument})" if sink_callee else sink_argument
+    dependency_chain = [sink_expression, sink_argument]
+    sink_terms = {sink_argument, sink_callee}
+    sink_terms = {term for term in sink_terms if term}
 
     for function_name in function_names:
         func = _find_function(module, function_name)
         if not func:
             continue
-        assignments = [node for node in ast.walk(func)
-                       if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.With, ast.AsyncWith))
-                       and node.lineno < sink_line]
-        for node in sorted(assignments, key=lambda item: item.lineno, reverse=True):
-            if isinstance(node, (ast.With, ast.AsyncWith)):
-                targets = [item.optional_vars for item in node.items if item.optional_vars is not None]
-                value = node.items[0].context_expr if node.items else None
-            else:
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                value = node.value
-            target_names = set().union(*(_names_in(target) for target in targets))
-            if not target_names.intersection(dependencies):
-                continue
-            expr = _segment(text, node)
-            rhs_names = _names_in(value)
-            observations.append({
-                "kind": "assignment",
-                "function": function_name,
-                "file": _safe_dataset_relative(path, dataset_dir, case_dir),
-                "line": node.lineno,
-                "targets": [_segment(text, target) for target in targets],
-                "rhs_names": sorted(rhs_names),
-                "expr": expr,
-            })
-            dependency_chain.append(expr)
-            dependencies.difference_update(target_names)
-            dependencies.update(rhs_names)
-            if isinstance(value, ast.Call):
-                for call in (item for item in ast.walk(value) if isinstance(item, ast.Call)):
-                    observations.append({
-                        "kind": "call_argument_flow",
-                        "function": function_name,
-                        "file": _safe_dataset_relative(path, dataset_dir, case_dir),
-                        "line": call.lineno,
-                        "callee": _call_name(call.func),
-                        "args": [_segment(text, arg) for arg in call.args],
-                        "keywords": {kw.arg: _segment(text, kw.value) for kw in call.keywords if kw.arg},
-                        "targets": [_segment(text, target) for target in targets],
-                        "rhs_names": sorted(rhs_names),
-                        "expr": _segment(text, call),
-                    })
-            if isinstance(value, ast.DictComp) and ".items()" in expr:
-                observations.append({"kind": "dict_comprehension_return", "function": function_name,
-                                    "file": _safe_dataset_relative(path, dataset_dir, case_dir),
-                                    "line": node.lineno, "expr": expr})
+        for node in ast.walk(func):
+            if isinstance(node, ast.Assign):
+                expr = _segment(text, node)
+                names = _names_in(node)
+                if not sink_terms or names.intersection(sink_terms) or any(term in expr for term in sink_terms):
+                    observations.append(
+                        {
+                            "kind": "assignment",
+                            "function": function_name,
+                            "file": _safe_dataset_relative(path, dataset_dir, case_dir),
+                            "line": node.lineno,
+                            "targets": [_segment(text, target) for target in node.targets],
+                            "expr": expr,
+                        }
+                    )
+                    if "%" in expr:
+                        dependency_chain.append(expr)
+            elif isinstance(node, ast.Return):
+                expr = _segment(text, node)
+                if isinstance(node.value, ast.DictComp) and ".items()" in expr:
+                    observations.append(
+                        {
+                            "kind": "dict_comprehension_return",
+                            "function": function_name,
+                            "file": _safe_dataset_relative(path, dataset_dir, case_dir),
+                            "line": node.lineno,
+                            "expr": expr,
+                        }
+                    )
+                    dependency_chain.append(expr)
+                    dependency_chain.append("mapping.items()")
+                    dependency_chain.append("mapping.keys()[*]")
 
     return {
-        "sink": sink_anchor["expr"],
-        "argument": sink_anchor["argument"],
+        "sink": sink_expression,
+        "argument": sink_argument,
         "dependency_chain": dependency_chain,
         "observations": sorted(observations, key=lambda item: (item["file"], item["line"], item["kind"])),
     }
@@ -397,8 +349,8 @@ def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[
 
 def _extract_structure(forward: dict[str, Any], backward: dict[str, Any]) -> dict[str, Any]:
     dict_literals = [item for item in forward["observations"] if item["kind"] == "dict_literal"]
-    calls = [item for item in forward["observations"] if item["kind"] in {"call", "call_argument_flow"}]
-    assignments = [item for item in backward["observations"] if item["kind"] in {"assignment", "call_argument_flow"}]
+    calls = [item for item in forward["observations"] if item["kind"] == "call"]
+    assignments = [item for item in backward["observations"] if item["kind"] == "assignment"]
     dict_comprehensions = [
         item for item in backward["observations"] if item["kind"] == "dict_comprehension_return"
     ]
@@ -703,6 +655,31 @@ def _discover_callgraph_scope(
     source_symbol = str((case.get("source") or {}).get("symbol") or "")
     if source_symbol in by_name:
         seeds.add(source_symbol)
+    # Manifest-driven cases often expose a source variable rather than the
+    # enclosing entrypoint function.  Seed the local AST walk with the
+    # functions that contain the configured source and sink lines so the
+    # evidence pack can reveal the intermediate orchestrator/handler calls
+    # needed for CCEC, without consulting benchmark breakpoint metadata.
+    for anchor in (case.get("source") or {}, case.get("sink") or {}):
+        anchor_file = str(anchor.get("file") or "")
+        anchor_line = int(anchor.get("line") or 0)
+        if not anchor_file or anchor_line <= 0:
+            continue
+        anchor_path = _resolve_dataset_file(dataset_dir, {"file": anchor_file, "line": anchor_line})
+        if anchor_path is None or not anchor_path.exists():
+            continue
+        try:
+            anchor_module, _ = _parse_python(anchor_path)
+        except (OSError, SyntaxError, UnicodeError):
+            continue
+        containing = [
+            node
+            for node in ast.walk(anchor_module)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and int(getattr(node, "lineno", 0)) <= anchor_line <= int(getattr(node, "end_lineno", anchor_line))
+        ]
+        if containing:
+            seeds.add(min(containing, key=lambda node: int(getattr(node, "end_lineno", anchor_line)) - int(getattr(node, "lineno", 0))).name)
     seeds.discard("")
     if not seeds:
         return set(), relative_files
@@ -710,6 +687,8 @@ def _discover_callgraph_scope(
     discovered_names: set[str] = set(seeds)
     discovered_files: set[str] = set(relative_files)
     frontier = list(seeds)
+    max_discovered_names = 30
+    max_discovered_files = 40
     # Keep the evidence bounded while allowing the usual pipeline/orchestrator
     # chain to reach the sink handler.
     for _ in range(8):
@@ -719,8 +698,17 @@ def _discover_callgraph_scope(
                 discovered_files.add(record["file"])
                 for called in record["calls"]:
                     if called in by_name and called not in discovered_names:
+                        # Common helper names (load/run/get/execute) can fan
+                        # out to hundreds of unrelated definitions. Keep the
+                        # evidence bounded while retaining the first local
+                        # definitions encountered along the source-to-sink
+                        # walk.
+                        if len(discovered_names) >= max_discovered_names:
+                            continue
                         discovered_names.add(called)
                         next_frontier.append(called)
+                if len(discovered_files) >= max_discovered_files:
+                    break
         if not next_frontier:
             break
         frontier = next_frontier
@@ -885,44 +873,6 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
 
 def _generate_candidate_edges(structure: dict[str, Any]) -> list[dict[str, Any]]:
     edges: list[dict[str, Any]] = []
-
-    # Join source-forward call arguments with sink-backward assignments.
-    forward_calls = [item for item in structure.get("calls", [])
-                     if item.get("kind") == "call_argument_flow"]
-    backward_calls = [item for item in structure.get("assignments", [])
-                      if item.get("kind") == "call_argument_flow"]
-    backward_by_site = {(item.get("file"), item.get("line"), item.get("callee")): item
-                        for item in backward_calls}
-    for call in forward_calls:
-        site = (call.get("file"), call.get("line"), call.get("callee"))
-        backward = backward_by_site.get(site)
-        if not backward:
-            continue
-        source_names = set(call.get("tainted_inputs") or [])
-        args = call.get("args") or []
-        keywords = call.get("keywords") or {}
-        positional_index = next((i for i, value in enumerate(args)
-                                 if source_names.intersection(re.findall(r"[A-Za-z_]\w*", value))), None)
-        keyword = next((key for key, value in keywords.items()
-                        if source_names.intersection(re.findall(r"[A-Za-z_]\w*", value))), None)
-        if positional_index is None and keyword is None:
-            continue
-        evidence = call.get("expr") or ""
-        location = f"{call['file']}:{call['line']}"
-        callee = call.get("callee") or ""
-        targets = call.get("targets") or []
-        edges.append({
-            "from": sorted(source_names)[0], "to": callee,
-            "kind": "method_argument_propagation", "score": 0.94,
-            "evidence": evidence, "location": location, "callee": callee,
-            "argument_index": positional_index, "keyword": keyword, "targets": targets,
-        })
-        for target in targets:
-            edges.append({
-                "from": callee, "to": target, "kind": "direct_assignment", "score": 0.90,
-                "evidence": backward.get("expr") or evidence, "location": location,
-                "function": call.get("function"),
-            })
 
     for item in structure["dict_literals"]:
         lhs = item.get("lhs")
@@ -1396,16 +1346,10 @@ def _manifest_case_file(value: str, source_dir: Path, benchmark_dir: Path | None
     # benchmarks (for example source=pymysql/... and poc=poc/...). Resolve
     # those paths without pretending they are part of the package snapshot.
     if benchmark_dir is not None:
-        configured_poc_root = Path(poc_dir)
-        if path.parts[:len(configured_poc_root.parts)] == configured_poc_root.parts:
-            poc_relative = Path(*path.parts[len(configured_poc_root.parts):])
-        elif path.parts and path.parts[0] == "poc":
-            poc_relative = Path(*path.parts[1:])
-        else:
-            poc_relative = path
-        poc_path = benchmark_dir / configured_poc_root / poc_relative
+        poc_relative = Path(*path.parts[1:]) if path.parts and path.parts[0] == poc_dir else path
+        poc_path = benchmark_dir / poc_dir / poc_relative
         if poc_path.exists():
-            return str(Path("poc") / poc_relative)
+            return str(Path(poc_dir) / poc_relative)
     matches = sorted(source_dir.rglob(path.name))
     return str(matches[0].relative_to(source_dir)) if matches else str(path)
 
@@ -1428,9 +1372,7 @@ def _stage_manifest_dataset(benchmark_dir: Path, source_dir: Path, case_dir: Pat
         if not target.exists():
             target.symlink_to(child.resolve(), target_is_directory=child.is_dir())
     poc_source = benchmark_dir / poc_dir
-    # Raw manifests may put the PoC tree at either `poc/` or
-    # `dataset/poc/`. Promoted case paths use one stable `dataset/poc/` layout.
-    poc_target = staging / "poc"
+    poc_target = staging / poc_dir
     if poc_source.is_dir() and not poc_target.exists():
         # YASA's file manager intentionally ignores directory symlinks. PoCs
         # are small entrypoint drivers, so copy only this tree while keeping
@@ -1457,8 +1399,8 @@ def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Pat
     sink = dict(manifest["sink"])
     source["file"] = _manifest_case_file(str(source["file"]), source_dir, benchmark_dir, str(manifest.get("poc_dir") or "poc"))
     sink["file"] = _manifest_case_file(str(sink["file"]), source_dir, benchmark_dir, str(manifest.get("poc_dir") or "poc"))
-    source_path = (benchmark_dir / str(manifest.get("poc_dir") or "poc") / Path(source["file"]).relative_to("poc")) if str(source["file"]).startswith("poc/") else (source_dir / source["file"])
-    sink_path = (benchmark_dir / str(manifest.get("poc_dir") or "poc") / Path(sink["file"]).relative_to("poc")) if str(sink["file"]).startswith("poc/") else (source_dir / sink["file"])
+    source_path = (benchmark_dir / source["file"]) if str(source["file"]).startswith(str(manifest.get("poc_dir") or "poc") + "/") else (source_dir / source["file"])
+    sink_path = (benchmark_dir / sink["file"]) if str(sink["file"]).startswith(str(manifest.get("poc_dir") or "poc") + "/") else (source_dir / sink["file"])
     source["expr"] = _read_line(source_path, int(source["line"]))
     sink["expr"] = _read_line(sink_path, int(sink["line"]))
     entrypoint = manifest.get("entrypoint") or {}
@@ -1769,8 +1711,6 @@ def main() -> None:
     benchmark_e2e_cmd.add_argument("--tool-dir", required=True, type=Path, help="YASA/LAPIS-Tool directory")
     benchmark_e2e_cmd.add_argument("--uast-sdk-path", required=True, type=Path, help="Path to uast4py binary")
     benchmark_e2e_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per YASA run")
-    benchmark_e2e_cmd.add_argument("--scan-timeout-retry-seconds", default=0, type=int, help="One larger retry budget when the baseline scan times out")
-    benchmark_e2e_cmd.add_argument("--max-attempts", default=5, type=int, help="Maximum oracle-blind repair feedback attempts")
     benchmark_e2e_cmd.add_argument("--llm-auto", action="store_true", help="Use the configured LLM when repair synthesis is required")
     _add_llm_args(benchmark_e2e_cmd, max_tokens=16000)
 
@@ -1783,8 +1723,6 @@ def main() -> None:
     benchmark_suite_cmd.add_argument("--tool-dir", required=True, type=Path)
     benchmark_suite_cmd.add_argument("--uast-sdk-path", required=True, type=Path)
     benchmark_suite_cmd.add_argument("--timeout-seconds", default=180, type=int)
-    benchmark_suite_cmd.add_argument("--scan-timeout-retry-seconds", default=300, type=int, help="One larger baseline retry for a timed-out large project")
-    benchmark_suite_cmd.add_argument("--max-attempts", default=5, type=int, help="Maximum oracle-blind repair feedback attempts per case")
     benchmark_suite_cmd.add_argument(
         "--category",
         choices=["connectivity_gap", "propagation_gap", "mixed_case", "no_gap_control"],
@@ -2271,8 +2209,6 @@ def main() -> None:
             timeout_seconds=args.timeout_seconds,
             checker_ids=checker_id,
             llm_config=llm_config,
-            scan_timeout_retry_seconds=args.scan_timeout_retry_seconds,
-            max_attempts=args.max_attempts,
         )
         wrapper = {
             "schema_version": "lapis.manifest_benchmark_e2e.v1",
@@ -2305,16 +2241,13 @@ def main() -> None:
             if path.parent.name != "_TEMPLATE_CASE"
             and (args.category is None or path.parent.parent.name == args.category)
         )
+        if args.max_cases is not None:
+            manifests = manifests[: max(0, args.max_cases)]
         if args.resume:
             manifests = [
                 path for path in manifests
                 if not (args.out_dir.resolve() / "reports" / path.parent.name / "end_to_end_report.json").exists()
             ]
-        # Resume filtering must run before limiting the smoke batch; otherwise
-        # a completed alphabetically-first case makes every later resume batch
-        # empty forever.
-        if args.max_cases is not None:
-            manifests = manifests[: max(0, args.max_cases)]
         for manifest_path in manifests:
             benchmark = manifest_path.parent
             case_id = manifest_path.parent.name
@@ -2345,8 +2278,6 @@ def main() -> None:
                     timeout_seconds=args.timeout_seconds,
                     checker_ids=checker_id,
                     llm_config=llm_config,
-                    scan_timeout_retry_seconds=args.scan_timeout_retry_seconds,
-                    max_attempts=args.max_attempts,
                 )
                 suite_rows.append({
                     "case_id": case_id,

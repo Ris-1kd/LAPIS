@@ -1,10 +1,11 @@
 import os
+import urllib.error
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from lapis.llm import config_from_env, write_local_llm_config
+from lapis.llm import LLMConfig, _post_json, config_from_env, write_local_llm_config
 
 
 class LocalLLMConfigTests(TestCase):
@@ -48,3 +49,49 @@ class LocalLLMConfigTests(TestCase):
                     base_url="https://example.test/v1",
                     model="gpt-5",
                 )
+
+    def test_retries_directly_when_configured_proxy_times_out(self) -> None:
+        direct_response = MagicMock()
+        direct_response.__enter__.return_value = direct_response
+        direct_response.read.return_value = b'{"choices": []}'
+        direct_opener = MagicMock()
+        direct_opener.open.return_value = direct_response
+        config = LLMConfig(api_key="test-key", base_url="https://example.test/v1", model="gpt-5")
+
+        with patch(
+            "lapis.llm.urllib.request.urlopen",
+            side_effect=urllib.error.URLError(TimeoutError("proxy timed out")),
+        ), patch("lapis.llm.urllib.request.getproxies", return_value={"https": "http://stale-proxy:7897"}), patch(
+            "lapis.llm.urllib.request.proxy_bypass", return_value=False
+        ), patch("lapis.llm.urllib.request.build_opener", return_value=direct_opener) as build_opener:
+            response = _post_json(
+                "https://example.test/v1/chat/completions",
+                {"model": "gpt-5"},
+                config,
+            )
+
+        self.assertEqual(response, {"choices": []})
+        build_opener.assert_called_once()
+        direct_opener.open.assert_called_once()
+
+    def test_retries_via_resolved_ip_when_direct_https_also_times_out(self) -> None:
+        config = LLMConfig(api_key="test-key", base_url="https://example.test/v1", model="gpt-5")
+        direct_opener = MagicMock()
+        direct_opener.open.side_effect = urllib.error.URLError(TimeoutError("direct timed out"))
+
+        with patch(
+            "lapis.llm.urllib.request.urlopen",
+            side_effect=urllib.error.URLError(TimeoutError("proxy timed out")),
+        ), patch("lapis.llm.urllib.request.getproxies", return_value={"https": "http://stale-proxy:7897"}), patch(
+            "lapis.llm.urllib.request.proxy_bypass", return_value=False
+        ), patch("lapis.llm.urllib.request.build_opener", return_value=direct_opener), patch(
+            "lapis.llm._post_json_via_resolved_ip", return_value={"choices": []}
+        ) as resolved_ip:
+            response = _post_json(
+                "https://example.test/v1/chat/completions",
+                {"model": "gpt-5"},
+                config,
+            )
+
+        self.assertEqual(response, {"choices": []})
+        resolved_ip.assert_called_once()

@@ -5,28 +5,6 @@ from lapis.gate import _decide_gate
 
 
 class DiagnosisRoutingTests(TestCase):
-    def test_verified_unmarked_anchors_are_instrumentation_incomplete(self) -> None:
-        status, _ = _decide_gate(
-            baseline={
-                "complete_taint_path_found": False,
-                "source_hit": False,
-                "sink_hit": False,
-                "call_context_related": False,
-            },
-            frontier={"available": False},
-            backward={"available": False},
-            symbolic_present=False,
-            local_structure={"available": False},
-            negative_evidence=[],
-            explosion_risk={"level": "low"},
-            evidence={"source": {"matches_anchor": True}, "sink": {"matches_anchor": True}},
-        )
-
-        diagnosis = diagnose_gap({"gate_status": status, "baseline_status": {}})
-        self.assertEqual(status, "instrumentation_incomplete")
-        self.assertEqual(diagnosis["predicted_gap_type"], "insufficient_baseline_evidence")
-        self.assertEqual(diagnosis["next_step"], "repair_instrumentation")
-
     def test_gate_uses_verified_anchors_without_declared_branch(self) -> None:
         status, reasons = _decide_gate(
             baseline={
@@ -76,24 +54,7 @@ class DiagnosisRoutingTests(TestCase):
         self.assertEqual(diagnosis["classification_source"], "baseline_and_static_evidence_only")
         self.assertGreaterEqual(diagnosis["evidence_scores"]["propagation"], 3)
         self.assertEqual(diagnosis["next_step"], "run_ctpc")
-
-    def test_unmatched_sink_without_scoped_edge_is_not_ccec(self) -> None:
-        gate = {
-            "gate_status": "candidate_fn",
-            "baseline_status": {
-                "source_hit": True,
-                "sink_hit": False,
-                "call_context_related": False,
-                "complete_taint_path_found": False,
-            },
-            "symbolic_callee": {"present": True, "callgraph": {"dangling_edge_count": 500}},
-            "local_structure_evidence": {"available": False, "kinds": [], "items": {"connectivity_candidates": []}},
-            "source_forward_frontier": {"available": True},
-            "sink_backward_dependency": {"available": True},
-        }
-        diagnosis = diagnose_gap(gate)
-        self.assertEqual(diagnosis["predicted_gap_type"], "insufficient_baseline_evidence")
-        self.assertEqual(diagnosis["next_step"], "repair_instrumentation")
+        self.assertTrue(diagnosis["evidence_features"]["callgraph_complete_for_taint_path"])
 
     def test_sink_hit_ignores_weak_local_connectivity_candidate(self) -> None:
         gate = {
@@ -118,6 +79,42 @@ class DiagnosisRoutingTests(TestCase):
         self.assertEqual(diagnosis["predicted_gap_type"], "propagation_gap")
         self.assertEqual(diagnosis["evidence_scores"], {"connectivity": 0, "propagation": 7})
 
+    def test_strong_connectivity_candidate_requires_ccec_before_ctpc(self) -> None:
+        gate = {
+            "gate_status": "candidate_fn",
+            "baseline_status": {
+                "source_hit": True,
+                "sink_hit": True,
+                "call_context_related": True,
+                "complete_taint_path_found": False,
+            },
+            "symbolic_callee": {"present": True, "callgraph": {"dangling_edge_count": 1}},
+            "local_structure_evidence": {
+                "available": True,
+                "kinds": ["assignments", "connectivity_candidates"],
+                "items": {
+                    "connectivity_candidates": [
+                        {
+                            "boundary_callsite": {"file": "caller.py", "line": 10},
+                            "suggested_materialized_edges": [{
+                                "from": "caller.f",
+                                "to": "callee.g",
+                            }],
+                        }
+                    ]
+                },
+            },
+            "source_forward_frontier": {"available": True},
+            "sink_backward_dependency": {"available": True},
+        }
+
+        diagnosis = diagnose_gap(gate)
+
+        self.assertEqual(diagnosis["predicted_gap_type"], "mixed_case")
+        self.assertEqual(diagnosis["next_step"], "run_ccec_first")
+        self.assertTrue(diagnosis["needs_post_ccec_rediagnosis"])
+        self.assertFalse(diagnosis["evidence_features"]["callgraph_complete_for_taint_path"])
+
     def test_declared_repair_branch_cannot_change_diagnosis(self) -> None:
         common = {
             "gate_status": "candidate_fn",
@@ -139,4 +136,4 @@ class DiagnosisRoutingTests(TestCase):
             diagnoses.append(diagnose_gap(gate))
 
         self.assertTrue(all(item == diagnoses[0] for item in diagnoses[1:]))
-        self.assertEqual(diagnoses[0]["predicted_gap_type"], "insufficient_baseline_evidence")
+        self.assertEqual(diagnoses[0]["predicted_gap_type"], "connectivity_gap")

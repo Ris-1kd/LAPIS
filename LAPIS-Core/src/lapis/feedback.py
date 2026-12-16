@@ -68,23 +68,6 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
     scoped = structure.get("scoped_function_evidence") or {}
     obligations: list[dict[str, Any]] = []
     top_kinds = {str(edge.get("kind")) for edge in evidence.get("top_k_edges") or [] if edge.get("kind")}
-    for edge in evidence.get("top_k_edges") or []:
-        if edge.get("kind") == "method_argument_propagation":
-            obligation = {
-                "pattern": "method_argument_propagation",
-                "callee": edge.get("callee"),
-                "from": edge.get("from"),
-                "to": edge.get("to"),
-                "reason": "blind source-forward and sink-backward slices converge on this call argument",
-            }
-            if edge.get("keyword"):
-                obligation["keyword"] = edge["keyword"]
-            else:
-                obligation["argument_index"] = edge.get("argument_index")
-            obligations.append(obligation)
-        elif edge.get("kind") == "direct_assignment":
-            obligations.append({"pattern": "direct_assignment", "from": edge.get("from"),
-                                "to": edge.get("to"), "reason": "observed result binding lies on the sink backward slice"})
     if "dict_literal_key" in top_kinds or structure.get("dict_literals"):
         obligations.append({"pattern": "dict_literal_key", "reason": "tainted expression occurs as a dictionary key"})
     dict_comprehensions = scoped.get("dict_comprehensions") or []
@@ -171,6 +154,81 @@ def build_runtime_feedback(
         }
         if evidence is not None:
             result_payload["static_obligations"] = derive_pattern_obligations(evidence, repair_kind)
+            structure = evidence.get("local_structure_evidence") or {}
+            candidates = structure.get("connectivity_candidates") or (structure.get("items") or {}).get("connectivity_candidates") or []
+            source_file = str((evidence.get("source") or {}).get("file") or "")
+            contract_callsites = {
+                str(edge.get("boundary_callsite") or edge.get("callsite") or "")
+                for edge in (contract or {}).get("candidate_edges", []) or []
+            }
+            missing_source_candidates = []
+            for candidate in candidates:
+                boundary = candidate.get("boundary_callsite") or {}
+                boundary_file = str(boundary.get("file") or "")
+                boundary_key = f"{boundary_file}:{boundary.get('line')}"
+                if source_file and boundary_file != source_file:
+                    continue
+                if any(boundary_key in callsite for callsite in contract_callsites):
+                    continue
+                missing_source_candidates.append({
+                    "boundary_callsite": boundary,
+                    "suggested_materialized_edges": (candidate.get("suggested_materialized_edges") or [])[:3],
+                    "sink_reaching_definitions": (candidate.get("sink_reaching_definitions") or [])[:2],
+                })
+                if len(missing_source_candidates) >= 8:
+                    break
+            if missing_source_candidates:
+                result_payload["unmaterialized_source_candidates"] = missing_source_candidates
+            # A source-rooted candidate can expose the next helper call in its
+            # sink_path even when that helper is in another module.  Feed that
+            # bridge back explicitly; otherwise the model may repeatedly pick
+            # unrelated same-name helpers and leave the taint frontier short
+            # of the real sink path.
+            source_path_terms = {
+                str(term)
+                for candidate in candidates
+                if (candidate.get("boundary_callsite") or {}).get("file") == source_file
+                for definition in (candidate.get("sink_reaching_definitions") or [])
+                for term in (definition.get("sink_path") or [])
+            }
+            bridge_candidates = []
+            for candidate in candidates:
+                boundary = candidate.get("boundary_callsite") or {}
+                if boundary.get("file") == source_file:
+                    continue
+                expressions = {
+                    str(boundary.get("expr") or ""),
+                    str(boundary.get("callee_symbol") or ""),
+                }
+                compact_terms = ["".join(str(term).split()) for term in source_path_terms]
+                if not any(
+                    expression and (
+                        "".join(expression.split()) in term
+                        or term in "".join(expression.split())
+                    )
+                    for expression in expressions
+                    for term in compact_terms
+                ):
+                    continue
+                bridge_candidates.append({
+                    "boundary_callsite": boundary,
+                    "suggested_materialized_edges": (candidate.get("suggested_materialized_edges") or [])[:3],
+                    "sink_reaching_definitions": (candidate.get("sink_reaching_definitions") or [])[:2],
+                })
+            bridge_candidates.sort(
+                key=lambda item: (
+                    0 if any(
+                        "".join(str((item.get("boundary_callsite") or {}).get(key) or "").split()) == "".join(str(term).split())
+                        for key in ("expr", "callee_symbol")
+                        for term in source_path_terms
+                    ) else 1,
+                    str((item.get("boundary_callsite") or {}).get("file") or ""),
+                    int((item.get("boundary_callsite") or {}).get("line") or 0),
+                )
+            )
+            bridge_candidates = bridge_candidates[:4]
+            if bridge_candidates:
+                result_payload["unmaterialized_bridge_candidates"] = bridge_candidates
         return result_payload
 
     diagnostics = _jsonl(report_dir / "lapis-ctpc-diagnostics.jsonl")
@@ -233,6 +291,9 @@ def build_revision_prompt(base_prompt: str, previous: dict[str, Any], feedback: 
         + "\n```\n\nRevision rules:\n"
         + "- Preserve an edge only when runtime evidence shows that it materialized, is supported by static evidence, and advanced the source-to-sink frontier.\n"
         + "- Remove or revise boundaries/patterns that did not materialize.\n"
+        + "- When `unmaterialized_source_candidates` is present, add the evidence-backed source-rooted boundary edges it lists; do not keep only a downstream helper edge.\n"
+        + "- When `unmaterialized_bridge_candidates` is present, add the listed immediate helper boundary from the source candidate's sink_path before adding downstream same-name helpers.\n"
+        + "- If a structural rejection names target/effect consistency, make `callee`, `target`, and every add_call_edge effect `to` identical before returning the replacement.\n"
         + "- Repair only the first runtime-supported gap; do not add a direct or virtual source-to-sink shortcut.\n"
         + "- Do not use benchmark labels, expected results, hidden oracles, or pre-authored contracts.\n"
         + "- Return one complete replacement JSON object in the original schema.\n"

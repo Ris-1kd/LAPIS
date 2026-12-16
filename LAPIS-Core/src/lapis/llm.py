@@ -294,6 +294,33 @@ def _post_json_via_resolved_ip(url: str, payload: dict[str, Any], config: LLMCon
     raise RuntimeError(f"all resolved API addresses failed: {last_error}")
 
 
+def _proxy_configured_for(url: str) -> bool:
+    """Return whether urllib would try a proxy for this URL."""
+
+    parsed = urlparse(url)
+    if not parsed.hostname:
+        return False
+    try:
+        if urllib.request.proxy_bypass(parsed.hostname):
+            return False
+        proxies = urllib.request.getproxies()
+    except (OSError, ValueError):
+        return False
+    return bool(proxies.get(parsed.scheme) or proxies.get("all"))
+
+
+def _open_json_request(
+    request: urllib.request.Request,
+    timeout_seconds: int,
+    opener: urllib.request.OpenerDirector | None = None,
+) -> dict[str, Any]:
+    """Open one request and decode its JSON response."""
+
+    open_function = opener.open if opener is not None else urllib.request.urlopen
+    with open_function(request, timeout=timeout_seconds) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
 def _post_json(url: str, payload: dict[str, Any], config: LLMConfig) -> dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
@@ -306,18 +333,40 @@ def _post_json(url: str, payload: dict[str, Any], config: LLMConfig) -> dict[str
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=config.timeout_seconds) as response:
-            return json.loads(response.read().decode("utf-8"))
+        return _open_json_request(request, config.timeout_seconds)
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"LLM API HTTP {exc.code}: {body[:1000]}") from exc
     except urllib.error.URLError as exc:
         reason = getattr(exc, "reason", None)
-        if isinstance(reason, socket.gaierror):
+        direct_error: Exception | None = None
+        if _proxy_configured_for(url):
+            # A stale proxy environment is common in WSL and CI. Retry the
+            # same configured endpoint directly before reporting it as an API
+            # outage. The explicit empty ProxyHandler prevents urllib from
+            # re-reading HTTP(S)_PROXY for this retry.
+            try:
+                direct_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                return _open_json_request(request, config.timeout_seconds, direct_opener)
+            except urllib.error.HTTPError as direct_exc:
+                body = direct_exc.read().decode("utf-8", errors="replace")
+                raise RuntimeError(f"LLM API HTTP {direct_exc.code}: {body[:1000]}") from direct_exc
+            except Exception as direct_exc:  # noqa: BLE001 - preserve the original proxy failure below
+                direct_error = direct_exc
+        resolved_ip_error: Exception | None = None
+        if isinstance(reason, socket.gaierror) or direct_error is not None:
             try:
                 return _post_json_via_resolved_ip(url, payload, config)
             except Exception as retry_exc:
-                raise RuntimeError(f"LLM API request failed after DoH retry: {retry_exc}") from retry_exc
+                resolved_ip_error = retry_exc
+        if resolved_ip_error is not None:
+            if direct_error is not None:
+                raise RuntimeError(
+                    f"LLM API request failed through proxy, direct, and resolved-IP retries: {resolved_ip_error}"
+                ) from resolved_ip_error
+            raise RuntimeError(f"LLM API request failed after resolved-IP retry: {resolved_ip_error}") from resolved_ip_error
+        if direct_error is not None:
+            raise RuntimeError(f"LLM API request failed through proxy and direct retry: {direct_error}") from direct_error
         raise RuntimeError(f"LLM API request failed: {exc}") from exc
 
 

@@ -29,14 +29,23 @@ function resolveCheckerPath(checkerPath: string): string {
     }
   }
 
-  // 优先加载dist/.js
+  // When the CLI is running from TypeScript sources (for example through
+  // `tsx src/main.ts`), keep the checker in the same module graph as the
+  // source CLI. Loading a generated dist checker here creates a second copy
+  // of config.ts, so ruleConfigFile and the selected rules are invisible to
+  // the checker. Packaged/dist execution still falls back to the generated
+  // JavaScript below.
+  const srcTsPath = path.join(projectRoot, 'src', checkerPath)
+  const runningFromSource = /[\\/]src[\\/].*\.ts$/.test(mainFile)
+  if (runningFromSource && fs.existsSync(srcTsPath)) {
+    return srcTsPath
+  }
+
   const distJsPath = path.join(projectRoot, 'dist', checkerPath.replace(/\.ts$/, '.js'))
   if (fs.existsSync(distJsPath)) {
     return distJsPath
   }
 
-  // 开发环境：优先 src/.ts
-  const srcTsPath = path.join(projectRoot, 'src', checkerPath)
   if (fs.existsSync(srcTsPath)) {
     return srcTsPath
   }

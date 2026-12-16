@@ -45,6 +45,37 @@ def _strong_connectivity_candidates(gate: dict[str, Any]) -> list[dict[str, Any]
     ]
 
 
+def _path_relevant_symbolic_callee(gate: dict[str, Any]) -> bool:
+    """Detect a dangling receiver call on the observed source-to-sink path.
+
+    A global dangling-edge count is intentionally not enough to force CCEC: it
+    may contain unrelated project calls.  In contrast, a source-frontier call
+    such as ``w.deserialize(value)`` whose terminal method has a concrete
+    definition in the scoped sink slice is directly on the taint path, while
+    the callgraph target is still symbolic (``Wrapper().deserialize``).  That
+    is an incomplete call graph and must be repaired before CTPC is considered.
+    """
+    symbolic = gate.get("symbolic_callee") or {}
+    if not symbolic.get("present"):
+        return False
+    local = gate.get("local_structure_evidence") or {}
+    items = local.get("items") or {}
+    frontier = gate.get("source_forward_frontier") or {}
+    observations = frontier.get("observations") or []
+    scoped = items.get("scoped_function_evidence") or {}
+    functions = {str(item.get("name") or "") for item in (scoped.get("functions") or []) if isinstance(item, dict)}
+    for item in observations:
+        if not isinstance(item, dict):
+            continue
+        callee = str(item.get("callee") or "")
+        if "." not in callee or not item.get("args"):
+            continue
+        method = callee.rsplit(".", 1)[-1]
+        if method in functions:
+            return True
+    return False
+
+
 def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     baseline = gate.get("baseline_status") or {}
     local = gate.get("local_structure_evidence") or {}
@@ -61,6 +92,7 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         "access_paths",
     }
     candidates = _strong_connectivity_candidates(gate)
+    path_relevant_symbolic = _path_relevant_symbolic_callee(gate)
     source_rooted_connectivity = any(
         isinstance(item, dict)
         and (
@@ -68,6 +100,14 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
             or (item.get("baseline_reachability") or {}).get("caller_reachable") is True
         )
         for item in candidates
+    )
+    callgraph_complete = bool(
+        baseline.get("source_hit")
+        and baseline.get("sink_hit")
+        and baseline.get("call_context_reachable", baseline.get("call_context_related"))
+        and not candidates
+        and not path_relevant_symbolic
+        and not source_rooted_connectivity
     )
     return {
         "source_hit": bool(baseline.get("source_hit")),
@@ -79,6 +119,8 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         ),
         "local_connectivity_candidate_count": len(candidates),
         "source_rooted_connectivity_candidate": source_rooted_connectivity,
+        "path_relevant_symbolic_callee": path_relevant_symbolic,
+        "callgraph_complete_for_taint_path": callgraph_complete,
         "forward_frontier_available": bool(frontier.get("available")),
         "sink_backward_dependency_available": bool(backward.get("available")),
         "propagation_structure_kinds": sorted(local_kinds.intersection(propagation_kinds)),
@@ -146,22 +188,6 @@ def _result(predicted: str, *, scores: dict[str, int], features: dict[str, Any],
 def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
     gate_status = gate.get("gate_status")
     features = _evidence_features(gate)
-    if gate_status == "instrumentation_incomplete":
-        return _result(
-            "insufficient_baseline_evidence",
-            scores={"connectivity": 0, "propagation": 0},
-            features=features,
-            confirmed_gap_type=None,
-            primary_gap=None,
-            secondary_gap=None,
-            next_step="repair_instrumentation",
-            needs_post_ccec_rediagnosis=False,
-            reason=(gate.get("decision_reason") or [])
-            + [
-                "This is not a no-repair decision and not a benchmark reclassification signal.",
-                "Repair source/sink/entrypoint rule instrumentation, rerun the baseline, then diagnose the gap.",
-            ],
-        )
     if gate_status != "candidate_fn":
         return _result(
             "not_repair_candidate",
@@ -173,27 +199,6 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             next_step="stop",
             needs_post_ccec_rediagnosis=False,
             reason=[f"Evidence Gate status is {gate_status!r}, not 'candidate_fn'"],
-        )
-
-    # A large Python project commonly has unrelated unresolved library calls.
-    # They are not evidence for CCEC unless the scoped AST supplies a concrete
-    # boundary callsite/target candidate. With an unmarked sink and no such
-    # candidate, repair the sink rule/entrypoint instrumentation first.
-    if not features["sink_hit"] and not features["local_connectivity_candidate_count"]:
-        return _result(
-            "insufficient_baseline_evidence",
-            scores={"connectivity": 0, "propagation": 0},
-            features=features,
-            confirmed_gap_type=None,
-            primary_gap=None,
-            secondary_gap=None,
-            next_step="repair_instrumentation",
-            needs_post_ccec_rediagnosis=False,
-            reason=[
-                "the configured sink was not matched, but no scoped concrete call-edge candidate was derived",
-                "generic symbolic/dangling callgraph nodes are not sufficient evidence for CCEC",
-                "repair sink rule or entrypoint instrumentation before classifying a repair gap",
-            ],
         )
 
     scores, reasons = _score_evidence(features)
@@ -213,9 +218,14 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
         or (
             features["symbolic_or_dangling_callee"]
             and features["local_connectivity_candidate_count"] > 0
-            and not features["propagation_structure_kinds"]
+            # A concrete, evidence-backed connectivity candidate means the
+            # call graph is not complete yet.  Propagation evidence does not
+            # override this: the candidate must be materialized with CCEC
+            # before CTPC is allowed to run.
+            and not features["complete_taint_path_found"]
         )
         or features.get("source_rooted_connectivity_candidate", False)
+        or features.get("path_relevant_symbolic_callee", False)
         or (not features["sink_hit"] and features["local_connectivity_candidate_count"] > 0)
         # A dynamic callback/factory can leave the final sink reported as
         # reachable while exposing no local propagation structure at all.

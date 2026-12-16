@@ -74,13 +74,15 @@ Goal:
   emit one propagation edge for each source-to-sink-relevant callsite in that list.
   Do not substitute unrelated percent_mapping_key or diagnostic-string edges for
   the observed filename/path chain. Preserve the observed callee, argument_index,
-  from.expr, to.expr, evidence file, and evidence line exactly. When the static
-  obligation identifies a keyword argument, preserve pattern.keyword exactly.
-  Preserve any adjacent direct_assignment obligation that binds the observed call result to a sink-relevant variable.
+  from.expr, to.expr, evidence file, and evidence line exactly.
 - This top_k_edges rule is subordinate to the post-CCEC complete-callgraph
   fallback below: when source_hit and sink_hit are true, findings are zero,
-  and local_convergence.is_converged is true, ignore top_k_edges that are not
-  source-to-sink relevant and emit only the exact sink-boundary contract.
+  and local_convergence.is_converged is true, ignore unrelated top_k_edges but
+  preserve every observed source-to-sink call boundary. If local_structure_evidence
+  shows a source-derived argument passed into a wrapper/helper whose parameter
+  reaches the sink, emit a `method_argument_propagation` edge for that call and
+  also emit the exact sink-boundary edge. Do not collapse a real source-to-
+  parameter boundary into a sink-only edge.
 - For mixed callback cases where post-CCEC still cannot materialize the callback
   body, a sink propagation edge may set pattern.callee to the observed callback
   boundary and pattern.virtual_final_sink to the local final sink supported by
@@ -94,6 +96,11 @@ Goal:
   unrelated helper call (for example `json.load`) merely because it shares a
   method name. This virtual-final-sink form is the fallback for a complete
   call graph with unresolved cross-object/access-path semantics.
+- For a call such as `w.deserialize(value)` followed by a sink body using
+  `deserialize(value)`/`deserialize(data)`, the contract normally needs two
+  edges: the observed caller argument into the callee parameter, then the
+  callee parameter into the concrete sink. Both edges must use the exact
+  observed expressions, file/line, and argument index from the Evidence Pack.
 
 Return one JSON object with this exact top-level shape. Conditions must be
 machine-readable: use event + pattern + effect fields. Keep natural-language
@@ -275,6 +282,7 @@ def _oracle_safe_structure(
     source = source or {}
     sink = sink or {}
     source_file = str(source.get("file") or "")
+    source_line = int(source.get("line") or 0)
     source_expr = str(source.get("expr") or "")
     source_function = ""
     source_match = re.search(r"(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(", source_expr)
@@ -299,6 +307,14 @@ def _oracle_safe_structure(
         score = 0
         if source_file and boundary_file == source_file:
             score += 60
+            if source_line and boundary.get("line"):
+                distance = abs(int(boundary.get("line") or 0) - source_line)
+                # Prefer the first observed call boundary after the source
+                # anchor.  This prevents a downstream same-name helper from
+                # hiding the source-to-sink entry edge in large projects.
+                score += max(0, 180 - min(distance, 180))
+                if int(boundary.get("line") or 0) >= source_line:
+                    score += 40
         if source_function and boundary_function == source_function:
             score += 120
         for suggested in candidate.get("suggested_materialized_edges") or []:
@@ -330,21 +346,71 @@ def _oracle_safe_structure(
         if (candidate.get("boundary_callsite") or {}).get("file") == source_file
         or ((candidate.get("boundary_callsite") or {}).get("function") == source_function and source_function)
     ]
+    # Keep the immediate downstream bridge candidates named by a source-side
+    # sink path (for example ``mistralclient(request).workbooks.validate``).
+    # They are part of the unresolved call graph even when their boundary is in
+    # a different module and would otherwise be crowded out by same-name
+    # helpers.
+    source_path_terms = {
+        str(term)
+        for candidate in source_candidates
+        for definition in (candidate.get("sink_reaching_definitions") or [])
+        for term in (definition.get("sink_path") or [])
+    }
+    def _matches_source_path(candidate: dict[str, Any]) -> bool:
+        boundary = candidate.get("boundary_callsite") or {}
+        expressions = {
+            str(boundary.get("expr") or ""),
+            str(boundary.get("callee_symbol") or ""),
+        }
+        for expression in expressions:
+            compact_expression = re.sub(r"\s+", "", expression)
+            if not compact_expression:
+                continue
+            for term in source_path_terms:
+                compact_term = re.sub(r"\s+", "", term)
+                if compact_expression in compact_term or compact_term in compact_expression:
+                    return True
+        return False
+
+    bridge_candidates = [
+        candidate for candidate in ranked_candidates
+        if candidate not in source_candidates
+        and _matches_source_path(candidate)
+    ]
+    # Keep the exact source-path bridge even if broad same-name ranking would
+    # otherwise crowd it out.  This field is intentionally evidence-only and
+    # is consumed by the LLM prompt as a required candidate, not synthesized.
+    exact_source_bridges = [
+        candidate for candidate in ranked_candidates
+        if candidate not in source_candidates
+        and any(
+            re.sub(r"\s+", "", str((candidate.get("boundary_callsite") or {}).get("expr") or ""))
+            == re.sub(r"\s+", "", str(term))
+            for term in source_path_terms
+        )
+    ]
     selected_candidates = []
     seen_candidates: set[int] = set()
-    for candidate in [*source_candidates, *ranked_candidates]:
+    for candidate in [*source_candidates, *bridge_candidates, *ranked_candidates]:
         marker = id(candidate)
         if marker in seen_candidates:
             continue
         seen_candidates.add(marker)
         selected_candidates.append(candidate)
-        if len(selected_candidates) >= 20:
+        # Keep the CCEC prompt bounded.  MotionEye's large evidence pack used
+        # to truncate the model's JSON response before it could be parsed.
+        # The candidates are ranked by source/sink proximity above, so a small
+        # cap preserves the useful local alternatives while leaving room for a
+        # complete contract and evidence.
+        if len(selected_candidates) >= 12:
             break
 
     return {
         "available": structure.get("available"),
         "kinds": structure.get("kinds", []),
         "connectivity_candidates": [compact_candidate(candidate) for candidate in selected_candidates],
+        "source_path_bridges": [compact_candidate(candidate) for candidate in exact_source_bridges[:4]],
         "scoped_calls": (scoped.get("calls") or [])[:10],
         "scoped_functions": (scoped.get("functions") or [])[:20],
         "note": (
@@ -1197,6 +1263,31 @@ Goal:
   interprocedural taint propagation analyze the callee body after the callgraph
   repair. Only fall back to a virtual final-sink edge when no concrete target
   definition is present in the evidence.
+- Keep the three target representations identical: `callee`, `target`, and
+  `contract.effects[].to` must name the same concrete module/function and line.
+  Never use one same-name implementation in `target` and a different one in
+  `callee` or the effect.
+- When a source-file candidate has a sink path containing multiple calls,
+  materialize the source-rooted boundary edge first (and include the next
+  observed edge when needed). Do not replace that boundary with an unrelated
+  downstream same-name helper merely because its body reaches the sink.
+- If the source-rooted candidate's `sink_path` contains a sequence such as
+  `source_call -> helper_call -> sink`, return the concrete edges for that
+  sequence (at minimum the first source boundary and the next helper boundary)
+  when both are present in the exposed candidates. A single downstream edge
+  is insufficient when the source frontier still stops at the source call.
+- Include the immediate bridge candidate(s) named inside that source-rooted
+  `sink_path` (not only the first source-file edge), so the repaired graph can
+  reach the sink through every observed helper boundary.
+- If the Evidence Gate exposes `source_path_bridges`, emit those exact
+  evidence-backed bridge edges (or explain a structural rejection); do not
+  replace them with unrelated same-name methods.
+- Output-budget rule: return at most 6 candidate_edges, and normally only the
+  exact source-path bridge(s) plus the smallest number of downstream edges
+  needed to reach the sink. Keep every guards/evidence/notes string to one
+  concise line and include at most 2 guard_evidence items per edge. Do not
+  echo the entire Evidence Gate or repeat all alternatives. The complete JSON
+  object must fit in a compact response; never stop mid-object.
 - For virtual/materialized edges, include boundary_callsite when the evidence
   provides it; the YASA CCEC consumer uses this field to match the frontier
   callback call.
@@ -1430,6 +1521,12 @@ Goal:
   not produce a finding.
 - Generate one must-kill sample where a guard/sanitizer should prevent the risky
   flow.
+- If a propagation edge has pattern.kind `sink_argument`, the must-flow code
+  MUST call the concrete sink named by `pattern.callee` with the tainted
+  variable (for example `pickle.loads(value)`). Do not substitute a generic
+  filesystem `open(...)` sample unless the CTPC itself names `open` as the
+  sink. The must-not-flow sample must call the same sink with an unrelated
+  value, and must-kill must keep the declared guard around that sink.
 
 Return one JSON object with this exact top-level shape:
 

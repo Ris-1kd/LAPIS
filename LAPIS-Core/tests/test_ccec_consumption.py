@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from lapis.ccec import normalize_ccec_callsites, validate_ccec_candidates
+from lapis.e2e import _enforce_strict_contract
 from lapis.yasa_runner import summarize_contract_consumption
 
 
@@ -57,4 +58,27 @@ class CcecConsumptionTests(TestCase):
                 ccec_file=ccec, ctpc_file=None,
             )
         self.assertEqual(report["ccec"]["status"], "provided_but_not_observed")
+
+    def test_strict_ctpc_keeps_evidence_backed_virtual_sink(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            contract = {
+                "propagation_edges": [{
+                    "edge_id": "sink-edge",
+                    "pattern": {
+                        "kind": "sink_argument",
+                        "callee": "requests.get",
+                        "argument_index": 0,
+                        "virtual_final_sink": "requests.get",
+                    },
+                    "evidence": {
+                        "file": "handlers.py",
+                        "line": 252,
+                        "code": "requests.get(source)",
+                    },
+                }]
+            }
+            output = _enforce_strict_contract(contract, root / "ctpc.json")
+        self.assertEqual(len(output["propagation_edges"]), 1)
+        self.assertEqual(output["propagation_edges"][0]["edge_id"], "sink-edge")
 
