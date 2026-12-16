@@ -653,6 +653,80 @@ def _connectivity_candidates_from_scoped(
     )
 
 
+def _discover_callgraph_scope(
+    case_dir: Path,
+    dataset_dir: Path,
+    case: dict[str, Any],
+    relative_files: list[str],
+) -> tuple[set[str], list[str]]:
+    """Discover a bounded source-to-sink function scope from local AST calls.
+
+    The blind case metadata exposes only source/sink files.  For connectivity
+    gaps, that is not enough to show intermediate dispatch calls such as
+    ``stage.execute`` and ``handler.load``.  Build a conservative name-based
+    index from the checked-in source and walk a few call levels from the
+    manifest entrypoint.  This adds evidence only; it never mutates YASA's
+    graph or invents a target.
+    """
+
+    records: list[dict[str, Any]] = []
+    for path in sorted(dataset_dir.rglob("*.py")):
+        try:
+            module, text = _parse_python(path)
+        except (OSError, SyntaxError, UnicodeError):
+            continue
+        relative = _safe_dataset_relative(path, dataset_dir, case_dir)
+        for function in ast.walk(module):
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            calls = []
+            for node in ast.walk(function):
+                if isinstance(node, ast.Call):
+                    callee = _call_name(node.func)
+                    if callee:
+                        calls.append(str(callee).rsplit(".", 1)[-1])
+            records.append({"name": function.name, "file": relative, "calls": calls})
+
+    by_name: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        by_name.setdefault(record["name"], []).append(record)
+
+    scope = case.get("analysis_scope") or {}
+    seeds = {
+        str(scope.get("manifest_entrypoint") or "").rsplit(".", 1)[-1],
+        *{
+            str(name).rsplit(".", 1)[-1]
+            for name in (scope.get("functions_of_interest") or [])
+            if name
+        },
+    }
+    source_symbol = str((case.get("source") or {}).get("symbol") or "")
+    if source_symbol in by_name:
+        seeds.add(source_symbol)
+    seeds.discard("")
+    if not seeds:
+        return set(), relative_files
+
+    discovered_names: set[str] = set(seeds)
+    discovered_files: set[str] = set(relative_files)
+    frontier = list(seeds)
+    # Keep the evidence bounded while allowing the usual pipeline/orchestrator
+    # chain to reach the sink handler.
+    for _ in range(8):
+        next_frontier: list[str] = []
+        for name in frontier:
+            for record in by_name.get(name, []):
+                discovered_files.add(record["file"])
+                for called in record["calls"]:
+                    if called in by_name and called not in discovered_names:
+                        discovered_names.add(called)
+                        next_frontier.append(called)
+        if not next_frontier:
+            break
+        frontier = next_frontier
+    return discovered_names, sorted(discovered_files)
+
+
 def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: dict[str, Any]) -> dict[str, Any]:
     requested_functions = set(case.get("analysis_scope", {}).get("functions_of_interest", []) or [])
     # AST FunctionDef nodes expose simple names (``request``), while case
@@ -680,6 +754,14 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
             }
             - {""}
         )
+
+    if not requested_functions:
+        discovered_names, discovered_files = _discover_callgraph_scope(
+            case_dir, dataset_dir, case, relative_files
+        )
+        if discovered_names:
+            function_names = discovered_names
+            relative_files = discovered_files
 
     # Qualified functions of interest often live between the PoC and final
     # sink files. Discover their definitions across the source snapshot so a
@@ -1332,17 +1414,13 @@ def _stage_manifest_dataset(benchmark_dir: Path, source_dir: Path, case_dir: Pat
     """Create a lightweight source+poc view for promoted raw benchmarks."""
     staging = case_dir / "dataset"
     staging.mkdir(parents=True, exist_ok=True)
-    # Preserve the package's top-level import layout (pymysql/, airflow/, ...).
-    # YASA's file manager does not traverse directory symlinks, so source must
-    # be copied into the staging view; otherwise every promoted entrypoint is
-    # silently absent from the call graph.
+    # Preserve the package's top-level import layout (pymysql/, airflow/, ...)
+    # while exposing the PoC tree as a sibling. Symlinks avoid copying large
+    # benchmark snapshots into every report directory.
     for child in sorted(source_dir.iterdir()):
         target = staging / child.name
         if not target.exists():
-            if child.is_dir():
-                shutil.copytree(child, target, symlinks=False)
-            else:
-                shutil.copy2(child, target)
+            target.symlink_to(child.resolve(), target_is_directory=child.is_dir())
     poc_source = benchmark_dir / poc_dir
     poc_target = staging / poc_dir
     if poc_source.is_dir() and not poc_target.exists():

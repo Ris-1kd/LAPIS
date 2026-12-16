@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import json
+import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -241,11 +243,21 @@ def _evidence_pack_candidates(evidence: dict[str, Any]) -> list[dict[str, Any]]:
                 "line": boundary.get("line"),
                 "code": boundary.get("expr"),
             }
+            # The runtime consumer matches a canonical location, not only the
+            # source expression.  Keep the function component from the
+            # evidence pack so generated and deterministic contracts use the
+            # same wire format: file.py:line:function:expression.
+            boundary_location = boundary.get("file") and boundary.get("line")
+            canonical_boundary = (
+                f"{boundary.get('file')}:{boundary.get('line')}:{boundary.get('function')}:{boundary.get('expr')}"
+                if boundary_location and boundary.get("function")
+                else callsite
+            )
             candidates.append({
                 "edge_id": f"auto_scoped_{candidate_index}_{edge_index}",
                 "caller": caller,
                 "callsite": callsite,
-                "boundary_callsite": callsite,
+                "boundary_callsite": canonical_boundary,
                 "callee": callee,
                 "callee_kind": suggested.get("callee_kind") or "real_function",
                 "target": target,
@@ -264,6 +276,77 @@ def _evidence_pack_candidates(evidence: dict[str, Any]) -> list[dict[str, Any]]:
                 },
             })
     return candidates
+
+
+def normalize_ccec_callsites(response: dict[str, Any], evidence: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Canonicalize LLM callsites before structural validation/consumption.
+
+    CCEC's runtime matcher needs ``file:line:function:expression``.  LLMs
+    commonly return only ``file:line expression`` or the expression itself.
+    Resolve those abbreviated forms against the evidence pack; never invent a
+    location when no evidence record matches.
+    """
+    edges = response.get("candidate_edges")
+    if not isinstance(edges, list) or not isinstance(evidence, dict):
+        return response
+    raw = ((evidence.get("local_structure_evidence") or {}).get("connectivity_candidates") or [])
+    records: list[dict[str, Any]] = []
+    for candidate in raw:
+        boundary = candidate.get("boundary_callsite") or {}
+        if not isinstance(boundary, dict):
+            continue
+        for suggested in candidate.get("suggested_materialized_edges") or []:
+            target = suggested.get("target") or {}
+            records.append({
+                "file": str(boundary.get("file") or ""),
+                "line": int(boundary.get("line") or 0),
+                "function": str(boundary.get("function") or ""),
+                "expr": str(boundary.get("expr") or suggested.get("at") or ""),
+                "target_file": str(target.get("file") or ""),
+                "target_line": int(target.get("line") or 0),
+                "callee_kind": str(suggested.get("callee_kind") or ""),
+            })
+
+    def compact(value: Any) -> str:
+        return re.sub(r"\s+", "", str(value or ""))
+
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        target = edge.get("target") if isinstance(edge.get("target"), dict) else {}
+        target_file = str(target.get("file") or "")
+        target_line = int(target.get("line") or 0)
+        callsite = str(edge.get("callsite") or edge.get("boundary_callsite") or "")
+        boundary_text = str(edge.get("boundary_callsite") or callsite)
+        caller = str(edge.get("caller") or "")
+        location_match = re.search(r"(?P<file>[^:\s]+\.py):(?P<line>\d+)", boundary_text)
+        call_file = location_match.group("file") if location_match else ""
+        call_line = int(location_match.group("line")) if location_match else 0
+        matches = [
+            item for item in records
+            if target_file and target_line and item["target_file"] == target_file and item["target_line"] == target_line
+        ]
+        if len(matches) > 1 and call_file and call_line:
+            matches = [item for item in matches if item["file"] == call_file and item["line"] == call_line]
+        if not matches:
+            matches = [item for item in records if compact(item["expr"]) and compact(item["expr"]) in compact(callsite)]
+        if not matches and "." in caller:
+            fn = caller.rsplit(".", 1)[-1]
+            matches = [item for item in records if item["function"] == fn and compact(item["expr"]) in compact(callsite)]
+        if len(matches) == 1:
+            item = matches[0]
+            edge["boundary_callsite"] = f"{item['file']}:{item['line']}:{item['function']}:{item['expr']}"
+            edge.setdefault("callsite", item["expr"])
+            # Preserve the evidence-derived consumer mode. LLMs often label a
+            # concrete module call as rebound_function; that bypasses the
+            # materialized fclos consumer even when target.file/line/function
+            # is correct.
+            if item.get("callee_kind") in {"real_function", "materialized_factory_method", "rebound_function"}:
+                edge["callee_kind"] = item["callee_kind"]
+            edge["ccec_location_source"] = "evidence_pack"
+        elif not re.search(r"[^:\s]+\.py:\d+:[^:]+:", str(edge.get("boundary_callsite") or "")):
+            edge["ccec_location_source"] = "unresolved"
+    return response
 
 
 def plan_ccec_repair(case_path: Path, out_path: Path, top_k: int = 5) -> dict[str, Any]:
@@ -368,6 +451,7 @@ def build_ccec_candidates(
         "schema_version": "lapis.ccec_candidates.v1",
         "case_id": case.get("case_id"),
         "case": str(case_path),
+        "dataset_dir": str((case_path.parent / str(case.get("dataset_dir") or "")).resolve()),
         "candidate_gap_type": "connectivity_gap",
         "ccec_mode": classification["mode"],
         "mode_profile": classification["profile"],
@@ -391,8 +475,198 @@ def build_ccec_candidates(
     return report
 
 
+def _ccec_dataset_root(candidates_path: Path, candidates: dict[str, Any]) -> Path | None:
+    configured = candidates.get("dataset_dir")
+    if configured:
+        root = Path(str(configured)).expanduser()
+        if not root.is_absolute():
+            root = candidates_path.parent / root
+        if root.is_dir():
+            return root.resolve()
+    case_path = candidates.get("case")
+    if case_path:
+        case = Path(str(case_path)).expanduser()
+        if not case.is_absolute():
+            case = candidates_path.parent / case
+        if case.is_file():
+            try:
+                case_data = load_json(case)
+                root = Path(str(case_data.get("dataset_dir") or ""))
+                if not root.is_absolute():
+                    root = case.parent / root
+                if root.is_dir():
+                    return root.resolve()
+            except (OSError, json.JSONDecodeError):
+                pass
+    for parent in (candidates_path.parent, *candidates_path.parents):
+        for name in ("dataset-input", "dataset", "source"):
+            root = parent / name
+            if root.is_dir():
+                return root.resolve()
+    return None
+
+
+def _resolve_ccec_file(root: Path, file_name: str) -> Path | None:
+    raw = Path(str(file_name).replace("\\", "/"))
+    candidates = [root / raw]
+    parts = raw.parts
+    if parts and parts[0] in {"source", "dataset"}:
+        candidates.append(root.joinpath(*parts[1:]))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+def _callsite_expression(edge: dict[str, Any]) -> str:
+    """Return the source expression from either CCEC boundary encoding."""
+
+    boundary = edge.get("boundary_callsite")
+    if isinstance(boundary, dict):
+        expression = boundary.get("expr")
+        if expression:
+            return str(expression).strip()
+    elif isinstance(boundary, str):
+        # Canonical evidence-pack locations are file:line:function:expr.
+        parts = boundary.split(":", 3)
+        if len(parts) == 4 and parts[3].strip():
+            return parts[3].strip()
+    return str(edge.get("callsite") or "").strip()
+
+
+def _boundary_location_text(edge: dict[str, Any]) -> str:
+    """Normalize string and structured boundary-callsite encodings."""
+
+    boundary = edge.get("boundary_callsite")
+    if isinstance(boundary, dict):
+        file_name = boundary.get("file")
+        line = boundary.get("line")
+        function = boundary.get("function")
+        expression = boundary.get("expr")
+        if file_name and line and function and expression:
+            return f"{file_name}:{line}:{function}:{expression}"
+    return str(boundary or edge.get("callsite") or "")
+
+
+def _callsite_callee_symbol(edge: dict[str, Any]) -> str | None:
+    """Extract the syntactic callee (for example ``json.load``) from a CCEC edge."""
+
+    explicit = edge.get("callee_symbol")
+    if explicit:
+        return str(explicit).strip()
+    expression = _callsite_expression(edge)
+    if not expression:
+        return None
+    try:
+        node = ast.parse(expression, mode="eval").body
+    except SyntaxError:
+        return None
+    if not isinstance(node, ast.Call):
+        return None
+    try:
+        return ast.unparse(node.func)
+    except (AttributeError, TypeError):
+        return None
+
+
+def _stdlib_target_consistency(
+    edge: dict[str, Any], target_file: Path | None, dataset_root: Path
+) -> tuple[bool, str | None]:
+    """Reject an explicit stdlib call redirected to an unrelated project target.
+
+    This is intentionally fail-closed only when the callee's root is known to
+    Python's standard-library module set.  We do not guess ownership for
+    ordinary project aliases such as ``handler.load``.
+    """
+
+    callee_symbol = _callsite_callee_symbol(edge)
+    if not callee_symbol:
+        return True, None
+    callee_root = callee_symbol.split(".", 1)[0]
+    stdlib_roots = set(getattr(sys, "stdlib_module_names", ()))
+    if callee_root not in stdlib_roots:
+        return True, callee_symbol
+    if edge.get("callee_kind") in {"builtin_sink", "virtual_sink", "virtual_boundary_sink"}:
+        return True, callee_symbol
+    if target_file is None:
+        return False, callee_symbol
+    try:
+        target_rel = target_file.resolve().relative_to(dataset_root.resolve())
+    except ValueError:
+        target_rel = target_file
+    target_module = _module_hint(str(target_rel).replace("\\", "/"))
+    target_root = target_module.split(".", 1)[0]
+    if target_root != callee_root:
+        return False, callee_symbol
+    return True, callee_symbol
+
+
+def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> dict[str, Any]:
+    if dataset_root is None:
+        return {
+            "available": False,
+            "callsite": False,
+            "target": False,
+            "stdlib_callee_target_consistent": None,
+            "reason": "dataset_root_unavailable",
+        }
+    callsite = _boundary_location_text(edge)
+    match = re.search(r"(?P<file>[^:\s]+\.py):(?P<line>\d+)", callsite)
+    if not match:
+        return {
+            "available": True,
+            "callsite": False,
+            "target": False,
+            "stdlib_callee_target_consistent": True,
+            "reason": "callsite_location_unparseable",
+        }
+    call_file = _resolve_ccec_file(dataset_root, match.group("file"))
+    call_line = int(match.group("line"))
+    callsite_ok = False
+    call_text_match = re.search(r"\.py:\d+:[^:]+:(.+)$", callsite) or re.search(
+        r"\.py:\d+(?::[^\s]+)?\s+(.+)$", callsite
+    )
+    if call_file:
+        lines = call_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+        if 1 <= call_line <= len(lines):
+            callsite_ok = True
+            if call_text_match:
+                expected = re.sub(r"\s+", "", call_text_match.group(1))
+                nearby = re.sub(r"\s+", "", " ".join(lines[call_line - 1 : min(len(lines), call_line + 2)]))
+                first_expr = re.sub(r"\s+", "", call_text_match.group(1).splitlines()[0])
+                callsite_ok = not expected or expected in nearby or first_expr in nearby or nearby in expected
+    target = edge.get("target") if isinstance(edge.get("target"), dict) else {}
+    target_file = _resolve_ccec_file(dataset_root, str(target.get("file") or ""))
+    target_line = int(target.get("line") or 0)
+    function = str(target.get("function") or "")
+    target_ok = False
+    if target_file and target_line > 0:
+        lines = target_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+        start = max(0, target_line - 2)
+        end = min(len(lines), target_line + 2)
+        pattern = re.compile(rf"\b(?:async\s+)?def\s+{re.escape(function)}\s*\(")
+        class_pattern = re.compile(rf"\bclass\s+{re.escape(function)}\b")
+        target_ok = any(pattern.search(line) or class_pattern.search(line) for line in lines[start:end])
+    stdlib_ok, callee_symbol = _stdlib_target_consistency(edge, target_file, dataset_root)
+    all_ok = callsite_ok and target_ok and stdlib_ok
+    reason = "ok"
+    if not callsite_ok or not target_ok:
+        reason = "definition_or_callsite_not_found"
+    elif not stdlib_ok:
+        reason = "stdlib_callee_target_mismatch"
+    return {
+        "available": True,
+        "callsite": callsite_ok,
+        "target": target_ok,
+        "stdlib_callee_target_consistent": stdlib_ok,
+        "callee_symbol": callee_symbol,
+        "reason": reason if all_ok else reason,
+    }
+
+
 def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str, Any]:
     candidates = load_json(candidates_path)
+    dataset_root = _ccec_dataset_root(candidates_path.resolve(), candidates)
     results = []
     for edge in candidates.get("candidate_edges", []):
         missing = [
@@ -401,6 +675,26 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
             if not edge.get(key)
         ]
         confidence = float(edge.get("confidence", 0) or 0)
+        concrete = _concrete_ccec_checks(edge, dataset_root)
+        concrete_required = edge.get("callee_kind") in {"real_function", "rebound_function", "materialized_factory_method"}
+        boundary = edge.get("boundary_callsite")
+        if isinstance(boundary, dict):
+            canonical_location = bool(
+                boundary.get("file")
+                and boundary.get("line")
+                and boundary.get("function")
+                and boundary.get("expr")
+            )
+        else:
+            canonical_location = bool(re.search(r"[^:\s]+\.py:\d+:[^:]+:.+", str(boundary or "")))
+        if concrete_required and not canonical_location:
+            missing.append("canonical_callsite")
+        if concrete_required and concrete["available"] and not concrete["callsite"]:
+            missing.append("concrete_callsite")
+        if concrete_required and concrete["available"] and not concrete["target"]:
+            missing.append("concrete_target")
+        if concrete_required and concrete["available"] and concrete.get("stdlib_callee_target_consistent") is False:
+            missing.append("stdlib_callee_target_consistency")
         passed = not missing and confidence > 0
         results.append(
             {
@@ -416,6 +710,12 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
                     "has_guard_evidence": bool(edge.get("guard_evidence")),
                     "has_evidence": bool(edge.get("evidence")),
                     "has_positive_confidence": confidence > 0,
+                    "concrete_dataset_available": concrete["available"],
+                    "concrete_callsite": concrete["callsite"],
+                    "concrete_target": concrete["target"],
+                    "stdlib_callee_target_consistent": concrete.get("stdlib_callee_target_consistent", True),
+                    "callee_symbol": concrete.get("callee_symbol"),
+                    "concrete_reason": concrete["reason"],
                 },
             }
         )

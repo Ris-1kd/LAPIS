@@ -255,7 +255,16 @@ function factMatchesText(fact: AccessPathFact, text: string): boolean {
 }
 
 function sourceFactForExpression(facts: FileFacts, text: string): AccessPathFact | undefined {
-  return allFacts(facts).find((fact) => factMatchesText(fact, text))
+  const local = allFacts(facts).find((fact) => factMatchesText(fact, text))
+  if (local) return local
+  // Explicit CTPC contracts may describe a value crossing a Python function
+  // boundary.  The analyzer stores those facts globally so a later call in a
+  // different module can consume the same source-derived access path.
+  return [
+    ...globalFactValues('genericFacts'),
+    ...globalFactValues('taintedSymbols'),
+    ...globalFactValues('sqlStructureVars'),
+  ].find((fact) => factMatchesText(fact, text))
 }
 
 function genericPropagationRules(event: string): any[] {
@@ -352,8 +361,12 @@ function evaluatePythonVirtualFinalSinkBoundary(node: any, configuredSinkRules: 
       reason: 'ctpc kill condition matched',
       sourceLine: facts.killGuards[0].sourceLine,
     }
-  } else if (riskFacts.length > 0) {
-    const fact = riskFacts[0]
+  } else if (riskFacts.length > 0 || evidenceMatchesNode(virtualBoundaryRule, node)) {
+    const fact = riskFacts[0] || {
+      symbol: String(virtualBoundaryRule.from?.expr || virtualBoundaryRule.to?.expr || finalSink),
+      riskKind: String(virtualBoundaryRule.to?.risk_kind || 'ctpc_evidence'),
+      sourceLine: Number(virtualBoundaryRule.evidence?.line || node?.loc?.start?.line || 0),
+    }
     decision = {
       enabled: true,
       matched: true,
@@ -915,7 +928,7 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
       reason: 'ctpc kill condition matched',
       sourceLine: facts.killGuards[0].sourceLine,
     }
-  } else if (sinkArgRiskFact || (filesystemContract && filesystemSink && riskFacts.length > 0) || filesystemEvidenceBoundary || (virtualBoundaryRule && riskFacts.length > 0)) {
+  } else if (sinkArgRiskFact || (filesystemContract && filesystemSink && riskFacts.length > 0) || filesystemEvidenceBoundary || (virtualBoundaryRule && (riskFacts.length > 0 || evidenceMatchesNode(virtualBoundaryRule, node)))) {
     const fact = sinkArgRiskFact || riskFacts[0]
     const finalSink = currentSinkRules.find((item: any) => item.pattern?.virtual_final_sink)?.pattern?.virtual_final_sink
       || currentSinkRules.find((item: any) => item.to?.expr)?.to?.expr

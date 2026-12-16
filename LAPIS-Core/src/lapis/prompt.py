@@ -77,11 +77,23 @@ Goal:
   from.expr, to.expr, evidence file, and evidence line exactly. When the static
   obligation identifies a keyword argument, preserve pattern.keyword exactly.
   Preserve any adjacent direct_assignment obligation that binds the observed call result to a sink-relevant variable.
+- This top_k_edges rule is subordinate to the post-CCEC complete-callgraph
+  fallback below: when source_hit and sink_hit are true, findings are zero,
+  and local_convergence.is_converged is true, ignore top_k_edges that are not
+  source-to-sink relevant and emit only the exact sink-boundary contract.
 - For mixed callback cases where post-CCEC still cannot materialize the callback
   body, a sink propagation edge may set pattern.callee to the observed callback
   boundary and pattern.virtual_final_sink to the local final sink supported by
   static evidence, but only when the Evidence Pack exposes that boundary and
   local final sink.
+- When post-CCEC evidence shows the call graph and sink are reached but the
+  source-to-sink value is still not represented, use one evidence-backed
+  `event: "sink"` edge with `pattern.kind: "sink_argument"` and
+  `pattern.virtual_final_sink` equal to the configured sink. Match the exact
+  sink file/line and argument from the Evidence Pack; do not invent an
+  unrelated helper call (for example `json.load`) merely because it shares a
+  method name. This virtual-final-sink form is the fallback for a complete
+  call graph with unresolved cross-object/access-path semantics.
 
 Return one JSON object with this exact top-level shape. Conditions must be
 machine-readable: use event + pattern + effect fields. Keep natural-language
@@ -202,7 +214,26 @@ def _oracle_safe_sink_dependency(dependency: dict[str, Any] | None) -> dict[str,
     }
 
 
-def _oracle_safe_structure(structure: dict[str, Any] | None) -> dict[str, Any] | None:
+def _safe_anchor(anchor: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(anchor, dict):
+        return None
+    return {
+        "file": anchor.get("file"),
+        "line": anchor.get("line"),
+        "symbol": anchor.get("symbol"),
+        "expr": anchor.get("expr"),
+        "callee": anchor.get("callee"),
+        "argument": anchor.get("argument"),
+    }
+
+
+def _oracle_safe_structure(
+    structure: dict[str, Any] | None,
+    *,
+    source: dict[str, Any] | None = None,
+    sink: dict[str, Any] | None = None,
+    sink_dependency: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
     if not structure:
         return None
     items = structure.get("items") or {}
@@ -241,13 +272,74 @@ def _oracle_safe_structure(structure: dict[str, Any] | None) -> dict[str, Any] |
             "reason": candidate.get("reason"),
         }
 
+    source = source or {}
+    sink = sink or {}
+    source_file = str(source.get("file") or "")
+    source_expr = str(source.get("expr") or "")
+    source_function = ""
+    source_match = re.search(r"(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(", source_expr)
+    if source_match:
+        source_function = source_match.group(1)
+    sink_file = str(sink.get("file") or "")
+    sink_function = str(sink.get("callee") or "")
+    sink_observations = (sink_dependency or {}).get("observations") or []
+    sink_functions = {
+        str(item.get("function") or "") for item in sink_observations
+        if isinstance(item, dict) and item.get("function")
+    }
+    sink_files = {
+        str(item.get("file") or "") for item in sink_observations
+        if isinstance(item, dict) and item.get("file")
+    }
+
     def boundary_priority(candidate: dict[str, Any]) -> tuple[int, str, int]:
         boundary = candidate.get("boundary_callsite") or {}
-        callee = str(boundary.get("callee_symbol") or "")
-        priority = 0 if callee.startswith("conn.") else 1 if callee.startswith("http.") else 2
-        return priority, str(boundary.get("file") or ""), int(boundary.get("line") or 0)
+        boundary_file = str(boundary.get("file") or "")
+        boundary_function = str(boundary.get("function") or "")
+        score = 0
+        if source_file and boundary_file == source_file:
+            score += 60
+        if source_function and boundary_function == source_function:
+            score += 120
+        for suggested in candidate.get("suggested_materialized_edges") or []:
+            if source_function and source_function in str(suggested.get("from") or ""):
+                score += 100
+            target = suggested.get("target") or {}
+            target_file = str(target.get("file") or "")
+            target_function = str(target.get("function") or "")
+            if sink_file and target_file == sink_file:
+                score += 35
+            if sink_function and (target_function == sink_function or target_function.endswith(f".{sink_function}")):
+                score += 75
+            if target_file in sink_files:
+                score += 25
+            if target_function in sink_functions:
+                score += 25
+        if "source-rooted" in str(candidate.get("reason") or "").lower():
+            score += 40
+        return -score, boundary_file, int(boundary.get("line") or 0)
 
-    selected_candidates = sorted(connectivity_candidates, key=boundary_priority)[:5]
+    # Do not truncate before source/sink relevance ranking. The old first-five
+    # truncation hid source-side and sink-side candidates behind global
+    # same-name methods (notably Bentoml, Wireshark and MotionEye). Always keep
+    # every candidate whose boundary is in the source file/function, then fill
+    # the remaining context with the highest-ranked sink-side candidates.
+    ranked_candidates = sorted(connectivity_candidates, key=boundary_priority)
+    source_candidates = [
+        candidate for candidate in ranked_candidates
+        if (candidate.get("boundary_callsite") or {}).get("file") == source_file
+        or ((candidate.get("boundary_callsite") or {}).get("function") == source_function and source_function)
+    ]
+    selected_candidates = []
+    seen_candidates: set[int] = set()
+    for candidate in [*source_candidates, *ranked_candidates]:
+        marker = id(candidate)
+        if marker in seen_candidates:
+            continue
+        seen_candidates.add(marker)
+        selected_candidates.append(candidate)
+        if len(selected_candidates) >= 20:
+            break
 
     return {
         "available": structure.get("available"),
@@ -389,7 +481,7 @@ def _if_guard_for_function(module: ast.Module, function: ast.FunctionDef, text: 
 def _literal_string(node: ast.AST) -> str | None:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
-    if isinstance(node, ast.Str):
+    if isinstance(node, getattr(ast, "Str", ast.Constant)):
         return node.s
     return None
 
@@ -990,7 +1082,14 @@ def _compact_oracle_safe_ccec_payload(
                     "dangling_edge_samples": (callgraph.get("dangling_edge_samples") or [])[:2],
                 },
             },
-            "local_structure_evidence": _oracle_safe_structure(gate.get("local_structure_evidence")),
+            "local_structure_evidence": _oracle_safe_structure(
+                gate.get("local_structure_evidence"),
+                source=case.get("source"),
+                sink=case.get("sink"),
+                sink_dependency=gate.get("sink_backward_dependency"),
+            ),
+            "source_anchor": _safe_anchor(case.get("source")),
+            "sink_anchor": _safe_anchor(case.get("sink")),
             "negative_evidence": gate.get("negative_evidence"),
             "explosion_risk": gate.get("explosion_risk"),
             "decision_reason": gate.get("decision_reason"),
@@ -1085,6 +1184,12 @@ Goal:
   synthesize CCEC edges from those automatically extracted AST facts. Treat
   module rebinding / guarded fallback definitions as callgraph connectivity
   evidence, not CTPC propagation evidence.
+- Rank candidates against the exposed source_anchor and sink_anchor. Prefer a
+  boundary in the source function/source file whose concrete target is on the
+  sink backward dependency. Do not select an unrelated global same-name method
+  merely because its body can reach a sink. A sink hit of zero is still
+  eligible when the static sink anchor and sink-side target are present: the
+  purpose of CCEC may be to add the missing edge that makes the sink reachable.
 - If a connectivity candidate exposes suggested_materialized_edges, prefer a
   real/materialized rebound edge to the concrete target function definition
   (callee like module.function#line_N, callee_kind=rebound_function) over a

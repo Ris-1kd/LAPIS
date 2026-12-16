@@ -128,8 +128,6 @@ def summarize_contract_consumption(
             ccec_status = "materialized_call_edge_consumed"
         elif ccec_checker_matched:
             ccec_status = "virtual_boundary_consumed"
-        elif post_ccec_sink_reached:
-            ccec_status = "progress_observed"
         else:
             ccec_status = "provided_but_not_observed"
 
@@ -1138,29 +1136,17 @@ def run_yasa_case(
         summary = _load_json(summary_file)
         summary = _augment_summary_for_ccec(summary, report_dir, ccec_file)
         predicted = _finding_from_summary(summary)
-    trace_quality = assess_trace_quality(report_dir)
-    if (
-        ccec_file is not None
-        and summary is not None
-        and int(summary.get("findingCount", 0) or 0) == 0
-        and int(summary.get("markedSourceCount", 0) or 0) > 0
-        and int(summary.get("matchedSinkCount", 0) or 0) > 0
-    ):
-        trace_quality["traceStatus"] = "post_ccec_sink_reached_taint_open"
-        trace_quality["needsCtpc"] = True
-        trace_quality["needsTraceReview"] = True
-        trace_quality["decisionBasis"] = (
-            trace_quality.get("decisionBasis", "")
-            + " Post-CCEC summary reached both source and final sink but produced no finding, "
-            "so dataflow propagation remains open and CTPC is required."
-        )
     contract_consumption = summarize_contract_consumption(
         report_dir,
         summary,
         ccec_file=ccec_file,
         ctpc_file=ctpc_file,
     )
-
+    trace_quality = assess_trace_quality(report_dir)
+    # Reaching a physical sink after CCEC is not proof that the call graph is
+    # complete.  CTPC is enabled only by an explicit complete-callgraph trace
+    # classification (or the SARIF-based assessment above), never by source /
+    # sink counters alone.
     report = {
         "runner": "yasa",
         "scope": "full-cve",
