@@ -1,0 +1,81 @@
+{
+  "schema_version": "lapis.four_category_experiment_summary.v1",
+  "date": "2026-12-15",
+  "benchmark_total": 100,
+  "benchmark_categories": [
+    {
+      "category": "connectivity_gap",
+      "benchmark_samples": 19,
+      "latest_available_run": {
+        "suite": "deepseek-first-100-blind-2026-12-14-v2",
+        "tested": 19,
+        "closure_pass": 0,
+        "result_counts": {
+          "invalid_finding": 1,
+          "error": 6,
+          "no_finding": 12
+        }
+      },
+      "independent_evaluation": null
+    },
+    {
+      "category": "propagation_gap",
+      "benchmark_samples": 32,
+      "latest_available_run": {
+        "suite": "deepseek-propagation-32-v6-2026-12-15",
+        "tested": 32,
+        "closure_pass": 4,
+        "result_counts": {
+          "finding": 4,
+          "invalid_finding": 9,
+          "no_finding": 15,
+          "error": 4
+        }
+      },
+      "independent_evaluation": {
+        "evaluated": 30,
+        "full_accept": 2,
+        "full_accept_rate_of_evaluated": 0.06666666666666667,
+        "gap_type_correct": 22,
+        "final_result_correct": 4,
+        "endpoint_chain_match": 7,
+        "endpoint_chain_note": "Manifest source/sink endpoints were supplied as inference hints. This checks reported endpoint trace matching, not independent source discovery or all intermediate edges."
+      }
+    },
+    {
+      "category": "mixed_case",
+      "benchmark_samples": 23,
+      "latest_available_run": {
+        "suite": "deepseek-first-100-blind-2026-12-14-v2",
+        "tested": 23,
+        "closure_pass": 0,
+        "result_counts": {
+          "no_finding": 13,
+          "error": 8,
+          "invalid_finding": 2
+        }
+      },
+      "independent_evaluation": null
+    },
+    {
+      "category": "no_gap_control",
+      "benchmark_samples": 26,
+      "latest_available_run": {
+        "suite": "deepseek-no-gap-control-2026-12-14",
+        "tested": 26,
+        "closure_pass": 15,
+        "result_counts": {
+          "finding": 15,
+          "no_finding": 6,
+          "invalid_finding": 5
+        },
+        "posthoc_reported_subset": 24,
+        "posthoc_closure_pass": 24
+      },
+      "independent_evaluation": null
+    }
+  ],
+  "cross_category_closure_pass_total": 19,
+  "cross_category_closure_pass_rate": 0.19,
+  "cross_category_note": "Per-category runs have different dates and evaluation protocols. The cross-category pass count is a descriptive snapshot, not a controlled accuracy estimate."
+}

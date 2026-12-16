@@ -26,6 +26,19 @@ Cursor().execute(query, args)
         self.assertEqual(result["predicted"], "finding")
         self.assertTrue(result["features"]["sink_hit"])
 
+    def test_unrelated_guard_does_not_kill_source(self):
+        result = self._analyze('''
+def source():
+    return "name"
+key = source()
+if other not in ("safe",):
+    other = "safe"
+args = {key: "value"}
+Cursor().execute("select 1", args)
+''')
+        self.assertEqual(result["predicted"], "finding")
+        self.assertFalse(result["features"]["kill_guard"])
+
     def test_whitelist_reset_is_must_kill(self):
         result = self._analyze(
             """

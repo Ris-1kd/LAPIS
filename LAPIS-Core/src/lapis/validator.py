@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -108,10 +109,14 @@ def _has_filesystem_kill_guard(module: ast.Module, tainted_names: set[str]) -> b
     return False
 
 
-def _has_semantic_kill_guard(module: ast.Module) -> bool:
+def _has_semantic_kill_guard(module: ast.Module, tainted_names: set[str]) -> bool:
     """Recognize callback-local validators that reject unsafe values."""
     for node in ast.walk(module):
         if not isinstance(node, ast.If):
+            continue
+        # An unrelated validation branch elsewhere in the sample cannot
+        # sanitize the observed source value.
+        if not tainted_names.intersection(_names_in(node.test)):
             continue
         test_text = ast.unparse(node.test) if hasattr(ast, "unparse") else ""
         lowered = test_text.lower() + " " + " ".join(_name(child).lower() for child in ast.walk(node.test) if isinstance(child, ast.Call))
@@ -311,7 +316,7 @@ def analyze_validation_code(path: Path) -> dict[str, Any]:
                 filesystem_path_vars.add("fname")
                 evidence.append({"kind": "fname_from_file_attrs", "line": node.lineno, "expr": expr})
 
-    kill_guard = _has_key_whitelist_return(module, tainted_names) or _has_filesystem_kill_guard(module, tainted_names) or _has_semantic_kill_guard(module)
+    kill_guard = _has_key_whitelist_return(module, tainted_names) or _has_filesystem_kill_guard(module, tainted_names) or _has_semantic_kill_guard(module, tainted_names)
     sink_hit = _has_sink_call(module)
     filesystem_sink_hit = False
     for node in ast.walk(module):
@@ -362,9 +367,110 @@ def analyze_validation_code(path: Path) -> dict[str, Any]:
     }
 
 
+def _contract_sample_flow(path: Path, ctpc: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+    """Simulate only explicitly declared CTPC assignment and call edges."""
+    text = path.read_text(encoding="utf-8")
+    try:
+        module = ast.parse(text)
+    except SyntaxError:
+        return {"available": False, "finding": False, "covered_edges": [], "tainted_names": []}
+    source = evidence.get("source") or {}
+    sink = evidence.get("sink") or {}
+    source_symbol = str(source.get("symbol") or "")
+    sink_callee = str(sink.get("callee") or "")
+    sink_argument = str(sink.get("argument") or "")
+    if not source_symbol or not sink_callee:
+        return {"available": False, "finding": False, "covered_edges": [], "tainted_names": []}
+
+    def call_name(node: ast.AST) -> str:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            base = call_name(node.value)
+            return f"{base}.{node.attr}" if base else node.attr
+        return ""
+
+    def callee_matches(actual: str, expected: str) -> bool:
+        return actual == expected or actual.endswith("." + expected) or expected.endswith("." + actual)
+
+    tainted = {source_symbol} if any(isinstance(n, ast.Name) and n.id == source_symbol for n in ast.walk(module)) else set()
+    covered: set[str] = set()
+    edges = ctpc.get("propagation_edges") or []
+    statements = sorted((n for n in ast.walk(module) if isinstance(n, (ast.Assign, ast.AnnAssign, ast.With, ast.AsyncWith))),
+                        key=lambda node: node.lineno)
+    # Iterate to a fixed point to handle short local assignment chains.
+    for _ in range(max(1, len(edges) + 1)):
+        changed = False
+        for stmt in statements:
+            if isinstance(stmt, (ast.With, ast.AsyncWith)):
+                value = stmt.items[0].context_expr if stmt.items else None
+                targets = [item.optional_vars for item in stmt.items if item.optional_vars is not None]
+            else:
+                value = stmt.value
+                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            target_names = set().union(*(_names_in(target) for target in targets))
+            value_names = _names_in(value)
+            value_text = _segment(text, value)
+            for edge in edges:
+                pattern = edge.get("pattern") or {}
+                kind = str(pattern.get("kind") or "")
+                event = str(edge.get("event") or "")
+                source_expr = str((edge.get("from") or {}).get("expr") or "")
+                dest_expr = str((edge.get("to") or {}).get("access_path") or (edge.get("to") or {}).get("expr") or "")
+                if kind == "method_argument_propagation" and event == "function_call" and isinstance(value, ast.Call):
+                    expected_callee = str(pattern.get("callee") or "")
+                    actual_callee = call_name(value.func)
+                    if not expected_callee or not callee_matches(actual_callee, expected_callee):
+                        continue
+                    selected = []
+                    keyword_name = pattern.get("keyword")
+                    if keyword_name:
+                        selected = [kw.value for kw in value.keywords if kw.arg == keyword_name]
+                    elif isinstance(pattern.get("argument_index"), int) and pattern["argument_index"] < len(value.args):
+                        selected = [value.args[pattern["argument_index"]]]
+                    if any(tainted.intersection(_names_in(arg)) for arg in selected):
+                        covered.add(str(edge.get("edge_id") or ""))
+                        if actual_callee not in tainted:
+                            tainted.add(actual_callee)
+                            changed = True
+                elif kind == "direct_assignment" and event == "assignment":
+                    source_tokens = set(re.findall(r"[A-Za-z_]\w*", source_expr))
+                    source_reached = bool(tainted.intersection(source_tokens) or any(
+                        token == source_expr or token in source_expr or source_expr in token
+                        for token in tainted if source_expr
+                    ))
+                    if source_reached and target_names:
+                        covered.add(str(edge.get("edge_id") or ""))
+                        if not target_names.issubset(tainted):
+                            tainted.update(target_names)
+                            changed = True
+
+    sink_found = False
+    sink_value_tainted = False
+    for node in ast.walk(module):
+        if not isinstance(node, ast.Call) or not callee_matches(call_name(node.func), sink_callee):
+            continue
+        sink_found = True
+        receiver = call_name(node.func).rsplit(".", 1)[0] if "." in call_name(node.func) else ""
+        sink_value_tainted = sink_value_tainted or bool(set(re.findall(r"[A-Za-z_]\w*", sink_argument)) & tainted)
+        sink_value_tainted = sink_value_tainted or bool(receiver and receiver in tainted)
+    kill = _has_semantic_kill_guard(module, tainted)
+    return {
+        "available": True,
+        "source_hit": source_symbol in tainted,
+        "sink_hit": sink_found,
+        "sink_tainted": sink_value_tainted,
+        "kill_guard": kill,
+        "finding": bool(source_symbol in tainted and sink_found and sink_value_tainted and not kill),
+        "covered_edges": sorted(item for item in covered if item),
+        "tainted_names": sorted(tainted),
+    }
+
+
 def _edge_coverage(ctpc: dict[str, Any], sample_analyses: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     must_flow = sample_analyses.get("must-flow", {})
     features = must_flow.get("features", {})
+    simulated_coverage = set(features.get("contract_flow", {}).get("covered_edges", []))
     coverage: list[dict[str, Any]] = []
     for edge in ctpc.get("propagation_edges", []):
         if ctpc.get("schema_version") == "ctpc.v2":
@@ -379,7 +485,10 @@ def _edge_coverage(ctpc: dict[str, Any], sample_analyses: dict[str, dict[str, An
             condition = edge.get("condition")
         covered = False
         reason = "not observed in must-flow sample"
-        if edge_kind == "dict_literal_key":
+        if edge.get("edge_id") and edge.get("edge_id") in simulated_coverage:
+            covered = True
+            reason = "edge was exercised by the must-flow source/call/assignment path"
+        elif edge_kind == "dict_literal_key":
             covered = bool(features.get("dict_vars_with_tainted_key"))
             reason = "tainted source variable appears in dict key position"
         elif edge_kind == "dict_comprehension_key_preserved":
@@ -453,7 +562,8 @@ def _feedback(status: str, sample_results: list[dict[str, Any]], edge_coverage: 
     return messages
 
 
-def validate_ctpc(ctpc_path: Path, validation_dir: Path, out_dir: Path) -> dict[str, Any]:
+def validate_ctpc(ctpc_path: Path, validation_dir: Path, out_dir: Path,
+                  evidence: dict[str, Any] | None = None) -> dict[str, Any]:
     ctpc = _load_json(ctpc_path)
     sample_analyses: dict[str, dict[str, Any]] = {}
     sample_results: list[dict[str, Any]] = []
@@ -462,15 +572,26 @@ def validate_ctpc(ctpc_path: Path, validation_dir: Path, out_dir: Path) -> dict[
         sample_dir = validation_dir / sample
         expected_path = sample_dir / "expected.json"
         code_path = sample_dir / "case.py"
-        if expected_path.exists():
-            expected = _load_json(expected_path).get("expected", expected)
+        # Expected outcomes are properties of the three-way protocol, not
+        # values supplied by a generated sample. Otherwise a model can label
+        # its failing must-flow as no_finding and incorrectly pass validation.
+        declared_expected = _load_json(expected_path).get("expected") if expected_path.exists() else None
         analysis = analyze_validation_code(code_path)
+        contract_flow = _contract_sample_flow(code_path, ctpc, evidence) if evidence else {"available": False}
+        if sample == "must-flow" and contract_flow.get("available"):
+            analysis["features"]["contract_flow"] = contract_flow
+            analysis["features"]["source_hit"] = contract_flow.get("source_hit", False)
+            analysis["features"]["sink_hit"] = contract_flow.get("sink_hit", False)
+            if contract_flow.get("finding"):
+                analysis["predicted"] = "finding"
+                analysis["evidence"].append({"kind": "contract_edge_flow", **contract_flow})
         sample_analyses[sample] = analysis
         passed = analysis["predicted"] == expected and analysis["syntax_ok"]
         sample_results.append(
             {
                 "sample": sample,
                 "expected": expected,
+                "declared_expected": declared_expected,
                 "predicted": analysis["predicted"],
                 "passed": passed,
                 "syntax_ok": analysis["syntax_ok"],
@@ -482,13 +603,20 @@ def validate_ctpc(ctpc_path: Path, validation_dir: Path, out_dir: Path) -> dict[
 
     coverage = _edge_coverage(ctpc, sample_analyses)
     status = _status(sample_results, coverage)
+    # A contract with no propagation edges cannot demonstrate CTPC coverage,
+    # even if the sample-level outcomes happen to match the expectations.
+    if not ctpc.get("propagation_edges"):
+        status = "rejected"
+    feedback = _feedback(status, sample_results, coverage)
+    if not ctpc.get("propagation_edges"):
+        feedback.append("CTPC contains no propagation edges; generate an evidence-supported contract before validation")
     report = {
         "ctpc": str(ctpc_path),
         "validation_dir": str(validation_dir),
         "status": status,
         "sample_results": sample_results,
         "edge_coverage": coverage,
-        "feedback": _feedback(status, sample_results, coverage),
+        "feedback": feedback,
         "next_runner": {
             "kind": "yasa-in-the-loop",
             "state": "available_via_build_validation_rules_and_run_yasa_validation",

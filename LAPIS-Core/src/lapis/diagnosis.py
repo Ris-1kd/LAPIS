@@ -163,6 +163,27 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             reason=[f"Evidence Gate status is {gate_status!r}, not 'candidate_fn'"],
         )
 
+    # A large Python project commonly has unrelated unresolved library calls.
+    # They are not evidence for CCEC unless the scoped AST supplies a concrete
+    # boundary callsite/target candidate. With an unmarked sink and no such
+    # candidate, repair the sink rule/entrypoint instrumentation first.
+    if not features["sink_hit"] and not features["local_connectivity_candidate_count"]:
+        return _result(
+            "insufficient_baseline_evidence",
+            scores={"connectivity": 0, "propagation": 0},
+            features=features,
+            confirmed_gap_type=None,
+            primary_gap=None,
+            secondary_gap=None,
+            next_step="repair_instrumentation",
+            needs_post_ccec_rediagnosis=False,
+            reason=[
+                "the configured sink was not matched, but no scoped concrete call-edge candidate was derived",
+                "generic symbolic/dangling callgraph nodes are not sufficient evidence for CCEC",
+                "repair sink rule or entrypoint instrumentation before classifying a repair gap",
+            ],
+        )
+
     scores, reasons = _score_evidence(features)
     connectivity = scores["connectivity"] >= 3
     propagation = scores["propagation"] >= 3

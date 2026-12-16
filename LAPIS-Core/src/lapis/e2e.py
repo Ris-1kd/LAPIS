@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import ast
 import json
 import re
 from pathlib import Path
@@ -171,22 +172,81 @@ def _materialize_contract_evidence_paths(contract: dict[str, Any], dataset_dir: 
 STRICT_FORBIDDEN_PATTERN_KINDS = {"sink_argument", "sql_sink_argument"}
 
 
-def _enforce_strict_contract(contract: dict[str, Any], out_path: Path) -> dict[str, Any]:
+def _contains_open_sink(expressions: list[str]) -> bool:
+    """Recognize filesystem open() calls without matching urllib.urlopen()."""
+    def call_name(node: ast.AST) -> str:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            base = call_name(node.value)
+            return f"{base}.{node.attr}" if base else node.attr
+        return ""
+
+    for expression in expressions:
+        for mode in ("eval", "exec"):
+            try:
+                tree = ast.parse(expression, mode=mode)
+                break
+            except SyntaxError:
+                tree = None
+        if tree is None:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                callee = call_name(node.func)
+                if callee in {"open", "builtins.open"}:
+                    return True
+    return False
+
+
+def _enforce_strict_contract(contract: dict[str, Any], out_path: Path,
+                             evidence: dict[str, Any] | None = None) -> dict[str, Any]:
     """Remove generated shortcuts so the analyzer's native sink must close the path."""
 
     kept: list[dict[str, Any]] = []
     removed: list[str] = []
-    for edge in contract.get("propagation_edges") or []:
+    removed_unsupported: list[dict[str, str]] = []
+    rooted_terms = set()
+    if evidence:
+        source = evidence.get("source") or {}
+        rooted_terms.add(str(source.get("symbol") or ""))
+        rooted_terms.update(str(item) for item in (evidence.get("source_forward_slice") or {}).get("reached", []))
+    rooted_terms.discard("")
+    pending = list(contract.get("propagation_edges") or [])
+    for edge in pending[:]:
         pattern = edge.get("pattern") or {}
         kind = pattern.get("kind")
         if kind in STRICT_FORBIDDEN_PATTERN_KINDS or pattern.get("virtual_final_sink"):
             removed.append(str(edge.get("edge_id") or kind or "unnamed"))
-            continue
-        kept.append(edge)
+            pending.remove(edge)
+    while pending:
+        progressed = False
+        for edge in pending[:]:
+            pattern = edge.get("pattern") or {}
+            kind = pattern.get("kind")
+            from_expr = str((edge.get("from") or {}).get("expr") or "")
+            source_terms = set(re.findall(r"[A-Za-z_]\w*", from_expr))
+            if evidence and rooted_terms and not (source_terms & rooted_terms):
+                continue
+            kept.append(edge)
+            to_expr = str((edge.get("to") or {}).get("access_path") or (edge.get("to") or {}).get("expr") or "")
+            rooted_terms.update(re.findall(r"[A-Za-z_]\w*", to_expr))
+            pending.remove(edge)
+            progressed = True
+        if not progressed:
+            break
+    for edge in pending:
+        pattern = edge.get("pattern") or {}
+        kind = pattern.get("kind")
+        from_expr = str((edge.get("from") or {}).get("expr") or "")
+        removed_unsupported.append({"edge_id": str(edge.get("edge_id") or kind or "unnamed"),
+                                    "from": from_expr,
+                                    "reason": "source endpoint is not reachable from the blind forward slice"})
     contract["propagation_edges"] = kept
     contract["strict_inference_policy"] = {
         "direct_sink_shortcuts_allowed": False,
         "removed_edges": removed,
+        "removed_unsupported_edges": removed_unsupported,
     }
     out_path.write_text(json.dumps(contract, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return contract
@@ -237,6 +297,18 @@ def _prepare_ctpc_synthesis(evidence_path: Path, out_dir: Path) -> dict[str, Any
     return {"todo": str(todo_path), "prompt": str(prompt_path) if prompt_path.exists() else None}
 
 
+def _chat_json_with_repair(prompt: str, config: LLMConfig) -> tuple[dict[str, Any], str]:
+    """Retry one truncated or malformed JSON response without spending a repair round."""
+    raw = chat_text(prompt, config)
+    try:
+        return extract_json_object(raw), raw
+    except (ValueError, json.JSONDecodeError) as exc:
+        retry = (prompt + "\n\nThe previous response was incomplete or invalid JSON (" + str(exc)
+                 + "). Return one complete compact JSON object only. Do not omit required arrays or truncate output.")
+        raw = chat_text(retry, config)
+        return extract_json_object(raw), raw
+
+
 def _llm_generate_ccec(
     *,
     case: dict[str, Any],
@@ -250,8 +322,7 @@ def _llm_generate_ccec(
     prompt_text = build_ccec_prompt(case, gate, diagnosis, oracle_safe=True)
     if previous is not None and feedback is not None:
         prompt_text = build_revision_prompt(prompt_text, previous, feedback)
-    raw_text = chat_text(prompt_text, config)
-    response = extract_json_object(raw_text)
+    response, raw_text = _chat_json_with_repair(prompt_text, config)
     write_llm_artifacts(out_path, response, raw_text)
     return response
 
@@ -277,21 +348,7 @@ def _llm_generate_ctpc(
         )
     if previous is not None and feedback is not None:
         prompt_text = build_revision_prompt(prompt_text, previous, feedback)
-    raw_text = chat_text(prompt_text, config)
-    try:
-        response = extract_json_object(raw_text)
-    except (ValueError, json.JSONDecodeError) as exc:
-        # A truncated model response is transport/schema noise, not a failed
-        # repair attempt. Ask once for a compact, complete JSON object before
-        # consuming one of the feedback iterations.
-        retry_prompt = (
-            prompt_text
-            + "\n\nYour preceding response was not valid complete JSON ("
-            + str(exc)
-            + "). Return one compact complete JSON object only; omit prose and do not truncate arrays."
-        )
-        raw_text = chat_text(retry_prompt, config)
-        response = extract_json_object(raw_text)
+    response, raw_text = _chat_json_with_repair(prompt_text, config)
     write_llm_artifacts(out_path, response, raw_text)
     return response
 
@@ -347,10 +404,11 @@ def _run_ctpc_three_way(
                 "For must-kill, retain an explicit sanitizer or whitelist guard that the static "
                 "validator can observe; do not replace it with an unguarded tainted value.\n"
             )
-        raw = chat_text(attempt_prompt, config)
-        response = extract_json_object(raw)
-        response = _normalize_ctpc_validation_samples(response)
-        response = _complete_filesystem_must_flow_sample(response, ctpc)
+        response, raw = _chat_json_with_repair(attempt_prompt, config)
+        # Validate the samples actually generated for this contract. Replacing
+        # them with a generic canned path, or rewriting negative controls to
+        # pass the simulator, can produce acceptance without exercising the
+        # proposed edges. Failed samples are returned as feedback instead.
         response_path = out_dir / ("ctpc_validation_response.json" if attempt == 1 else f"ctpc_validation_response.attempt-{attempt}.json")
         response_path.parent.mkdir(parents=True, exist_ok=True)
         response_path.write_text(json.dumps(response, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -363,6 +421,7 @@ def _run_ctpc_three_way(
             ctpc_path=ctpc_path,
             validation_dir=attempt_dir / "validation",
             out_dir=out_dir / ("ctpc_three_way_report" if attempt == 1 else f"ctpc_three_way_report_attempt-{attempt}"),
+            evidence=evidence,
         )
         report["attempt"] = attempt
         if report.get("status") == "accepted":
@@ -484,7 +543,7 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
     edges = contract.get("propagation_edges") or []
     sink_expr = str((evidence.get("sink") or {}).get("expr") or "")
     observations = (evidence.get("sink_backward_slice") or {}).get("observations") or []
-    filesystem_sink = "open(" in sink_expr or any("open(" in str(item.get("expr") or "") for item in observations)
+    filesystem_sink = _contains_open_sink([sink_expr, *(str(item.get("expr") or "") for item in observations)])
     # Do not allow a generic LLM response to attach filename-constructor
     # semantics to SQL/command sinks.  Such an unrelated edge makes the
     # three-way edge-coverage gate reject an otherwise valid CTPC.
@@ -496,6 +555,8 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
     candidates = evidence.get("top_k_edges") or evidence.get("candidate_edges") or []
     supported = {
         "method_argument_propagation",
+        "direct_assignment",
+        "direct_assignment",
         "dict_literal_value",
         "dict_literal_key",
         "dict_comprehension_key_preserved",
@@ -504,21 +565,62 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
         "path_join_keep_filename",
     }
     generated = []
+    existing_signatures = {
+        (str((edge.get("pattern") or {}).get("kind") or ""),
+         str((edge.get("pattern") or {}).get("callee") or ""),
+         str((edge.get("from") or {}).get("expr") or ""),
+         str((edge.get("pattern") or {}).get("keyword") or ""),
+         str((edge.get("to") or {}).get("expr") or ""))
+        for edge in edges
+    }
     for index, candidate in enumerate(candidates):
         kind = str(candidate.get("kind") or "")
         if kind not in supported:
             continue
+        signature = (kind, str(candidate.get("callee") or ""), str(candidate.get("from") or ""),
+                     str(candidate.get("keyword") or ""), str(candidate.get("to") or ""))
+        if signature in existing_signatures:
+            continue
+        pattern = {"kind": kind}
+        if candidate.get("callee"):
+            pattern["callee"] = candidate["callee"]
+        if candidate.get("keyword"):
+            pattern["keyword"] = candidate["keyword"]
+        elif isinstance(candidate.get("argument_index"), int):
+            pattern["argument_index"] = candidate["argument_index"]
         generated.append({
             "edge_id": f"static-fallback-{index}-{kind}",
             "event": "function_call" if kind in {"method_argument_propagation", "return_fact_from_argument"} else "assignment",
-            "pattern": {"kind": kind, "argument_index": candidate.get("argument_index", 0), **({"callee": candidate["callee"]} if candidate.get("callee") else {})},
+            "pattern": pattern,
             "from": {"fact": "tainted_symbol", "expr": candidate.get("from", "source")},
             "to": {"fact": "tainted_symbol", "expr": candidate.get("to", "$return"), "access_path": candidate.get("to", "$return"), "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
             "evidence": {"file": str(candidate.get("location", "")).rsplit(":", 1)[0], "line": int(str(candidate.get("location", "0")).rsplit(":", 1)[-1] or 0), "code": candidate.get("evidence", "")},
             "description": "Deterministic fallback generated from blind static candidate evidence.",
         })
+        existing_signatures.add(signature)
     if generated:
         edges.extend(generated)
+    unique_edges: list[dict[str, Any]] = []
+    positions: dict[tuple[str, str, str, str], int] = {}
+    for edge in edges:
+        pattern = edge.get("pattern") or {}
+        signature = (
+            str(pattern.get("kind") or ""),
+            str(pattern.get("callee") or ""),
+            str((edge.get("from") or {}).get("expr") or ""),
+            str((edge.get("to") or {}).get("expr") or ""),
+        )
+        if signature not in positions:
+            positions[signature] = len(unique_edges)
+            unique_edges.append(edge)
+            continue
+        old_index = positions[signature]
+        old_pattern = unique_edges[old_index].get("pattern") or {}
+        old_score = bool(old_pattern.get("keyword")) + isinstance(old_pattern.get("argument_index"), int)
+        new_score = bool(pattern.get("keyword")) + isinstance(pattern.get("argument_index"), int)
+        if new_score > old_score:
+            unique_edges[old_index] = edge
+    edges = unique_edges
     # A filesystem sink's backward slice is sufficient to derive the remaining
     # access-path bridge even when the LLM omits one of the obligations. This is
     # static evidence completion, not a benchmark-specific answer.
@@ -526,7 +628,7 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
     backward = evidence.get("sink_backward_slice") or {}
     observations = backward.get("observations") or []
     sink_expr = str(sink.get("expr") or "")
-    if "open(" in sink_expr or any("open(" in str(item.get("expr") or "") for item in observations):
+    if _contains_open_sink([sink_expr, *(str(item.get("expr") or "") for item in observations)]):
         present = {str((edge.get("pattern") or {}).get("kind") or "") for edge in edges}
         source = evidence.get("source") or {}
         source_expr = str(source.get("symbol") or source.get("expr") or "filename")
@@ -563,7 +665,10 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
         add("path_join_keep_filename", "assignment", "fname", "path", file_for_edges, int(next((item.get("line") for item in observations if "os.path.join" in str(item.get("expr") or "")), 0) or 0), "path = os.path.join(file_dir, fname)")
         if fname_line:
             add("direct_assignment", "assignment", "self._file_base", "fname", file_for_edges, fname_line, "fname = self._file_base")
-        add("filesystem_sink_argument", "sink", "path", "$arg0", file_for_edges, int(next((item.get("line") for item in observations if "open(" in str(item.get("expr") or "")), 0) or 0), "open(path, \"w+b\")")
+        open_line = next((item.get("line") for item in observations
+                          if _contains_open_sink([str(item.get("expr") or "")])), 0)
+        add("filesystem_sink_argument", "sink", "path", "$arg0", file_for_edges,
+            int(open_line or 0), "open(path, \"w+b\")")
         # Preserve the observed parser callback boundary when the configured
         # sink set exposes it; this is still derived from the current source
         # text and keeps the final callback-to-filesystem edge consumable.
@@ -735,7 +840,10 @@ def run_end_to_end_case(
             }
         )
     stages.append({"name": "baseline_rerun", "status": baseline_run["status"], "result": baseline_run["result"]})
-    artifacts["baseline_run"] = str(runs_dir / "baseline_full_cve_report.json")
+    # Point to the run actually used for evidence, including a successful
+    # large-project retry.  The first run remains separately on disk.
+    baseline_label = baseline_run.get("label", "baseline")
+    artifacts["baseline_run"] = str(runs_dir / f"{baseline_label}_full_cve_report.json")
 
     baseline_summary = _summary_from_run(baseline_run)
     baseline_callgraph = _callgraph_from_run(baseline_run)
@@ -1018,14 +1126,12 @@ def run_end_to_end_case(
                 out_path=ctpc_path,
                 config=llm_config,
             )
-            ctpc_response = _ensure_ctpc_from_static_candidates(
-                ctpc_response,
-                load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
-            )
+            ctpc_evidence = load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path)
+            ctpc_response = _ensure_ctpc_from_static_candidates(ctpc_response, ctpc_evidence)
             ctpc_response = _materialize_contract_evidence_paths(
                 ctpc_response, (case_path.parent / str(inference_case["dataset_dir"])).resolve(), ctpc_path
             )
-            ctpc_response = _enforce_strict_contract(ctpc_response, ctpc_path)
+            ctpc_response = _enforce_strict_contract(ctpc_response, ctpc_path, evidence=ctpc_evidence)
             if llm_config:
                 try:
                     ctpc_three_way = _run_ctpc_three_way(
@@ -1081,6 +1187,14 @@ def run_end_to_end_case(
                     evidence=load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
                     contract=ctpc_response,
                 )
+                policy = ctpc_response.get("strict_inference_policy") or {}
+                if policy.get("removed_edges"):
+                    feedback["strict_policy_feedback"] = {
+                        "removed_edge_ids": policy["removed_edges"],
+                        "removed_unsupported_edges": policy.get("removed_unsupported_edges", []),
+                        "reason": "direct sink shortcuts, virtual final sinks, and edges disconnected from the blind source slice are removed",
+        "required_action": "infer intermediate propagation edges supported by the supplied source evidence",
+                    }
                 if (ctpc_three_way or {}).get("status") != "accepted":
                     feedback["three_way_validation"] = ctpc_three_way
                     feedback["failure_kind"] = "ctpc_three_way_validation_rejected"
@@ -1100,14 +1214,12 @@ def run_end_to_end_case(
                     previous=ctpc_response,
                     feedback=feedback,
                 )
-                ctpc_response = _ensure_ctpc_from_static_candidates(
-                    ctpc_response,
-                    load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
-                )
+                ctpc_evidence = load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path)
+                ctpc_response = _ensure_ctpc_from_static_candidates(ctpc_response, ctpc_evidence)
                 ctpc_response = _materialize_contract_evidence_paths(
                     ctpc_response, (case_path.parent / str(inference_case["dataset_dir"])).resolve(), revised_path
                 )
-                ctpc_response = _enforce_strict_contract(ctpc_response, revised_path)
+                ctpc_response = _enforce_strict_contract(ctpc_response, revised_path, evidence=ctpc_evidence)
                 ctpc_path = revised_path
                 try:
                     ctpc_three_way = _run_ctpc_three_way(
@@ -1170,7 +1282,6 @@ def run_end_to_end_case(
     attempt_count = (1 if attempted_repair else 0) + sum(
         1 for stage in stages if stage.get("name") in {"ccec_attempt", "ctpc_attempt"}
     )
-    pass_at = attempt_count if attempted_repair and final_run and final_run.get("result") == "finding" else None
     executed_repair_order = []
     if ccec_path is not None:
         executed_repair_order.append("ccec")
@@ -1187,6 +1298,8 @@ def run_end_to_end_case(
         ccec_three_way=ccec_three_way,
         ctpc_three_way=ctpc_three_way,
     )
+    # A reported finding only counts after all required closure checks pass.
+    pass_at = attempt_count if attempted_repair and closure_validation["accepted"] is True else None
     artifacts["closure_validation"] = str(out_dir / "trace_validation.json")
     if final_run and final_run.get("report_dir"):
         artifacts["final_run"] = str(Path(final_run["report_dir"]).parent / f"{Path(final_run['report_dir']).name}_full_cve_report.json")

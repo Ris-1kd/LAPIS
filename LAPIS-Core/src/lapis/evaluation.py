@@ -260,9 +260,13 @@ def evaluate_frozen_suite(suite_path: Path, oracle_root: Path, out_dir: Path) ->
         "case_count": len(rows),
         "evaluated_count": len(evaluated),
         "accepted_count": sum(1 for row in evaluated if row["accepted"]),
+        "gap_type_evaluated_count": sum(1 for row in evaluated if row["checks"].get("gap_type_match") is not None),
         "gap_type_correct": sum(1 for row in evaluated if row["checks"].get("gap_type_match") is True),
+        "repair_order_evaluated_count": sum(1 for row in evaluated if row["checks"].get("repair_order_match") is not None),
         "repair_order_correct": sum(1 for row in evaluated if row["checks"].get("repair_order_match") is True),
+        "final_result_evaluated_count": sum(1 for row in evaluated if row["checks"].get("final_result_match") is not None),
         "final_result_correct": sum(1 for row in evaluated if row["checks"].get("final_result_match") is True),
+        "source_to_sink_chain_evaluated_count": sum(1 for row in evaluated if row["checks"].get("source_to_sink_chain_match") is not None),
         "source_to_sink_chain_correct": sum(1 for row in evaluated if row["checks"].get("source_to_sink_chain_match") is True),
         "cases": rows,
     }

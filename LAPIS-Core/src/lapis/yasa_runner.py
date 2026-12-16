@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
 import shutil
 import subprocess
 from pathlib import Path
@@ -937,13 +939,42 @@ def _build_yasa_command(
 
 
 def _run_command(command: list[str], cwd: Path) -> dict[str, Any]:
-    completed = subprocess.run(command, cwd=cwd, text=True, capture_output=True, check=False)
+    # GNU timeout only supervises its direct child.  YASA's Node launcher can
+    # leave descendants holding stdout/stderr open after that child exits,
+    # causing subprocess.run() to wait forever.  Own a process group here and
+    # enforce a second, Python-level deadline that reliably reaps the group.
+    requested_timeout = 0
+    if len(command) >= 2 and command[0] == "timeout":
+        match = re.fullmatch(r"(\d+)s", str(command[1]))
+        if match:
+            requested_timeout = int(match.group(1))
+    process = subprocess.Popen(
+        command,
+        cwd=cwd,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    forced_timeout = False
+    try:
+        stdout, stderr = process.communicate(timeout=(requested_timeout + 30) if requested_timeout else None)
+    except subprocess.TimeoutExpired:
+        forced_timeout = True
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            # The process group can exit between the deadline and killpg.
+            pass
+        stdout, stderr = process.communicate()
+    returncode = 124 if forced_timeout else process.returncode
     return {
         "command": command,
         "cwd": str(cwd),
-        "returncode": completed.returncode,
-        "stdout_tail": completed.stdout[-4000:],
-        "stderr_tail": completed.stderr[-4000:],
+        "returncode": returncode,
+        "forced_process_group_timeout": forced_timeout,
+        "stdout_tail": stdout[-4000:],
+        "stderr_tail": stderr[-4000:],
     }
 
 

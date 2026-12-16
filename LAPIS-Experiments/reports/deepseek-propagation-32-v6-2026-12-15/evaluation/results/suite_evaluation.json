@@ -1,0 +1,477 @@
+{
+  "schema_version": "lapis.frozen_suite_evaluation.v1",
+  "suite_sha256": "206df1b6dbd1ea538b28925efe2c41e0600e05f8540639757a8630949d50bc79",
+  "case_count": 32,
+  "evaluated_count": 30,
+  "accepted_count": 2,
+  "gap_type_evaluated_count": 30,
+  "gap_type_correct": 22,
+  "repair_order_evaluated_count": 0,
+  "repair_order_correct": 0,
+  "final_result_evaluated_count": 30,
+  "final_result_correct": 4,
+  "source_to_sink_chain_evaluated_count": 30,
+  "source_to_sink_chain_correct": 7,
+  "cases": [
+    {
+      "case_id": "cve-2024-36039-pymysql",
+      "status": "evaluated",
+      "accepted": true,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": true,
+        "source_to_sink_chain_match": true
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2024-36039-pymysql.evaluation.json"
+    },
+    {
+      "case_id": "cve-2025-1753-llama-index",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": true
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2025-1753-llama-index.evaluation.json"
+    },
+    {
+      "case_id": "cve-2025-51480-onnx",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2025-51480-onnx.evaluation.json"
+    },
+    {
+      "case_id": "cve-2025-54381-bentoml",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": false,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2025-54381-bentoml.evaluation.json"
+    },
+    {
+      "case_id": "cve-2025-66040-spotipy",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2025-66040-spotipy.evaluation.json"
+    },
+    {
+      "case_id": "cve-2025-67511-cai",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2025-67511-cai.evaluation.json"
+    },
+    {
+      "case_id": "cve-2025-67644-langgraph",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": false,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2025-67644-langgraph.evaluation.json"
+    },
+    {
+      "case_id": "cve-2025-67720-pyrofork",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": true
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2025-67720-pyrofork.evaluation.json"
+    },
+    {
+      "case_id": "cve-2025-68477-langflow",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2025-68477-langflow.evaluation.json"
+    },
+    {
+      "case_id": "cve-2025-6853-langchain-chatchat",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2025-6853-langchain-chatchat.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-23949-jaraco-context",
+      "status": "evaluated",
+      "accepted": true,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": true,
+        "source_to_sink_chain_match": true
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-23949-jaraco-context.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-24489-gakido",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-24489-gakido.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-25580-pydantic-ai-slim",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": false,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-25580-pydantic-ai-slim.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-33057-mesop",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-33057-mesop.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-33155-deepdiff",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-33155-deepdiff.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-39306-praisonai",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-39306-praisonai.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-41140-poetry",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-41140-poetry.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-44017-docling",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": false,
+        "repair_order_match": null,
+        "final_result_match": true,
+        "source_to_sink_chain_match": true
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-44017-docling.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-44023-docling-core",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": false,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-44023-docling-core.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-44340-praisonai",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-44340-praisonai.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-4506-mindsql",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-4506-mindsql.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-45360-airflow",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": false,
+        "repair_order_match": null,
+        "final_result_match": true,
+        "source_to_sink_chain_match": true
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-45360-airflow.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-45370-python-utcp",
+      "status": "missing_input",
+      "accepted": false
+    },
+    {
+      "case_id": "cve-2026-46345-compliance-trestle",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-46345-compliance-trestle.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-46439-compliance-trestle",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-46439-compliance-trestle.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-46606-glances",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": true
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-46606-glances.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-47708-stata-mcp",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-47708-stata-mcp.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-47731-ait-core",
+      "status": "missing_input",
+      "accepted": false
+    },
+    {
+      "case_id": "cve-2026-52830-fast-mcp-telegram",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-52830-fast-mcp-telegram.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-54785-gemini-bridge",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": false,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-54785-gemini-bridge.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-55403-datamodel-code-generator",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": false,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-55403-datamodel-code-generator.evaluation.json"
+    },
+    {
+      "case_id": "cve-2026-57516-ray",
+      "status": "evaluated",
+      "accepted": false,
+      "checks": {
+        "freeze_verified": true,
+        "blind_inference_schema": true,
+        "oracle_not_accessed_during_inference": true,
+        "gap_type_match": true,
+        "repair_order_match": null,
+        "final_result_match": false,
+        "source_to_sink_chain_match": false
+      },
+      "evaluation": "LAPIS-Experiments/reports/deepseek-propagation-32-v6-2026-12-15/evaluation/results/cases/cve-2026-57516-ray.evaluation.json"
+    }
+  ]
+}

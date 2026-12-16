@@ -74,7 +74,9 @@ Goal:
   emit one propagation edge for each source-to-sink-relevant callsite in that list.
   Do not substitute unrelated percent_mapping_key or diagnostic-string edges for
   the observed filename/path chain. Preserve the observed callee, argument_index,
-  from.expr, to.expr, evidence file, and evidence line exactly.
+  from.expr, to.expr, evidence file, and evidence line exactly. When the static
+  obligation identifies a keyword argument, preserve pattern.keyword exactly.
+  Preserve any adjacent direct_assignment obligation that binds the observed call result to a sink-relevant variable.
 - For mixed callback cases where post-CCEC still cannot materialize the callback
   body, a sink propagation edge may set pattern.callee to the observed callback
   boundary and pattern.virtual_final_sink to the local final sink supported by

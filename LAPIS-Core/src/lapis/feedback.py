@@ -68,6 +68,23 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
     scoped = structure.get("scoped_function_evidence") or {}
     obligations: list[dict[str, Any]] = []
     top_kinds = {str(edge.get("kind")) for edge in evidence.get("top_k_edges") or [] if edge.get("kind")}
+    for edge in evidence.get("top_k_edges") or []:
+        if edge.get("kind") == "method_argument_propagation":
+            obligation = {
+                "pattern": "method_argument_propagation",
+                "callee": edge.get("callee"),
+                "from": edge.get("from"),
+                "to": edge.get("to"),
+                "reason": "blind source-forward and sink-backward slices converge on this call argument",
+            }
+            if edge.get("keyword"):
+                obligation["keyword"] = edge["keyword"]
+            else:
+                obligation["argument_index"] = edge.get("argument_index")
+            obligations.append(obligation)
+        elif edge.get("kind") == "direct_assignment":
+            obligations.append({"pattern": "direct_assignment", "from": edge.get("from"),
+                                "to": edge.get("to"), "reason": "observed result binding lies on the sink backward slice"})
     if "dict_literal_key" in top_kinds or structure.get("dict_literals"):
         obligations.append({"pattern": "dict_literal_key", "reason": "tainted expression occurs as a dictionary key"})
     dict_comprehensions = scoped.get("dict_comprehensions") or []

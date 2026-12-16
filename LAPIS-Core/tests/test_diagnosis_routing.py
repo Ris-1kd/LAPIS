@@ -77,6 +77,24 @@ class DiagnosisRoutingTests(TestCase):
         self.assertGreaterEqual(diagnosis["evidence_scores"]["propagation"], 3)
         self.assertEqual(diagnosis["next_step"], "run_ctpc")
 
+    def test_unmatched_sink_without_scoped_edge_is_not_ccec(self) -> None:
+        gate = {
+            "gate_status": "candidate_fn",
+            "baseline_status": {
+                "source_hit": True,
+                "sink_hit": False,
+                "call_context_related": False,
+                "complete_taint_path_found": False,
+            },
+            "symbolic_callee": {"present": True, "callgraph": {"dangling_edge_count": 500}},
+            "local_structure_evidence": {"available": False, "kinds": [], "items": {"connectivity_candidates": []}},
+            "source_forward_frontier": {"available": True},
+            "sink_backward_dependency": {"available": True},
+        }
+        diagnosis = diagnose_gap(gate)
+        self.assertEqual(diagnosis["predicted_gap_type"], "insufficient_baseline_evidence")
+        self.assertEqual(diagnosis["next_step"], "repair_instrumentation")
+
     def test_sink_hit_ignores_weak_local_connectivity_candidate(self) -> None:
         gate = {
             "gate_status": "candidate_fn",
@@ -121,4 +139,4 @@ class DiagnosisRoutingTests(TestCase):
             diagnoses.append(diagnose_gap(gate))
 
         self.assertTrue(all(item == diagnoses[0] for item in diagnoses[1:]))
-        self.assertEqual(diagnoses[0]["predicted_gap_type"], "connectivity_gap")
+        self.assertEqual(diagnoses[0]["predicted_gap_type"], "insufficient_baseline_evidence")
