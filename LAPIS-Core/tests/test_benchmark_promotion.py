@@ -56,3 +56,33 @@ class BenchmarkPromotionTests(TestCase):
         self.assertFalse(Path(case["dataset_dir"]).is_absolute())
         self.assertFalse(Path(case["rule_file"]).is_absolute())
         self.assertFalse(Path(case["promotion"]["benchmark_dir"]).is_absolute())
+
+    def test_manifest_dataset_poc_dir_is_normalized_when_promoted(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            benchmark = root / "benchmarks" / "nested"
+            source = benchmark / "dataset" / "source"
+            poc = benchmark / "dataset" / "poc"
+            rules = benchmark / "rules"
+            source.mkdir(parents=True)
+            poc.mkdir(parents=True)
+            rules.mkdir()
+            (source / "lib.py").write_text("def sink(value):\n    return value\n", encoding="utf-8")
+            (poc / "driver.py").write_text("def source():\n    return 'x'\n", encoding="utf-8")
+            (rules / "rule.json").write_text(json.dumps([{"checkerIds": ["test"]}]), encoding="utf-8")
+            manifest = {
+                "case_id": "nested", "project": "nested", "gap_type": "connectivity_gap",
+                "repair_branch": "ccec", "source_dir": "dataset/source", "poc_dir": "dataset/poc",
+                "rule_file": "rules/rule.json",
+                "source": {"file": "poc/driver.py", "line": 2},
+                "sink": {"file": "source/lib.py", "line": 2},
+                "entrypoint": {"file": "poc/driver.py", "function": "source"},
+            }
+            (benchmark / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            case_dir = root / "cases" / "nested"
+            case_path, _ = promote_benchmark_manifest(benchmark, case_dir)
+            case = json.loads(case_path.read_text(encoding="utf-8"))
+            staged = case_dir / case["dataset_dir"]
+            self.assertEqual(case["source"]["file"], "poc/driver.py")
+            self.assertTrue((staged / "poc/driver.py").is_file())
+            self.assertTrue((staged / "lib.py").is_file())

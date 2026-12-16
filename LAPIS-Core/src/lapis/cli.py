@@ -1396,10 +1396,16 @@ def _manifest_case_file(value: str, source_dir: Path, benchmark_dir: Path | None
     # benchmarks (for example source=pymysql/... and poc=poc/...). Resolve
     # those paths without pretending they are part of the package snapshot.
     if benchmark_dir is not None:
-        poc_relative = Path(*path.parts[1:]) if path.parts and path.parts[0] == poc_dir else path
-        poc_path = benchmark_dir / poc_dir / poc_relative
+        configured_poc_root = Path(poc_dir)
+        if path.parts[:len(configured_poc_root.parts)] == configured_poc_root.parts:
+            poc_relative = Path(*path.parts[len(configured_poc_root.parts):])
+        elif path.parts and path.parts[0] == "poc":
+            poc_relative = Path(*path.parts[1:])
+        else:
+            poc_relative = path
+        poc_path = benchmark_dir / configured_poc_root / poc_relative
         if poc_path.exists():
-            return str(Path(poc_dir) / poc_relative)
+            return str(Path("poc") / poc_relative)
     matches = sorted(source_dir.rglob(path.name))
     return str(matches[0].relative_to(source_dir)) if matches else str(path)
 
@@ -1422,7 +1428,9 @@ def _stage_manifest_dataset(benchmark_dir: Path, source_dir: Path, case_dir: Pat
         if not target.exists():
             target.symlink_to(child.resolve(), target_is_directory=child.is_dir())
     poc_source = benchmark_dir / poc_dir
-    poc_target = staging / poc_dir
+    # Raw manifests may put the PoC tree at either `poc/` or
+    # `dataset/poc/`. Promoted case paths use one stable `dataset/poc/` layout.
+    poc_target = staging / "poc"
     if poc_source.is_dir() and not poc_target.exists():
         # YASA's file manager intentionally ignores directory symlinks. PoCs
         # are small entrypoint drivers, so copy only this tree while keeping
@@ -1449,8 +1457,8 @@ def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Pat
     sink = dict(manifest["sink"])
     source["file"] = _manifest_case_file(str(source["file"]), source_dir, benchmark_dir, str(manifest.get("poc_dir") or "poc"))
     sink["file"] = _manifest_case_file(str(sink["file"]), source_dir, benchmark_dir, str(manifest.get("poc_dir") or "poc"))
-    source_path = (benchmark_dir / source["file"]) if str(source["file"]).startswith(str(manifest.get("poc_dir") or "poc") + "/") else (source_dir / source["file"])
-    sink_path = (benchmark_dir / sink["file"]) if str(sink["file"]).startswith(str(manifest.get("poc_dir") or "poc") + "/") else (source_dir / sink["file"])
+    source_path = (benchmark_dir / str(manifest.get("poc_dir") or "poc") / Path(source["file"]).relative_to("poc")) if str(source["file"]).startswith("poc/") else (source_dir / source["file"])
+    sink_path = (benchmark_dir / str(manifest.get("poc_dir") or "poc") / Path(sink["file"]).relative_to("poc")) if str(sink["file"]).startswith("poc/") else (source_dir / sink["file"])
     source["expr"] = _read_line(source_path, int(source["line"]))
     sink["expr"] = _read_line(sink_path, int(sink["line"]))
     entrypoint = manifest.get("entrypoint") or {}
