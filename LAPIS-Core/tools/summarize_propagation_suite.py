@@ -19,7 +19,10 @@ def read(path):
 def review(inf, closure):
     trace = (closure.get("trace_validation") or {}).get("accepted")
     stages = {key: closure[key].get("status", "unknown")
-              for key in ("ctpc_three_way", "ccec_three_way") if closure.get(key)}
+              for key in (
+                  "ctpc_llm_b_review", "ccec_llm_b_review",
+                  "ctpc_three_way", "ccec_three_way",
+              ) if closure.get(key)}
     notes = []
     if inf.get("final_result") == "error":
         notes.append("最终运行出错")
@@ -66,7 +69,8 @@ def audit(folder):
     metrics = baseline.get("summary") or {}
     final = Path(data.get("artifacts", {}).get("final_run") or "").name
     code = read(runs / final).get("returncode") if final else None
-    validation = (data.get("closure_validation") or {}).get("ctpc_three_way") or {}
+    closure = data.get("closure_validation") or {}
+    validation = closure.get("ctpc_llm_b_review") or closure.get("ctpc_three_way") or {}
     edits = None
     if validation.get("validation_dir"):
         # Resolve saved absolute paths within this case only.

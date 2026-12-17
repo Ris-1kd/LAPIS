@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import os
@@ -10,13 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from .cases import discover_cases
+from .contract_review import review_contract
 from .ccec import (
     build_ccec_candidates,
-    generate_ccec_validation_contract,
-    materialize_ccec_validation,
     normalize_ccec_callsites,
     validate_ccec_candidates,
-    validate_ccec_local_samples,
 )
 from .diagnosis import build_gap_diagnosis_report
 from .feedback import (
@@ -28,11 +27,9 @@ from .feedback import (
 )
 from .gate import build_evidence_gate_report
 from .llm import LLMConfig, chat_text, extract_json_object, write_llm_artifacts
-from .prompt import build_ctpc_prompt, build_validation_prompt
+from .prompt import build_ctpc_prompt
 from .prompt import build_ccec_prompt
 from .trace_validation import validate_finding_trace
-from .validator import validate_ctpc
-from .validator import analyze_validation_code
 from .yasa_runner import run_yasa_case
 
 
@@ -214,39 +211,22 @@ def _enforce_ccec_path_completeness(
     return validation
 
 
-def _build_ccec_three_way_feedback(
-    validation: dict[str, Any], contract: dict[str, Any] | None = None
+def _build_llm_b_review_feedback(
+    review: dict[str, Any], repair_kind: str
 ) -> dict[str, Any]:
-    """Turn local must-link/must-not-link/must-kill failures into revision feedback."""
+    """Turn an independent LLM-B review into bounded revision feedback."""
 
-    failed_samples: list[dict[str, Any]] = []
-    for sample in validation.get("sample_results", []) or []:
-        failed_cases = [
-            {
-                "name": case.get("name"),
-                "edge_id": case.get("edge_id"),
-                "expected": case.get("expected"),
-                "target_covered": case.get("target_covered"),
-                "syntax_ok": case.get("syntax_ok"),
-                "has_required_negative_condition": case.get("has_required_negative_condition"),
-            }
-            for case in sample.get("cases", []) or []
-            if case.get("passed") is not True
-        ]
-        if failed_cases:
-            failed_samples.append({"sample": sample.get("sample"), "cases": failed_cases})
     return {
-        "schema_version": "lapis.ccec_validation_feedback.v1",
-        "repair_kind": "ccec",
+        "schema_version": "lapis.independent_review_feedback.v1",
+        "repair_kind": repair_kind,
         "result": "validation_rejected",
-        "failure_kind": "three_way_rejected",
-        "validation_status": validation.get("status"),
-        "error": validation.get("error"),
-        "failed_samples": failed_samples,
+        "failure_kind": "llm_b_review_" + str(review.get("status") or "unknown"),
+        "validation_status": review.get("status"),
+        "edge_reviews": review.get("reviews") or [],
+        "feedback": review.get("feedback") or [],
         "instruction": (
-            "The candidate passed the CCEC schema but failed an independent local contract check. "
-            "Replace the failing edge(s) using exact observed callsite, owner/module, and target evidence; "
-            "do not keep an edge merely because names match."
+            "Revise only edges contradicted by program evidence. Add concrete owner, argument, "
+            "field, guard, and evidence details for unknown edges. Preserve supported edges."
         ),
     }
 
@@ -697,122 +677,48 @@ def _llm_generate_ctpc(
     return response
 
 
-def _run_ccec_three_way(candidates_path: Path, out_dir: Path) -> dict[str, Any]:
-    validation_contract = out_dir / "ccec_validation_contract.json"
-    generate_ccec_validation_contract(candidates_path, validation_contract)
-    validation_dir = out_dir / "ccec_validation"
-    materialize_ccec_validation(validation_contract, validation_dir)
-    report = validate_ccec_local_samples(
-        validation_dir / "ccec-validation", candidates_path, out_dir / "ccec_three_way_report.json"
+def _static_candidate_matches_kind(candidate: dict[str, Any]) -> bool:
+    """Reject static candidates whose cited syntax contradicts their pattern kind."""
+
+    kind = str(candidate.get("kind") or "")
+    code = str(candidate.get("evidence") or "")
+    if kind != "percent_mapping_key":
+        return True
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False
+    operations = [node for node in ast.walk(tree) if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod)]
+    if not operations:
+        return False
+    return any(
+        not (isinstance(operation.right, ast.Constant) and isinstance(operation.right.value, (int, float)))
+        for operation in operations
     )
-    return report
 
 
-def _run_ctpc_three_way(
-    *,
-    evidence: dict[str, Any],
-    ctpc: dict[str, Any],
-    config: LLMConfig,
-    ctpc_path: Path,
-    out_dir: Path,
-    max_attempts: int = 3,
-) -> dict[str, Any]:
-    """Generate and locally validate must-flow/must-not-flow/must-kill samples."""
+def _deduplicate_ctpc_edges(edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Preserve order while removing repeated IDs and repeated evidence-backed relations."""
 
-    validation_prompt = build_validation_prompt(evidence, ctpc)
-    validation_prompt += (
-        "\n\nStrict requirement: must-flow must contain the observed source expression "
-        + json.dumps((evidence.get("source") or {}).get("expr"))
-        + " and the observed sink expression "
-        + json.dumps((evidence.get("sink") or {}).get("expr"))
-        + "; do not use placeholder filenames such as poc_blind_case or blind_case_source. "
-        "must-not-flow and must-kill must remain nearby negative variants.\n"
-    )
-    response: dict[str, Any] | None = None
-    report: dict[str, Any] = {"status": "not_run"}
-    for attempt in range(1, max_attempts + 1):
-        attempt_prompt = validation_prompt
-        if response is not None:
-            attempt_prompt = build_revision_prompt(
-                validation_prompt,
-                response,
-                {
-                    "failure_kind": "three_way_validation_rejected",
-                    "validation_report": report,
-                    "required_action": "repair only the validation samples; preserve the CTPC contract",
-                },
-            )
-            attempt_prompt += (
-                "\nValidation revision constraint: preserve any must-not-flow or must-kill sample "
-                "that already passed. Only repair the failed must-flow/edge-coverage portion. "
-                "For must-kill, retain an explicit sanitizer or whitelist guard that the static "
-                "validator can observe; do not replace it with an unguarded tainted value.\n"
-            )
-        raw = chat_text(attempt_prompt, config)
-        response = extract_json_object(raw)
-        response = _normalize_ctpc_validation_samples(response)
-        response_path = out_dir / ("ctpc_validation_response.json" if attempt == 1 else f"ctpc_validation_response.attempt-{attempt}.json")
-        response_path.parent.mkdir(parents=True, exist_ok=True)
-        response_path.write_text(json.dumps(response, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        # Reuse the CLI materializer lazily to avoid cli<->e2e import cycles.
-        from .cli import materialize_validation
-
-        attempt_dir = out_dir / ("validation" if attempt == 1 else f"validation-attempt-{attempt}")
-        materialize_validation(response_path, attempt_dir)
-        report = validate_ctpc(
-            ctpc_path=ctpc_path,
-            validation_dir=attempt_dir / "validation",
-            out_dir=out_dir / ("ctpc_three_way_report" if attempt == 1 else f"ctpc_three_way_report_attempt-{attempt}"),
+    result = []
+    seen_ids = set()
+    seen_relations = set()
+    for edge in edges:
+        edge_id = str(edge.get("edge_id") or "")
+        evidence = edge.get("evidence") or {}
+        relation = (
+            str((edge.get("pattern") or {}).get("kind") or ""),
+            str((edge.get("from") or {}).get("expr") or ""),
+            str((edge.get("to") or {}).get("access_path") or (edge.get("to") or {}).get("expr") or ""),
+            str(evidence.get("file") or ""),
+            int(evidence.get("line") or 0),
         )
-        report["attempt"] = attempt
-        if report.get("status") == "accepted":
-            return report
-    return report
-
-
-def _normalize_ctpc_validation_samples(response: dict[str, Any]) -> dict[str, Any]:
-    """Enforce stable negative-sample semantics without changing the CTPC."""
-
-    for sample_name in ("must_not_flow", "must_kill"):
-        sample = response.get(sample_name)
-        if not isinstance(sample, dict) or not isinstance(sample.get("code"), str):
+        if edge_id in seen_ids or relation in seen_relations:
             continue
-        code = sample["code"]
-        with __import__("tempfile").NamedTemporaryFile("w", suffix=".py", encoding="utf-8", delete=False) as handle:
-            handle.write(code)
-            temp_path = Path(handle.name)
-        try:
-            analysis = analyze_validation_code(temp_path)
-        finally:
-            temp_path.unlink(missing_ok=True)
-        if analysis.get("predicted") != "finding":
-            continue
-        if sample_name == "must_not_flow":
-            # Break the source path while retaining the same sink and local
-            # program shape; this is a deterministic negative control.
-            code = re.sub(r"(\b[A-Za-z_]\w*\s*=\s*)[A-Za-z_]\w*_source\(\)", r'\1"safe-local-value"', code)
-            sample["normalization"] = "source_call_replaced_with_safe_constant"
-        else:
-            # Insert an explicit dangerous-character rejection immediately
-            # after the source assignment in the driver function.
-            lines = code.splitlines()
-            inserted = False
-            for index, line in enumerate(lines):
-                match = re.match(r"(\s*)([A-Za-z_]\w*)\s*=\s*[A-Za-z_]\w*_source\(\)\s*$", line)
-                if not match:
-                    continue
-                indent, symbol = match.groups()
-                lines[index + 1:index + 1] = [
-                    f"{indent}if \"'\" in {symbol} or \";\" in {symbol}:",
-                    f"{indent}    return None",
-                ]
-                inserted = True
-                break
-            if inserted:
-                code = "\n".join(lines)
-                sample["normalization"] = "dangerous_character_kill_guard_inserted"
-        sample["code"] = code
-    return response
+        seen_ids.add(edge_id)
+        seen_relations.add(relation)
+        result.append(edge)
+    return result
 
 
 def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
@@ -822,8 +728,8 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
     observations = (evidence.get("sink_backward_slice") or {}).get("observations") or []
     filesystem_sink = "open(" in sink_expr or any("open(" in str(item.get("expr") or "") for item in observations)
     # Do not allow a generic LLM response to attach filename-constructor
-    # semantics to SQL/command sinks.  Such an unrelated edge makes the
-    # three-way edge-coverage gate reject an otherwise valid CTPC.
+    # semantics to SQL/command sinks. Such an unrelated edge is unsupported
+    # by the observed sink and should not reach the independent reviewer.
     if not filesystem_sink:
         edges = [
             edge for edge in edges
@@ -842,7 +748,7 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
     generated = []
     for index, candidate in enumerate(candidates):
         kind = str(candidate.get("kind") or "")
-        if kind not in supported:
+        if kind not in supported or not _static_candidate_matches_kind(candidate):
             continue
         generated.append({
             "edge_id": f"static-fallback-{index}-{kind}",
@@ -917,6 +823,7 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
             callback_line = next((i for i, line in enumerate(poc_lines, 1) if "parser.write(" in line), 0)
             if callback_line:
                 add("filesystem_sink_argument", "sink", "filename", "$arg0", poc_file, callback_line, poc_lines[callback_line - 1].strip())
+    edges = _deduplicate_ctpc_edges(edges)
     if edges:
         contract["propagation_edges"] = edges
         contract["generation_fallback"] = "blind_static_candidate_only"
@@ -951,6 +858,21 @@ def effective_gap_type(predicted: str | None, executed_repair_order: list[str], 
     return final_diagnosis or predicted
 
 
+def _runtime_requires_ctpc(
+    post_ccec_run: dict[str, Any], attempts: list[dict[str, Any]]
+) -> bool:
+    """Advance when YASA consumed CCEC and reports a remaining propagation gap."""
+
+    consumed = str(
+        ((post_ccec_run.get("contract_consumption") or {}).get("ccec") or {}).get("status") or ""
+    ) in {"materialized_call_edge_consumed", "virtual_boundary_consumed"}
+    propagation_open = any(
+        (attempt.get("feedback") or {}).get("failure_kind") == "propagation_gap_after_ccec"
+        for attempt in attempts
+    )
+    return consumed and propagation_open
+
+
 def _validate_closed_loop(
     *,
     case_path: Path,
@@ -960,8 +882,8 @@ def _validate_closed_loop(
     ctpc_required: bool,
     oracle_accessed: bool,
     out_dir: Path,
-    ccec_three_way: dict[str, Any] | None = None,
-    ctpc_three_way: dict[str, Any] | None = None,
+    ccec_review: dict[str, Any] | None = None,
+    ctpc_review: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Apply the paper-level acceptance gate to a blind inference result."""
 
@@ -973,8 +895,8 @@ def _validate_closed_loop(
         "final_finding": raw_result == "finding",
         "ccec_materialized_when_required": (not ccec_required) or int(ccec.get("materializedMatched", 0) or 0) > 0,
         "ctpc_forced_when_required": (not ctpc_required) or int(ctpc.get("forcedFindings", 0) or 0) > 0,
-        "ccec_three_way_when_required": (not ccec_required) or (ccec_three_way or {}).get("status") == "accepted",
-        "ctpc_three_way_when_required": (not ctpc_required) or (ctpc_three_way or {}).get("status") == "accepted",
+        "ccec_llm_b_review_when_required": (not ccec_required) or (ccec_review or {}).get("status") == "accepted",
+        "ctpc_llm_b_review_when_required": (not ctpc_required) or (ctpc_review or {}).get("status") == "accepted",
     }
     trace_path = Path(final_run.get("report_dir") or "") / "report.sarif"
     trace_report: dict[str, Any] | None = None
@@ -1003,8 +925,8 @@ def _validate_closed_loop(
         "ccec_materializedMatched": int(ccec.get("materializedMatched", 0) or 0),
         "ctpc_forcedFindings": int(ctpc.get("forcedFindings", 0) or 0),
         "trace_validation": trace_report,
-        "ccec_three_way": ccec_three_way,
-        "ctpc_three_way": ctpc_three_way,
+        "ccec_llm_b_review": ccec_review,
+        "ctpc_llm_b_review": ctpc_review,
     }
 
 
@@ -1076,8 +998,8 @@ def run_end_to_end_case(
     )
 
     ccec_path: Path | None = None
-    ccec_three_way: dict[str, Any] | None = None
-    ctpc_three_way: dict[str, Any] | None = None
+    ccec_review: dict[str, Any] | None = None
+    ctpc_review: dict[str, Any] | None = None
     post_ccec_run: dict[str, Any] | None = None
     post_ccec_diagnosis: dict[str, Any] | None = None
     next_step = initial_diagnosis["diagnosis"].get("next_step")
@@ -1130,24 +1052,32 @@ def run_end_to_end_case(
             }
         )
         if ccec_validation.get("status") != "accepted":
-            ccec_three_way = {
+            ccec_review = {
                 "status": "skipped",
                 "reason": "ccec_validation_rejected",
             }
-        else:
+        elif llm_config:
             try:
-                ccec_three_way = _run_ccec_three_way(ccec_path, ccec_dir)
+                ccec_review = review_contract(
+                    kind="ccec",
+                    contract=ccec_report,
+                    evidence=load_json(current_evidence_path),
+                    config=llm_config,
+                    out_path=ccec_dir / "llm_b_review.json",
+                )
             except Exception as exc:
-                ccec_three_way = {"status": "error", "error": str(exc)}
+                ccec_review = {"status": "error", "error": str(exc)}
+        else:
+            ccec_review = {"status": "unknown", "reason": "llm_b_not_configured"}
         stages.append({
-            "name": "ccec_three_way_validation",
-            "status": ccec_three_way.get("status"),
+            "name": "ccec_llm_b_review",
+            "status": ccec_review.get("status"),
         })
-        artifacts["ccec_three_way_validation"] = str(ccec_dir / "ccec_three_way_report.json")
+        artifacts["ccec_llm_b_review"] = str(ccec_dir / "llm_b_review.json")
         artifacts["ccec_candidates"] = str(ccec_path)
         artifacts["ccec_validation"] = str(ccec_validation_path)
 
-        if ccec_validation.get("status") == "accepted" and ccec_three_way.get("status") == "accepted":
+        if ccec_validation.get("status") == "accepted" and ccec_review.get("status") == "accepted":
             post_ccec_run = run_yasa_case(
                 tool_dir=tool_dir,
                 case_path=inference_case_path,
@@ -1175,8 +1105,8 @@ def run_end_to_end_case(
                 initial_feedback = _build_ccec_validation_feedback(ccec_validation, ccec_report)
                 initial_run_status = "not_run_validation_rejected"
             else:
-                initial_feedback = _build_ccec_three_way_feedback(ccec_three_way, ccec_report)
-                initial_run_status = "not_run_three_way_rejected"
+                initial_feedback = _build_llm_b_review_feedback(ccec_review, "ccec")
+                initial_run_status = "not_run_llm_b_review_rejected"
             initial_run_result = None
             initial_run_path = None
             stages.append({
@@ -1185,7 +1115,7 @@ def run_end_to_end_case(
                 "reason": (
                     "ccec_validation_rejected"
                     if ccec_validation.get("status") != "accepted"
-                    else "ccec_three_way_rejected"
+                    else "ccec_llm_b_review_rejected"
                 ),
             })
         ccec_attempts.append({
@@ -1209,6 +1139,9 @@ def run_end_to_end_case(
                 ccec_termination_reason = "llm_automation_disabled"
                 break
             feedback = ccec_attempts[-1]["feedback"]
+            if feedback.get("failure_kind") == "propagation_gap_after_ccec":
+                ccec_termination_reason = "advance_to_ctpc"
+                break
             attempt_dir = out_dir / "attempts" / f"ccec-{attempt - 1}"
             feedback_path = attempt_dir / "runtime_feedback.json"
             feedback_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1269,32 +1202,31 @@ def run_end_to_end_case(
                 break
             seen_contracts.add(revised_sha256)
             ccec_path = revised_path
-            # Every accepted revision must go through the same independent
-            # three-way contract check as the initial candidate. Previously
-            # retries went straight to YASA, so a successful retry could
-            # produce a finding while the closed-loop acceptance gate still
-            # reported ccec_three_way_when_required as failed.
-            three_way_dir = ccec_dir / f"ccec-three-way-attempt-{attempt}"
+            review_path = ccec_dir / f"llm_b_review.attempt-{attempt}.json"
             try:
-                ccec_three_way = _run_ccec_three_way(ccec_path, three_way_dir)
+                ccec_review = review_contract(
+                    kind="ccec",
+                    contract=ccec_report,
+                    evidence=load_json(current_evidence_path),
+                    config=llm_config,
+                    out_path=review_path,
+                )
             except Exception as exc:
-                ccec_three_way = {"status": "error", "error": str(exc)}
+                ccec_review = {"status": "error", "error": str(exc)}
             stages.append({
-                "name": "ccec_three_way_validation",
+                "name": "ccec_llm_b_review",
                 "attempt": attempt,
-                "status": ccec_three_way.get("status"),
+                "status": ccec_review.get("status"),
             })
-            artifacts[f"ccec_three_way_validation_attempt_{attempt}"] = str(
-                three_way_dir / "ccec_three_way_report.json"
-            )
-            if ccec_three_way.get("status") != "accepted":
-                attempt_record["decision"] = "three_way_rejected"
-                attempt_record["feedback"] = _build_ccec_three_way_feedback(ccec_three_way, ccec_report)
+            artifacts[f"ccec_llm_b_review_attempt_{attempt}"] = str(review_path)
+            if ccec_review.get("status") != "accepted":
+                attempt_record["decision"] = "llm_b_review_rejected"
+                attempt_record["feedback"] = _build_llm_b_review_feedback(ccec_review, "ccec")
                 ccec_attempts.append(attempt_record)
                 stages.append({
                     "name": "ccec_attempt",
                     "attempt": attempt,
-                    "status": "three_way_rejected",
+                    "status": "llm_b_review_rejected",
                 })
                 continue
             post_ccec_run = run_yasa_case(
@@ -1417,6 +1349,8 @@ def run_end_to_end_case(
         ) in {"materialized_call_edge_consumed", "virtual_boundary_consumed"}
         if callgraph_complete and post_trace_status == "post_ccec_sink_reached_taint_open" and post_ccec_consumed:
             should_try_ctpc = True
+        if _runtime_requires_ctpc(post_ccec_run, ccec_attempts):
+            should_try_ctpc = True
     elif initial_diagnosis["diagnosis"].get("next_step") == "run_ctpc":
         should_try_ctpc = bool(
             (initial_diagnosis["diagnosis"].get("evidence_features") or {}).get(
@@ -1451,19 +1385,18 @@ def run_end_to_end_case(
                 ctpc_response, (case_path.parent / str(inference_case["dataset_dir"])).resolve(), ctpc_path
             )
             ctpc_response = _enforce_strict_contract(ctpc_response, ctpc_path)
-            if llm_config:
-                try:
-                    ctpc_three_way = _run_ctpc_three_way(
-                        evidence=load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
-                        ctpc=ctpc_response,
-                        config=llm_config,
-                        ctpc_path=ctpc_path,
-                        out_dir=ctpc_dir / "validation",
-                    )
-                except Exception as exc:
-                    ctpc_three_way = {"status": "error", "error": str(exc)}
-                stages.append({"name": "ctpc_three_way_validation", "status": ctpc_three_way.get("status")})
-                artifacts["ctpc_three_way_validation"] = str(ctpc_dir / "validation" / "ctpc_three_way_report")
+            try:
+                ctpc_review = review_contract(
+                    kind="ctpc",
+                    contract=ctpc_response,
+                    evidence=load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
+                    config=llm_config,
+                    out_path=ctpc_dir / "llm_b_review.json",
+                )
+            except Exception as exc:
+                ctpc_review = {"status": "error", "error": str(exc)}
+            stages.append({"name": "ctpc_llm_b_review", "status": ctpc_review.get("status")})
+            artifacts["ctpc_llm_b_review"] = str(ctpc_dir / "llm_b_review.json")
             stages.append(
                 {
                     "name": "llm_ctpc_generation",
@@ -1472,17 +1405,14 @@ def run_end_to_end_case(
                     "propagation_edges": len(ctpc_response.get("propagation_edges", []) or []),
                 }
             )
-            if (ctpc_three_way or {}).get("status") != "accepted":
-                # A CTPC candidate that fails the three-way contract must be
-                # returned to the model for another attempt. It is not safe
-                # to execute YASA with an unaccepted propagation contract.
+            if (ctpc_review or {}).get("status") != "accepted":
                 stages.append(
                     {
                         "name": "ctpc_rerun",
                         "ctpc_file": str(ctpc_path),
                         "status": "skipped",
                         "result": None,
-                        "reason": "ctpc_three_way_rejected",
+                        "reason": "ctpc_llm_b_review_rejected",
                     }
                 )
             else:
@@ -1516,6 +1446,10 @@ def run_end_to_end_case(
                     evidence=load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
                     contract=ctpc_response,
                 )
+                if (ctpc_review or {}).get("status") != "accepted":
+                    review_feedback = _build_llm_b_review_feedback(ctpc_review or {}, "ctpc")
+                    feedback["failure_kind"] = review_feedback["failure_kind"]
+                    feedback["independent_review"] = review_feedback
                 attempt_dir = out_dir / "attempts" / f"ctpc-{attempt - 1}"
                 feedback_path = attempt_dir / "runtime_feedback.json"
                 feedback_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1537,22 +1471,24 @@ def run_end_to_end_case(
                 )
                 ctpc_response = _enforce_strict_contract(ctpc_response, revised_path)
                 ctpc_path = revised_path
+                review_path = ctpc_dir / f"llm_b_review.attempt-{attempt}.json"
                 try:
-                    ctpc_three_way = _run_ctpc_three_way(
+                    ctpc_review = review_contract(
+                        kind="ctpc",
+                        contract=ctpc_response,
                         evidence=load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
-                        ctpc=ctpc_response,
                         config=llm_config,
-                        ctpc_path=ctpc_path,
-                        out_dir=ctpc_dir / f"validation-attempt-{attempt}",
+                        out_path=review_path,
                     )
                 except Exception as exc:
-                    ctpc_three_way = {"status": "error", "error": str(exc)}
-                if ctpc_three_way.get("status") != "accepted":
+                    ctpc_review = {"status": "error", "error": str(exc)}
+                artifacts[f"ctpc_llm_b_review_attempt_{attempt}"] = str(review_path)
+                if ctpc_review.get("status") != "accepted":
                     stages.append({
                         "name": "ctpc_attempt",
                         "attempt": attempt,
                         "feedback": feedback["failure_kind"],
-                        "status": "skipped_three_way_rejected",
+                        "status": "skipped_llm_b_review_rejected",
                         "result": None,
                     })
                     continue
@@ -1613,8 +1549,8 @@ def run_end_to_end_case(
         ctpc_required=ctpc_path is not None,
         oracle_accessed=False,
         out_dir=out_dir,
-        ccec_three_way=ccec_three_way,
-        ctpc_three_way=ctpc_three_way,
+        ccec_review=ccec_review,
+        ctpc_review=ctpc_review,
     )
     artifacts["closure_validation"] = str(out_dir / "trace_validation.json")
     if final_run and final_run.get("report_dir"):

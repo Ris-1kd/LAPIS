@@ -46,9 +46,17 @@ class BenchmarkPromotionTests(TestCase):
             )
             case_dir = root / "cases" / "sample"
 
+            legacy_dataset = case_dir / "dataset"
+            legacy_dataset.mkdir(parents=True)
+            (legacy_dataset / "sample.py").symlink_to(source / "sample.py")
+            (source / "pkg").mkdir()
+            (source / "pkg/helper.py").write_text("value = 1")
+            (legacy_dataset / "pkg").symlink_to(source / "pkg", target_is_directory=True)
             case_path, checker_id = promote_benchmark_manifest(benchmark, case_dir)
             case = json.loads(case_path.read_text(encoding="utf-8"))
             staged = (case_dir / case["dataset_dir"]).resolve()
+            for relative in ("sample.py", "pkg/helper.py"):
+                self.assertEqual((staged / relative).resolve(), staged / relative)
             self.assertEqual(staged.name, "dataset")
             self.assertEqual((staged / "sample.py").read_text(encoding="utf-8"), "source = value\nsink(source)\n")
 

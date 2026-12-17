@@ -3,6 +3,43 @@
 LAPIS-Core contains the reusable implementation of the access-path propagation
 gap workflow.
 
+## 离线实验评估
+
+实验脚本可以直接调用 Python API。四个函数接受文件路径并返回字典。
+
+```python
+from lapis.assessment import analyze_failures, compare_strategies, evaluate_reviews, evaluate_rules
+
+report = analyze_failures("LAPIS-Experiments/reports/con-full-19-pr10-rerun-20261216/summary.json")
+print(report["accepted"], report["total"])
+```
+
+从仓库根目录运行以下命令。命令仅读取已有文件，无需 API 密钥。输出 JSON 记录命令行输入文件的 SHA-256。哈希只记录本次读取的版本，不能证明先前已经冻结。
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis offline-rules --reference endpoints.csv --predictions proposed.csv --prompt input.txt --forbidden withheld.txt --out results/rules.json
+PYTHONPATH=LAPIS-Core/src python3 -m lapis offline-reviews --reference truth.csv --predictions reviewer.csv --out results/reviews.json
+PYTHONPATH=LAPIS-Core/src python3 -m lapis offline-failures --suite LAPIS-Experiments/reports/con-full-19-pr10-rerun-20261216/summary.json --out results/errors.json
+PYTHONPATH=LAPIS-Core/src python3 -m lapis offline-ablation --reference truth.csv --predictions original.csv --second reviewer.csv --out results/paired.json
+```
+
+标注与判定文件使用同一 CSV 格式。下表为模拟数据，规则命令只用前三种任务，评审命令只用后两种任务。配对比较支持全部任务。
+
+```csv
+task,item_id,label
+source,item01,positive
+sink,item02,negative
+entrypoint,item03,unknown
+example,item04,positive
+chain,item05,mismatch
+```
+
+- 使用 task 和 item_id 对齐。参考表覆盖全部待评项，包括负例。每个位置应有固定且唯一的编号。chain 使用 match、mismatch，其余使用 positive、negative。所有任务允许 unknown。重复项和参考表外的判定会报错。
+- 人工真值 unknown 不参与评分。缺失或弃权降低覆盖率。准确率、误接受率和误拒绝率分别以已判定样本、已判定真负类、已判定真正类为分母。召回率分母包含全部已知正例。无分母时返回 null。
+- 规则评估对输入文本做字面检查。可选的 withheld.txt 每行一条需保留到事后评估的文本。只报告匹配计数，命中需人工复核，未命中不能排除语义泄漏。
+- 失败归因支持批次 benchmark_suite_report.json 和复测 summary.json，按原目录读取单例报告。signals 只汇总明确未通过案例的可重叠信号，cases 保留通过案例的中间状态。端点不一致不代表人工标注一定错误。
+- 消融输出同名 Markdown 表格和 SVG 图。A 为 predictions，B 为 second。只比较双方明确判定且真值已知的样本。gained 和 lost 分别统计由错转对、由对转错。结合 excluded 和各组 coverage 判断选择偏差。
+
 Planned modules:
 
 ```text

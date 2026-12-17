@@ -1361,22 +1361,21 @@ def _relative_case_path(path: Path, case_dir: Path) -> str:
 
 
 def _stage_manifest_dataset(benchmark_dir: Path, source_dir: Path, case_dir: Path, poc_dir: str) -> Path:
-    """Create a lightweight source+poc view for promoted raw benchmarks."""
+    """Stage ordinary files so scanner paths remain inside the dataset."""
     staging = case_dir / "dataset"
     staging.mkdir(parents=True, exist_ok=True)
-    # Preserve the package's top-level import layout (pymysql/, airflow/, ...)
-    # while exposing the PoC tree as a sibling. Symlinks avoid copying large
-    # benchmark snapshots into every report directory.
     for child in sorted(source_dir.iterdir()):
         target = staging / child.name
-        if not target.exists():
-            target.symlink_to(child.resolve(), target_is_directory=child.is_dir())
+        # Previous releases staged top-level entries as links to the raw inputs.
+        if target.is_symlink():
+            target.unlink()
+        if child.is_dir():
+            shutil.copytree(child, target, dirs_exist_ok=True)
+        else:
+            shutil.copy2(child, target)
     poc_source = benchmark_dir / poc_dir
     poc_target = staging / poc_dir
     if poc_source.is_dir() and not poc_target.exists():
-        # YASA's file manager intentionally ignores directory symlinks. PoCs
-        # are small entrypoint drivers, so copy only this tree while keeping
-        # the large package snapshot symlinked above.
         shutil.copytree(poc_source, poc_target)
     return staging
 
@@ -1545,6 +1544,9 @@ def materialize_validation(response_path: Path, out_dir: Path) -> dict[str, Path
 def main() -> None:
     parser = argparse.ArgumentParser(description="LAPIS access-path gap prototype")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    from . import model_experiment, offline
+    model_experiment.register(subparsers)
+    offline.register(subparsers)
 
     build = subparsers.add_parser("build-evidence", help="Build an Evidence Pack for one case")
     build.add_argument("--case", required=True, type=Path, help="Path to case.json")
@@ -1988,6 +1990,15 @@ def main() -> None:
     feasibility_cmd.add_argument("--out", required=True, type=Path, help="Output feasibility report JSON")
 
     args = parser.parse_args()
+    if args.command in ("run-model-experiment", "review-frozen-examples"):
+        model_experiment.run_command(args)
+        return
+    if hasattr(args, "offline_mode"):
+        try:
+            offline.run(args)
+        except (ValueError, OSError, KeyError) as exc:
+            parser.error(str(exc))
+        return
 
     if args.command == "build-evidence":
         evidence = build_evidence(

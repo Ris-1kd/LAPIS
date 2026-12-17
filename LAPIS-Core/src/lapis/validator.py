@@ -563,8 +563,7 @@ def validate_ctpc(ctpc_path: Path, validation_dir: Path, out_dir: Path) -> dict[
         sample_dir = validation_dir / sample
         expected_path = sample_dir / "expected.json"
         code_path = sample_dir / "case.py"
-        if expected_path.exists():
-            expected = _load_json(expected_path).get("expected", expected)
+        declared_expected = _load_json(expected_path).get("expected") if expected_path.exists() else None
         analysis = analyze_validation_code(code_path)
         sample_analyses[sample] = analysis
         passed = analysis["predicted"] == expected and analysis["syntax_ok"]
@@ -572,6 +571,7 @@ def validate_ctpc(ctpc_path: Path, validation_dir: Path, out_dir: Path) -> dict[
             {
                 "sample": sample,
                 "expected": expected,
+                "declared_expected": declared_expected,
                 "predicted": analysis["predicted"],
                 "passed": passed,
                 "syntax_ok": analysis["syntax_ok"],

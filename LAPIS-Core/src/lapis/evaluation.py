@@ -35,7 +35,9 @@ def _chain_item_matches(expected: tuple[str, int | None], actual: tuple[str, int
     expected_file, expected_line = expected
     actual_file, actual_line = actual
     return (
-        (actual_file.endswith(expected_file) or expected_file.endswith(actual_file))
+        bool(actual_file and expected_file)
+        and (actual_file == expected_file or actual_file.endswith("/" + expected_file)
+             or expected_file.endswith("/" + actual_file))
         and (expected_line is None or expected_line == actual_line)
     )
 
@@ -83,7 +85,7 @@ def _effective_gap_type(inferred: dict[str, Any]) -> str | None:
     return inferred.get("final_diagnosis") or inferred.get("predicted_gap_type")
 
 
-def _inferred_chain(inference: dict[str, Any]) -> list[tuple[str, int | None]]:
+def _inferred_paths(inference: dict[str, Any]) -> list[list[tuple[str, int | None]]]:
     artifacts = inference.get("artifacts") or {}
     final_report = None
     for key in ("final_run", "post_ctpc_run", "post_ccec_run", "baseline_run"):
@@ -98,17 +100,36 @@ def _inferred_chain(inference: dict[str, Any]) -> list[tuple[str, int | None]]:
     if not sarif_path.is_file():
         return []
     sarif = _load(sarif_path)
-    locations: list[tuple[str, int | None]] = []
-    for result in ((sarif.get("runs") or [{}])[0].get("results") or []):
-        for flow in result.get("codeFlows") or []:
-            for thread in flow.get("threadFlows") or []:
-                for item in thread.get("locations") or []:
-                    physical = (item.get("location") or {}).get("physicalLocation") or {}
-                    uri = (physical.get("artifactLocation") or {}).get("uri")
-                    line = (physical.get("region") or {}).get("startLine")
-                    if uri:
-                        locations.append(_normalize_chain_item({"uri": uri, "line": line}))
-    return locations
+    paths = []
+    for run in sarif.get("runs") or []:
+        for result in run.get("results") or []:
+            for flow in result.get("codeFlows") or []:
+                for thread in flow.get("threadFlows") or []:
+                    locations = []
+                    for item in thread.get("locations") or []:
+                        physical = (item.get("location") or {}).get("physicalLocation") or {}
+                        uri = (physical.get("artifactLocation") or {}).get("uri")
+                        line = (physical.get("region") or {}).get("startLine")
+                        if uri:
+                            locations.append(_normalize_chain_item({"uri": uri, "line": line}))
+                    if locations:
+                        paths.append(locations)
+    return paths
+
+
+def _inferred_chain(inference):
+    """Return one observed path for legacy consumers of the single-path interface."""
+    return next(iter(_inferred_paths(inference)), [])
+
+
+def _ordered_positions(expected, path):
+    positions = []
+    for index, actual in enumerate(path):
+        if len(positions) == len(expected):
+            break
+        if _chain_item_matches(expected[len(positions)], actual):
+            positions.append(index)
+    return positions
 
 
 def _verify_freeze(inference_path: Path) -> dict[str, Any]:
@@ -168,19 +189,16 @@ def evaluate_frozen_result(inference_path: Path, oracle_path: Path, out_path: Pa
     selected_order = inferred.get("executed_repair_order") or inferred.get("selected_repair_order") or []
     final_result = inferred.get("final_result")
     expected_chain = _oracle_chain(oracle)
-    inferred_chain = _inferred_chain(inference)
+    paths = _inferred_paths(inference)
+    inferred_chain = next(iter(paths), [])
     chain_match = None
     chain_details: dict[str, Any] = {"available": False}
     if expected_chain is not None:
+        ordered_positions, inferred_chain = max(
+            ((_ordered_positions(expected_chain, path), path) for path in paths),
+            key=lambda pair: len(pair[0]), default=([], []),
+        )
         matched = [any(_chain_item_matches(expected, actual) for actual in inferred_chain) for expected in expected_chain]
-        cursor = 0
-        ordered_positions: list[int] = []
-        for expected in expected_chain:
-            found = next((index for index in range(cursor, len(inferred_chain)) if _chain_item_matches(expected, inferred_chain[index])), None)
-            if found is None:
-                break
-            ordered_positions.append(found)
-            cursor = found + 1
         ordered_match = len(ordered_positions) == len(expected_chain)
         chain_match = all(matched) and ordered_match
         chain_details = {
