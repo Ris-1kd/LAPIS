@@ -433,6 +433,12 @@ def _decide_gate(
     if baseline["complete_taint_path_found"]:
         return "already_reported", ["baseline already produced a finding"]
     if not baseline["source_hit"]:
+        source_anchor = (evidence or {}).get("source") or {}
+        if source_anchor.get("file") and int(source_anchor.get("line", 0) or 0) > 0:
+            return "insufficient_baseline_evidence", [
+                "configured source anchor exists but baseline did not mark it",
+                "source or entrypoint matching must be repaired before gap classification",
+            ]
         return "true_negative", ["source was not marked by baseline"]
     if not baseline["sink_hit"]:
         sink_anchor = (evidence or {}).get("sink") or {}

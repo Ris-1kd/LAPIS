@@ -188,6 +188,20 @@ def _result(predicted: str, *, scores: dict[str, int], features: dict[str, Any],
 def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
     gate_status = gate.get("gate_status")
     features = _evidence_features(gate)
+    if gate_status == "insufficient_baseline_evidence":
+        return _result(
+            "insufficient_baseline_evidence",
+            scores={"connectivity": 0, "propagation": 0},
+            features=features,
+            confirmed_gap_type="insufficient_baseline_evidence",
+            primary_gap=None,
+            secondary_gap=None,
+            next_step="repair_analysis_configuration",
+            needs_post_ccec_rediagnosis=False,
+            reason=list(gate.get("decision_reason") or [
+                "configured analysis anchors were not matched by the baseline",
+            ]),
+        )
     if gate_status != "candidate_fn":
         return _result(
             "not_repair_candidate",
@@ -227,18 +241,6 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
         or features.get("source_rooted_connectivity_candidate", False)
         or features.get("path_relevant_symbolic_callee", False)
         or (not features["sink_hit"] and features["local_connectivity_candidate_count"] > 0)
-        # A dynamic callback/factory can leave the final sink reported as
-        # reachable while exposing no local propagation structure at all.
-        # Treat that shape as a CCEC candidate: the missing call edge must be
-        # materialized before CTPC can reason about dataflow through it.
-        or (
-            features["symbolic_or_dangling_callee"]
-            and features["source_hit"]
-            and features["sink_hit"]
-            and not features["complete_taint_path_found"]
-            and features["local_connectivity_candidate_count"] == 0
-            and not features["propagation_structure_kinds"]
-        )
     )
     # Generic forward/backward slices alone do not establish a second
     # propagation gap: every candidate_fn has those slices. Require an
