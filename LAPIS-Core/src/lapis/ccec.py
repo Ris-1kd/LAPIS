@@ -829,7 +829,28 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
                 for item in add_edges
             )
     stdlib_ok, callee_symbol = _stdlib_target_consistency(edge, target_file, dataset_root)
-    all_ok = callsite_ok and target_ok and stdlib_ok and callee_target_ok and effect_target_ok
+    import_target_ok = True
+    if call_file and target_file and call_line:
+        try:
+            call_ast = ast.parse(call_file.read_text(encoding="utf-8", errors="ignore"))
+            aliases = {}
+            for node in ast.walk(call_ast):
+                if isinstance(node, ast.ImportFrom) and node.module:
+                    for alias in node.names:
+                        aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+                elif isinstance(node, ast.Import):
+                    for alias in node.names:
+                        aliases[alias.asname or alias.name.split(".")[0]] = alias.name
+            calls = [node for node in ast.walk(call_ast) if isinstance(node, ast.Call) and node.lineno == call_line]
+            if calls:
+                func = calls[0].func
+                if isinstance(func, ast.Name) and func.id in aliases:
+                    imported = aliases[func.id]
+                    target_module = _module_hint(str(target_file.resolve().relative_to(dataset_root.resolve())).replace("\\", "/"))
+                    import_target_ok = imported == target_module or imported.startswith(target_module + ".")
+        except (OSError, SyntaxError, ValueError):
+            pass
+    all_ok = callsite_ok and target_ok and stdlib_ok and callee_target_ok and effect_target_ok and import_target_ok
     reason = "ok"
     if not callsite_ok or not target_ok:
         reason = "definition_or_callsite_not_found"
@@ -839,6 +860,8 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         reason = "callee_target_mismatch"
     elif not effect_target_ok:
         reason = "contract_effect_target_mismatch"
+    elif not import_target_ok:
+        reason = "imported_callee_target_mismatch"
     return {
         "available": True,
         "callsite": callsite_ok,
@@ -846,6 +869,7 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         "callee_target_consistent": callee_target_ok,
         "contract_effect_target_consistent": effect_target_ok,
         "stdlib_callee_target_consistent": stdlib_ok,
+        "imported_callee_target_consistent": import_target_ok,
         "callee_symbol": callee_symbol,
         "reason": reason if all_ok else reason,
     }
