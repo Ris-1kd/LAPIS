@@ -2460,6 +2460,28 @@ def main() -> None:
                         }
                         case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
                         return False
+                    selected_rule = (endpoint_freeze.get("rules") or [{}])[0]
+                    generated_source = selected_rule.get("source") or {}
+                    generated_sink = selected_rule.get("sink") or {}
+                    frozen_source = case.get("source") or {}
+                    frozen_sink = case.get("sink") or {}
+                    endpoint_matches = (
+                        str(generated_source.get("file") or "") == str(frozen_source.get("file") or "")
+                        and str(generated_sink.get("file") or "") == str(frozen_sink.get("file") or "")
+                        and str(generated_sink.get("callee") or "") == str(frozen_sink.get("callee") or "")
+                    )
+                    if not endpoint_matches:
+                        case["endpoint_rule_generation"] = {
+                            "status": "rejected_frozen_endpoint_mismatch",
+                            "oracle_accessed": False,
+                            "freeze": _relative_case_path(endpoint_freeze_path, case_path.parent),
+                            "frozen_source": frozen_source,
+                            "frozen_sink": frozen_sink,
+                            "generated_source": generated_source,
+                            "generated_sink": generated_sink,
+                        }
+                        case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                        return False
                     case = endpoint_rules.apply_frozen_rule_to_case(
                         case, endpoint_freeze, endpoint_dir / "yasa-rules.json", case_path.parent
                     )
