@@ -800,8 +800,23 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
     percent_operations: list[dict[str, Any]] = []
     classes: list[dict[str, Any]] = []
     imports: list[dict[str, Any]] = []
+    excluded_reference_files: list[str] = []
 
     for relative in relative_files:
+        normalized_relative = str(relative).replace("\\", "/")
+        base_name = Path(normalized_relative).name.lower()
+        parts = {part.lower() for part in Path(normalized_relative).parts}
+        # Benchmarks may include a patched/reference implementation beside the
+        # vulnerable snapshot. It is useful for post-freeze evaluation but is
+        # not valid blind CCEC target evidence: linking to it can manufacture
+        # a finding without traversing the vulnerable source corridor.
+        if (
+            base_name.startswith(("fixed_", "patched_"))
+            or base_name.endswith(("_fixed.py", "_patched.py"))
+            or parts.intersection({"tests", "test", "fixtures", "reference", "patched"})
+        ):
+            excluded_reference_files.append(normalized_relative)
+            continue
         path = dataset_dir / relative
         if not path.exists():
             matches = sorted(dataset_dir.rglob(Path(relative).name))
@@ -909,6 +924,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
         "percent_operations": sorted(percent_operations, key=lambda item: (item["file"], item["line"], item["function"])),
         "classes": sorted(classes, key=lambda item: (item["file"], item["line"], item["name"])),
         "imports": sorted(imports, key=lambda item: (item["file"], item["line"], item["module"])),
+        "excluded_reference_files": sorted(set(excluded_reference_files)),
     }
 
 
