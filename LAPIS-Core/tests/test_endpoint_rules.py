@@ -118,6 +118,30 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertIn(first_pair["id"], second_prompt)
         self.assertNotIn('"id": "' + first_pair["id"] + '"', second_prompt)
 
+    def test_unresolved_review_freezes_without_compiled_yasa_rule(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dataset = root / "dataset"
+            dataset.mkdir()
+            (dataset / "api.py").write_text(
+                "@app.get('/download')\n"
+                "def download(path):\n"
+                "    return open(path)\n",
+                encoding="utf-8",
+            )
+            pair = index_endpoint_candidates(dataset)["pairs"][0]
+            generated = {"rules": [{"rule_id": "r1", "pair_id": pair["id"], "reason": "candidate", "evidence_refs": []}]}
+            unknown = {"reviews": [{"rule_id": "r1", "verdict": "unknown", "issue_type": "boundary", "evidence_refs": [], "reason": "unverified", "revision_constraints": []}]}
+            with patch("lapis.endpoint_rules.chat_text", side_effect=[json.dumps(generated), json.dumps(unknown)]):
+                freeze_path = generate_endpoint_rules(
+                    dataset, root / "out", SimpleNamespace(model="a"), SimpleNamespace(model="b"), max_attempts=1
+                )
+            freeze = json.loads(freeze_path.read_text())
+            yasa_rule_exists = (root / "out" / "yasa-rules.json").exists()
+
+        self.assertEqual(freeze["status"], "unresolved")
+        self.assertFalse(yasa_rule_exists)
+
     def test_constant_sink_argument_is_not_accepted(self):
         with tempfile.TemporaryDirectory() as tmp:
             dataset = Path(tmp)

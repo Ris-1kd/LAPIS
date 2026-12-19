@@ -1749,6 +1749,10 @@ def main() -> None:
     benchmark_suite_cmd.add_argument("--endpoint-max-files", default=2000, type=int)
     benchmark_suite_cmd.add_argument("--endpoint-baseline-retries", default=1, type=int)
     benchmark_suite_cmd.add_argument(
+        "--auto-endpoint-mode", choices=["replace", "fallback"], default="fallback",
+        help="Use generated rules immediately, or only after final-sink-only rules miss an endpoint",
+    )
+    benchmark_suite_cmd.add_argument(
         "--endpoint-baseline-replicas", default=1, type=int,
         help="Repeat the final endpoint baseline this many times for stability diagnosis",
     )
@@ -2297,8 +2301,14 @@ def main() -> None:
                 case = _load_json(case_path)
                 endpoint_freeze = None
                 endpoint_round = 0
-                if args.auto_endpoint_rules:
-                    endpoint_round = 1
+                baseline_dir = args.out_dir.resolve() / "runs" / case_id / "preparation"
+
+                def generate_and_apply_endpoint_rules(
+                    feedback: dict[str, Any] | None,
+                    callgraph_path: Path | None,
+                ) -> bool:
+                    nonlocal case, checker_id, endpoint_freeze, endpoint_round
+                    endpoint_round += 1
                     endpoint_dir = args.out_dir.resolve() / "endpoint-rules" / case_id / f"round-{endpoint_round}"
                     endpoint_freeze_path = endpoint_rules.generate_endpoint_rules(
                         (case_path.parent / str(case["dataset_dir"])).resolve(),
@@ -2307,15 +2317,29 @@ def main() -> None:
                         llm_config,
                         max_attempts=max(1, args.endpoint_rule_attempts),
                         max_files=max(1, args.endpoint_max_files),
+                        initial_feedback=feedback,
+                        previous_rules=(endpoint_freeze or {}).get("rules") or [],
                         single_rule=True,
+                        callgraph_path=callgraph_path,
                     )
                     endpoint_freeze = _load_json(endpoint_freeze_path)
+                    if endpoint_freeze.get("status") != "accepted":
+                        case["endpoint_rule_generation"] = {
+                            "status": endpoint_freeze.get("status"),
+                            "oracle_accessed": False,
+                            "freeze": _relative_case_path(endpoint_freeze_path, case_path.parent),
+                        }
+                        case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                        return False
                     case = endpoint_rules.apply_frozen_rule_to_case(
                         case, endpoint_freeze, endpoint_dir / "yasa-rules.json", case_path.parent
                     )
                     case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
                     checker_id = "taint_flow_python_input"
-                baseline_dir = args.out_dir.resolve() / "runs" / case_id / "preparation"
+                    return True
+
+                if args.auto_endpoint_rules and args.auto_endpoint_mode == "replace":
+                    generate_and_apply_endpoint_rules(None, None)
                 baseline = run_yasa_case(
                     tool_dir=args.tool_dir,
                     case_path=case_path,
@@ -2327,31 +2351,40 @@ def main() -> None:
                     dump_cg=True,
                 )
                 baseline_summary = baseline_dir / "baseline" / "scan_summary.json"
+                if (
+                    args.auto_endpoint_rules
+                    and args.auto_endpoint_mode == "fallback"
+                    and baseline_summary.exists()
+                ):
+                    endpoint_feedback = endpoint_rules.baseline_match_feedback(_load_json(baseline_summary))
+                    if endpoint_feedback is not None:
+                        applied = generate_and_apply_endpoint_rules(
+                            endpoint_feedback,
+                            baseline_dir / "baseline" / "callgraph.json",
+                        )
+                        if applied:
+                            baseline = run_yasa_case(
+                                tool_dir=args.tool_dir,
+                                case_path=case_path,
+                                out_dir=baseline_dir,
+                                uast_sdk_path=args.uast_sdk_path,
+                                label="baseline-auto-endpoint",
+                                timeout_seconds=args.timeout_seconds,
+                                checker_ids=checker_id,
+                                dump_cg=True,
+                            )
+                            baseline_summary = baseline_dir / "baseline-auto-endpoint" / "scan_summary.json"
                 for retry in range(1, max(0, args.endpoint_baseline_retries) + 1):
                     if not args.auto_endpoint_rules or not baseline_summary.exists():
                         break
                     endpoint_feedback = endpoint_rules.baseline_match_feedback(_load_json(baseline_summary))
                     if endpoint_feedback is None:
                         break
-                    endpoint_round += 1
-                    endpoint_dir = args.out_dir.resolve() / "endpoint-rules" / case_id / f"round-{endpoint_round}"
-                    endpoint_freeze_path = endpoint_rules.generate_endpoint_rules(
-                        (case_path.parent / str(case["dataset_dir"])).resolve(),
-                        endpoint_dir,
-                        llm_config,
-                        llm_config,
-                        max_attempts=max(1, args.endpoint_rule_attempts),
-                        max_files=max(1, args.endpoint_max_files),
-                        initial_feedback=endpoint_feedback,
-                        previous_rules=(endpoint_freeze or {}).get("rules") or [],
-                        single_rule=True,
-                        callgraph_path=baseline_dir / "baseline" / "callgraph.json",
-                    )
-                    endpoint_freeze = _load_json(endpoint_freeze_path)
-                    case = endpoint_rules.apply_frozen_rule_to_case(
-                        case, endpoint_freeze, endpoint_dir / "yasa-rules.json", case_path.parent
-                    )
-                    case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    if not generate_and_apply_endpoint_rules(
+                        endpoint_feedback,
+                        baseline_dir / "baseline" / "callgraph.json",
+                    ):
+                        break
                     baseline = run_yasa_case(
                         tool_dir=args.tool_dir,
                         case_path=case_path,
