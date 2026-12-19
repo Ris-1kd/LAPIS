@@ -394,6 +394,80 @@ def _callgraph_connectivity_candidates(
     return candidates
 
 
+def _callgraph_corridor(
+    case: dict[str, Any], dataset_dir: Path | None, callgraph_path: Path | None
+) -> dict[str, Any]:
+    """Measure the observed callgraph corridor between frozen endpoint anchors.
+
+    A matched Source and a separately matched Sink do not prove that YASA has
+    a call path between their enclosing functions.  This report is deliberately
+    conservative: it only marks a call-edge gap when both anchors resolve to
+    concrete callgraph nodes and a dangling edge is reachable from the Source
+    side of the graph.
+    """
+    empty = {
+        "available": False, "anchors_resolved": False, "path_exists": None,
+        "source_node_count": 0, "sink_node_count": 0,
+        "source_frontier_dangling_count": 0, "source_frontier_dangling": [],
+    }
+    if dataset_dir is None or not dataset_dir.is_dir() or not callgraph_path or not callgraph_path.exists():
+        return empty
+    try:
+        callgraph = load_json(callgraph_path)
+    except (OSError, json.JSONDecodeError):
+        return empty
+    nodes = callgraph.get("nodes", {}) or {}
+    edges = [edge for edge in (callgraph.get("edges", {}) or {}).values() if isinstance(edge, dict)]
+    source = case.get("source") or {}
+    sink = case.get("sink") or {}
+    source_file, source_line = str(source.get("file") or ""), int(source.get("line") or 0)
+    sink_file, sink_line = str(sink.get("file") or ""), int(sink.get("line") or 0)
+    source_nodes, sink_nodes = set(), set()
+    symbolic = set()
+    for node_id, node in nodes.items():
+        if not isinstance(node, dict):
+            continue
+        if _is_symbolic_node(node):
+            symbolic.add(str(node_id))
+        filename, start, end = _node_location(node)
+        relative = _relative_dataset_file(dataset_dir, filename)
+        if relative == source_file and start <= source_line <= max(start, end):
+            source_nodes.add(str(node_id))
+        if relative == sink_file and start <= sink_line <= max(start, end):
+            sink_nodes.add(str(node_id))
+    if not source_nodes or not sink_nodes:
+        return {**empty, "available": True, "source_node_count": len(source_nodes), "sink_node_count": len(sink_nodes)}
+    adjacency: dict[str, list[str]] = {}
+    for edge in edges:
+        left, right = str(edge.get("sourceNodeId") or ""), str(edge.get("targetNodeId") or "")
+        if left and right:
+            adjacency.setdefault(left, []).append(right)
+    reached, queue = set(source_nodes), deque(source_nodes)
+    while queue:
+        node = queue.popleft()
+        for child in adjacency.get(node, []):
+            if child not in reached:
+                reached.add(child)
+                queue.append(child)
+    frontier = [
+        edge for edge in edges
+        if str(edge.get("sourceNodeId") or "") in reached
+        and str(edge.get("targetNodeId") or "") in symbolic
+    ]
+    return {
+        "available": True,
+        "anchors_resolved": True,
+        "path_exists": bool(reached.intersection(sink_nodes)),
+        "source_node_count": len(source_nodes),
+        "sink_node_count": len(sink_nodes),
+        "source_frontier_dangling_count": len(frontier),
+        "source_frontier_dangling": [
+            {"sourceNodeId": edge.get("sourceNodeId"), "targetNodeId": edge.get("targetNodeId"), "callSite": edge.get("callSite")}
+            for edge in frontier[:25]
+        ],
+    }
+
+
 def _negative_evidence(evidence: dict[str, Any] | None) -> list[dict[str, Any]]:
     if not evidence:
         return []
@@ -501,11 +575,12 @@ def build_evidence_gate_report(
     evidence_file = evidence_path or _resolve_case_file(case_dir, "evidence/evidence_pack.json")
     evidence = load_json(evidence_file) if evidence_file and evidence_file.exists() else None
     cg_file = callgraph_path or _resolve_case_file(case_dir, case.get("callgraph"))
+    dataset_file = _resolve_case_file(case_dir, case.get("dataset_dir"))
     callgraph_summary = summarize_callgraph(cg_file)
+    corridor = _callgraph_corridor(case, dataset_file, cg_file)
     frontier = _source_frontier(evidence, callgraph_summary)
     backward = _sink_backward(evidence)
     local = _local_structure(evidence)
-    dataset_file = _resolve_case_file(case_dir, case.get("dataset_dir"))
     if not (local.get("items") or {}).get("connectivity_candidates"):
         derived_candidates = _callgraph_connectivity_candidates(case, dataset_file, cg_file)
         if derived_candidates:
@@ -549,6 +624,7 @@ def build_evidence_gate_report(
             "present": symbolic_present,
             "callgraph": callgraph_summary,
         },
+        "callgraph_corridor": corridor,
         "local_structure_evidence": local,
         "negative_evidence": negatives,
         "explosion_risk": risk,

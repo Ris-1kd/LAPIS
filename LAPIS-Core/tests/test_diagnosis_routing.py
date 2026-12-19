@@ -123,6 +123,31 @@ class DiagnosisRoutingTests(TestCase):
         self.assertEqual(diagnosis["next_step"], "run_ctpc")
         self.assertTrue(diagnosis["evidence_features"]["callgraph_complete_for_taint_path"])
 
+    def test_source_anchored_dangling_corridor_requires_ccec_before_sink_slice(self) -> None:
+        gate = {
+            "gate_status": "candidate_fn",
+            "baseline_status": {
+                "source_hit": True, "sink_hit": True,
+                "call_context_related": True, "complete_taint_path_found": False,
+            },
+            "symbolic_callee": {"present": True, "callgraph": {"dangling_edge_count": 20}},
+            "callgraph_corridor": {
+                "available": True, "anchors_resolved": True, "path_exists": False,
+                "source_frontier_dangling_count": 1,
+            },
+            "local_structure_evidence": {
+                "available": True, "kinds": ["assignments"], "items": {"connectivity_candidates": []},
+            },
+            "source_forward_frontier": {"available": True},
+            "sink_backward_dependency": {"available": True},
+        }
+
+        diagnosis = diagnose_gap(gate)
+
+        self.assertEqual(diagnosis["predicted_gap_type"], "connectivity_gap")
+        self.assertEqual(diagnosis["next_step"], "run_ccec")
+        self.assertTrue(diagnosis["needs_post_ccec_rediagnosis"])
+
     def test_strong_connectivity_candidate_requires_ccec_before_ctpc(self) -> None:
         gate = {
             "gate_status": "candidate_fn",

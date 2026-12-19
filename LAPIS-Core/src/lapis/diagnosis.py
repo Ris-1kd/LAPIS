@@ -93,6 +93,14 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     }
     candidates = _strong_connectivity_candidates(gate)
     path_relevant_symbolic = _path_relevant_symbolic_callee(gate)
+    corridor = gate.get("callgraph_corridor") or {}
+    corridor_anchored = bool(corridor.get("available") and corridor.get("anchors_resolved"))
+    corridor_path = corridor.get("path_exists") if corridor_anchored else None
+    corridor_break = bool(
+        corridor_anchored
+        and corridor_path is False
+        and int(corridor.get("source_frontier_dangling_count", 0) or 0) > 0
+    )
     source_rooted_connectivity = any(
         isinstance(item, dict)
         and (
@@ -101,10 +109,13 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         )
         for item in candidates
     )
+    call_context_reachable = bool(corridor_path) if corridor_anchored else bool(
+        baseline.get("call_context_reachable", baseline.get("call_context_related"))
+    )
     callgraph_complete = bool(
         baseline.get("source_hit")
         and baseline.get("sink_hit")
-        and baseline.get("call_context_reachable", baseline.get("call_context_related"))
+        and call_context_reachable
         and not candidates
         and not path_relevant_symbolic
         and not source_rooted_connectivity
@@ -115,11 +126,14 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         "complete_taint_path_found": bool(baseline.get("complete_taint_path_found")),
         "symbolic_or_dangling_callee": _has_symbolic_callee(gate),
         "call_context_reachable": bool(
-            baseline.get("call_context_reachable", baseline.get("call_context_related"))
+            call_context_reachable
         ),
         "local_connectivity_candidate_count": len(candidates),
         "source_rooted_connectivity_candidate": source_rooted_connectivity,
         "path_relevant_symbolic_callee": path_relevant_symbolic,
+        "corridor_anchored": corridor_anchored,
+        "corridor_path_exists": corridor_path,
+        "source_frontier_dangling": corridor_break,
         "callgraph_complete_for_taint_path": callgraph_complete,
         "forward_frontier_available": bool(frontier.get("available")),
         "sink_backward_dependency_available": bool(backward.get("available")),
@@ -239,12 +253,31 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
         )
         or features.get("source_rooted_connectivity_candidate", False)
         or features.get("path_relevant_symbolic_callee", False)
+        or features.get("source_frontier_dangling", False)
         or (not features["sink_hit"] and features["local_connectivity_candidate_count"] > 0)
     )
     # Generic forward/backward slices alone do not establish a second
     # propagation gap: every candidate_fn has those slices. Require an
     # observed propagation structure before upgrading a concrete call-edge
     # case to mixed_case.
+    # A corridor break is primary.  Sink-local assignments cannot establish a
+    # second propagation gap until CCEC has restored a source-to-sink call
+    # context and the analyzer has been rerun.
+    if hard_connectivity and features.get("source_frontier_dangling"):
+        return _result(
+            "connectivity_gap",
+            scores=scores,
+            features=features,
+            confirmed_gap_type="connectivity_gap",
+            primary_gap="connectivity_gap",
+            secondary_gap=None,
+            next_step="run_ccec",
+            needs_post_ccec_rediagnosis=True,
+            rediagnosis_after="post_ccec_rerun",
+            reason=reasons + [
+                "the source-anchored callgraph corridor stops at a dangling edge; repair call connectivity before judging propagation",
+            ],
+        )
     if hard_connectivity and propagation and features["propagation_structure_kinds"]:
         return _result(
             "mixed_case",
