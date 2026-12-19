@@ -236,9 +236,19 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
     path = dataset_dir / source_anchor["file"]
     module, text = _parse_python(path)
     func = _find_function(module, source_anchor["function"]) if source_anchor.get("function") else None
+    if func is None:
+        source_line = int(source_anchor.get("line") or 0)
+        containing = [
+            node for node in ast.walk(module)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.lineno <= source_line <= getattr(node, "end_lineno", node.lineno)
+        ]
+        if containing:
+            func = min(containing, key=lambda node: getattr(node, "end_lineno", node.lineno) - node.lineno)
     source_symbol = source_anchor["symbol"]
     observations: list[dict[str, Any]] = []
     reached = [source_symbol]
+    reached_set = {source_symbol}
     frontier = source_symbol
 
     if not func:
@@ -247,33 +257,45 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
     for stmt in func.body:
         if getattr(stmt, "lineno", 0) <= int(source_anchor["line"]):
             continue
-        if source_symbol not in _names_in(stmt) and "args" not in _names_in(stmt):
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr)):
             continue
-
-        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Dict):
-            lhs = _segment(text, stmt.targets[0])
-            keys = [_segment(text, key) for key in stmt.value.keys if key is not None]
-            observations.append(
-                {
-                    "kind": "dict_literal",
-                    "file": _safe_dataset_relative(path, dataset_dir, case_dir),
-                    "line": stmt.lineno,
-                    "lhs": lhs,
-                    "keys": keys,
-                    "expr": _segment(text, stmt),
-                }
-            )
-        elif isinstance(stmt, ast.Return) and isinstance(stmt.value, ast.Call):
-            observations.append(
-                {
-                    "kind": "call",
-                    "file": _safe_dataset_relative(path, dataset_dir, case_dir),
-                    "line": stmt.lineno,
-                    "callee": _call_name(stmt.value.func),
-                    "args": [_segment(text, arg) for arg in stmt.value.args],
-                    "expr": _segment(text, stmt),
-                }
-            )
+        value = stmt.value if not isinstance(stmt, ast.Assign) else stmt.value
+        rhs_names = _names_in(value) if value is not None else set()
+        if not reached_set.intersection(rhs_names):
+            continue
+        if isinstance(value, ast.Call):
+            observations.append({
+                "kind": "call_argument_flow",
+                "file": _safe_dataset_relative(path, dataset_dir, case_dir),
+                "line": stmt.lineno,
+                "callee": _call_name(value.func),
+                "args": [_segment(text, arg) for arg in value.args],
+                "expr": _segment(text, value),
+            })
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+            observations.append({
+                "kind": "assignment",
+                "file": _safe_dataset_relative(path, dataset_dir, case_dir),
+                "line": stmt.lineno,
+                "targets": [_segment(text, item) for item in (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target])],
+                "expr": _segment(text, stmt),
+            })
+        if isinstance(value, ast.Dict):
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            lhs = _segment(text, targets[0]) if targets else ""
+            observations.append({"kind": "dict_literal", "file": _safe_dataset_relative(path, dataset_dir, case_dir), "line": stmt.lineno, "lhs": lhs, "keys": [_segment(text, key) for key in value.keys if key is not None], "expr": _segment(text, stmt)})
+        if isinstance(stmt, ast.Assign):
+            targets = stmt.targets
+        elif isinstance(stmt, ast.AnnAssign):
+            targets = [stmt.target]
+        else:
+            targets = []
+        for target in targets:
+            for name in _names_in(target):
+                if name not in reached_set:
+                    reached.append(name)
+                    reached_set.add(name)
+                    frontier = name
 
     return {
         "source": source_symbol,

@@ -53,6 +53,25 @@ INFERENCE_FORBIDDEN_CASE_KEYS = {
 }
 
 
+def _contains_open_sink(observations: list[str]) -> bool:
+    """Recognize filesystem open calls without confusing urlopen with open."""
+    pattern = re.compile(r"(?<![A-Za-z0-9_.])open\s*\(")
+    return any(pattern.search(str(item or "")) for item in observations)
+
+
+def _chat_json_with_repair(prompt: str, config: LLMConfig) -> tuple[dict[str, Any], str]:
+    """Retry one malformed LLM JSON response with a compact repair request."""
+    raw = chat_text(prompt, config)
+    try:
+        return extract_json_object(raw), raw
+    except (ValueError, json.JSONDecodeError):
+        repaired = chat_text(
+            prompt + "\n\nYour prior response was not valid JSON. Return one complete compact JSON object only.",
+            config,
+        )
+        return extract_json_object(repaired), repaired
+
+
 def load_json(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as handle:
         return json.load(handle)
@@ -350,11 +369,42 @@ def _materialize_contract_evidence_paths(contract: dict[str, Any], dataset_dir: 
 STRICT_FORBIDDEN_PATTERN_KINDS: set[str] = set()
 
 
-def _enforce_strict_contract(contract: dict[str, Any], out_path: Path) -> dict[str, Any]:
+def _enforce_strict_contract(contract: dict[str, Any], out_path: Path, evidence: dict[str, Any] | None = None) -> dict[str, Any]:
     """Remove generated shortcuts so the analyzer's native sink must close the path."""
 
     kept: list[dict[str, Any]] = []
     removed: list[str] = []
+    unsupported: list[dict[str, Any]] = []
+    reachable = set(str(item) for item in ((evidence or {}).get("source_forward_slice") or {}).get("reached") or [])
+    pending = list(contract.get("propagation_edges") or []) if reachable else []
+    if reachable:
+        while pending:
+            progress = False
+            for edge in pending[:]:
+                source_expr = str(((edge.get("from") or {}).get("expr") or ""))
+                target_expr = str(((edge.get("to") or {}).get("expr") or ""))
+                if any(name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", source_expr) for name in reachable):
+                    kept.append(edge)
+                    pending.remove(edge)
+                    if target_expr:
+                        reachable.add(target_expr)
+                        reachable.update(re.findall(r"[A-Za-z_]\w*", target_expr))
+                    progress = True
+            if not progress:
+                break
+        for edge in pending:
+            edge_id = str(edge.get("edge_id") or (edge.get("pattern") or {}).get("kind") or "unnamed")
+            removed.append(edge_id)
+            unsupported.append({"edge_id": edge_id, "reason": "not_source_rooted_in_forward_slice"})
+        contract["propagation_edges"] = kept
+        contract["strict_inference_policy"] = {
+            "direct_sink_shortcuts_allowed": False,
+            "evidence_backed_sink_access_paths_allowed": True,
+            "removed_edges": removed,
+            "removed_unsupported_edges": unsupported,
+        }
+        out_path.write_text(json.dumps(contract, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return contract
     for edge in contract.get("propagation_edges") or []:
         pattern = edge.get("pattern") or {}
         kind = pattern.get("kind")
@@ -382,6 +432,7 @@ def _enforce_strict_contract(contract: dict[str, Any], out_path: Path) -> dict[s
         "direct_sink_shortcuts_allowed": False,
         "evidence_backed_sink_access_paths_allowed": True,
         "removed_edges": removed,
+        "removed_unsupported_edges": unsupported,
     }
     out_path.write_text(json.dumps(contract, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return contract

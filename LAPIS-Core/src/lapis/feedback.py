@@ -80,10 +80,19 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
                 "callee": item.get("function"),
                 "reason": "the key-preserving dict comprehension is returned from a function",
             })
-    # ``scoped_function_evidence`` spans the project and may contain unrelated
-    # string formatting. Only a corridor-ranked mapping candidate can require
-    # a percent-mapping obligation.
-    if "percent_mapping_key" in top_kinds:
+    # Project-wide scoped operations can include unrelated string formatting.
+    # When endpoint anchors exist, retain only operations in the frozen source
+    # or sink file/function. Legacy evidence packs without anchors may use the
+    # prior dict-comprehension co-evidence fallback.
+    source, sink = evidence.get("source") or {}, evidence.get("sink") or {}
+    has_endpoint_scope = bool(source.get("file") or sink.get("file"))
+    percent_ops = scoped.get("percent_operations") or []
+    relevant_percent = [
+        item for item in percent_ops
+        if (item.get("file") in {source.get("file"), sink.get("file")})
+        or (item.get("function") in {source.get("function"), sink.get("function")})
+    ]
+    if "percent_mapping_key" in top_kinds or relevant_percent or (not has_endpoint_scope and percent_ops and dict_comprehensions):
         obligations.append({"pattern": "percent_mapping_key", "reason": "mapping-based percent formatting occurs on the dependency slice"})
     # Filesystem sinks need the complete access-path bridge, even when the
     # source-side slice is opaque to the lightweight AST extractor.  These
