@@ -765,9 +765,28 @@ function recordPercentFormatResult(
 
 function recordBinaryOperation(analyzer: any, scope: any, node: any, state: any, info: any): void {
   if (!enabled()) return
-  if (node?.operator !== '%') return
   const file = node?.loc?.sourcefile
   const facts = factsFor(file)
+  if (node?.operator === '+') {
+    if (!hasPattern('binary_operation', 'string_concat')) return
+    const expression = pretty(node)
+    const left = pretty(node?.left)
+    const right = pretty(node?.right)
+    const sourceFact = sourceFactForExpression(facts, left) || sourceFactForExpression(facts, right)
+    if (!sourceFact) return
+    const propagated: AccessPathFact = {
+      fact: 'string_concat',
+      symbol: expression,
+      accessPath: expression,
+      riskKind: sourceFact.riskKind,
+      sourceLine: sourceFact.sourceLine || lineOf(node),
+      evidence: expression,
+    }
+    addGenericFact(facts, expression, propagated)
+    addFact(facts.sqlStructureVars, expression, propagated)
+    return
+  }
+  if (node?.operator !== '%') return
   const rightText = pretty(node?.right)
   const rightName = symbolName(node?.right) || rightText
   if (lookupFact(facts, 'preservedDictKeys', rightName) || lookupFact(facts, 'taintedDictKeys', rightName)) {

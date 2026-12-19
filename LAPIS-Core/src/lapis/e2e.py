@@ -833,6 +833,7 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
         "dict_comprehension_key_preserved",
         "return_fact_from_argument",
         "percent_mapping_key",
+        "string_concat",
         "path_join_keep_filename",
     }
     generated = []
@@ -851,6 +852,21 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
         })
     if generated:
         edges.extend(generated)
+    # A final sink argument such as ``"title " + title`` is a concrete
+    # access-path bridge, not a generic string heuristic.  Add it only when
+    # the frozen Sink expression itself contains Python concatenation.
+    if "+" in sink_expr:
+        sink_file = str(sink.get("file") or "")
+        sink_line = int(sink.get("line") or 0)
+        edges.append({
+            "edge_id": f"static-sink-string-concat-{len(edges)}",
+            "event": "binary_operation",
+            "pattern": {"kind": "string_concat"},
+            "from": {"fact": "tainted_symbol", "expr": "concat_operand"},
+            "to": {"fact": "tainted_symbol", "expr": str(sink.get("argument") or sink_expr), "access_path": str(sink.get("argument") or sink_expr), "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+            "evidence": {"file": sink_file, "line": sink_line, "code": sink_expr},
+            "description": "Frozen Sink argument contains a source-preserving string concatenation.",
+        })
     # A filesystem sink's backward slice is sufficient to derive the remaining
     # access-path bridge even when the LLM omits one of the obligations. This is
     # static evidence completion, not a benchmark-specific answer.
