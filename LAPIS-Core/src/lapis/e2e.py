@@ -545,17 +545,59 @@ def _normalize_materialized_ccec_targets(
                         for item in definitions
                         if item.get("sink_calls") or item.get("sink_reachability") == "direct"
                     }
-                    chosen = next(
-                        (
-                            item
-                            for item in suggested
-                            if (
-                                str((item.get("target") or {}).get("file") or ""),
-                                int((item.get("target") or {}).get("line") or 0),
-                            ) in direct_targets
-                        ),
-                        suggested[0],
-                    )
+                    # A method name alone is not an identity.  Rank concrete
+                    # definitions using receiver/module evidence from the
+                    # observed callsite; taking ``suggested[0]`` previously
+                    # bound workbooks.validate to actions.validate and vcs
+                    # dispatch to fixed_vcs solely because names matched.
+                    method = str(observed.get("method_name") or "")
+                    expression = str(observed.get("expr") or "")
+                    receiver_match = re.search(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\." + re.escape(method) + r"\s*\(", expression)
+                    receiver_parts = set(receiver_match.group(1).split(".")) if receiver_match else set()
+                    # Calls such as ``factory(request).workbooks.validate``
+                    # contain a dynamic factory expression before the typed
+                    # receiver.  The final attribute is still useful owner
+                    # evidence even though the whole receiver is not a bare
+                    # dotted identifier.
+                    receiver_leaf = re.search(r"\.([A-Za-z_]\w*)\." + re.escape(method) + r"\s*\(", expression)
+                    if receiver_leaf:
+                        receiver_parts.add(receiver_leaf.group(1))
+                    boundary_stem = Path(boundary_file).stem
+
+                    def target_score(item: dict[str, Any]) -> int:
+                        target_item = item.get("target") or {}
+                        target_file = str(target_item.get("file") or "")
+                        target_stem = Path(target_file).stem
+                        score = 0
+                        if (target_file, int(target_item.get("line") or 0)) in direct_targets:
+                            score += 8
+                        if target_stem in receiver_parts:
+                            score += 12
+                        if target_file == boundary_file and "backend." in expression:
+                            score += 10
+                        if str(target_item.get("function") or "") == method:
+                            score += 2
+                        return score
+
+                    ranked = sorted(suggested, key=target_score, reverse=True)
+                    best_score = target_score(ranked[0]) if ranked else 0
+                    tied = [item for item in ranked if target_score(item) == best_score]
+                    # A plain ``self.method`` with multiple external targets
+                    # needs type/override evidence.  Keep it out of a CCEC
+                    # contract rather than selecting a same-name method.
+                    ambiguous_self_dispatch = expression.lstrip().startswith("self.") and len(tied) > 1
+                    if not ranked or best_score <= 2 or ambiguous_self_dispatch:
+                        rejected = list(response.get("normalization_rejections") or [])
+                        rejected.append({
+                            "edge_id": edge.get("edge_id"),
+                            "reason": "receiver_target_ambiguous",
+                            "boundary": f"{boundary_file}:{boundary_line}",
+                            "candidate_targets": [item.get("target") for item in tied],
+                        })
+                        response["normalization_rejections"] = rejected
+                        edge["_drop_from_contract"] = True
+                        break
+                    chosen = ranked[0]
                     concrete = chosen.get("target") or {}
                     if concrete.get("file") and int(concrete.get("line") or 0) > 0:
                         observed_function = str(observed.get("function") or "")
@@ -573,6 +615,10 @@ def _normalize_materialized_ccec_targets(
                                 effect["to"] = edge["callee"]
                                 effect["at"] = observed_expr
                     break
+    response["candidate_edges"] = [
+        edge for edge in edges
+        if isinstance(edge, dict) and not edge.pop("_drop_from_contract", False)
+    ]
     return response
 
 
