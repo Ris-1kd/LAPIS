@@ -42,6 +42,7 @@ ENTRY_REGISTRATIONS = {
     "add_handler", "subscribe", "connect", "on", "set_defaults",
 }
 ENTRY_KEYWORDS = {"view_func", "view", "handler", "callback", "func", "endpoint"}
+EXCLUDED_CONTEXT_DIRS = {"poc", "test", "tests", "__pycache__"}
 
 GENERATOR_PROMPT = """You are LLM-A. Select endpoint rules only from the supplied pair IDs.
 Use the generic vulnerability and framework background. Do not infer target CVE facts.
@@ -395,7 +396,10 @@ def index_endpoint_candidates(
     class_field_types: dict[str, dict[str, str]] = {}
     wrapper_definitions: list[dict[str, Any]] = []
     wrapper_calls: list[dict[str, Any]] = []
-    files = sorted(dataset.rglob("*.py"))[:max_files]
+    files = [
+        path for path in sorted(dataset.rglob("*.py"))
+        if not any(part.casefold() in EXCLUDED_CONTEXT_DIRS for part in path.relative_to(dataset).parts)
+    ][:max_files]
     for path in files:
         relative = path.relative_to(dataset).as_posix()
         try:

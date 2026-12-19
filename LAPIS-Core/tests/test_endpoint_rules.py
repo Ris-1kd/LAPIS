@@ -335,6 +335,30 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertTrue(index["callgraph_context"]["available"])
         self.assertEqual(index["callgraph_context"]["symbolic_calls"][0]["file"], "app.py")
 
+    def test_poc_and_test_directories_are_not_used_for_endpoint_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "app.py").write_text(
+                "@app.get('/safe')\n"
+                "def safe(value):\n"
+                "    return value\n",
+                encoding="utf-8",
+            )
+            (dataset / "poc").mkdir()
+            (dataset / "poc" / "exploit.py").write_text(
+                "@app.post('/exploit')\n"
+                "def exploit(command):\n"
+                "    return os.system(command)\n",
+                encoding="utf-8",
+            )
+            (dataset / "tests").mkdir()
+            (dataset / "tests" / "test_sink.py").write_text("def test():\n    return open('x')\n")
+            index = index_endpoint_candidates(dataset)
+
+        self.assertEqual(index["files_indexed"], 1)
+        self.assertFalse(index["sinks"])
+        self.assertEqual(index["entrypoints"][0]["function"], "safe")
+
     def test_baseline_feedback_and_case_binding(self):
         feedback = baseline_match_feedback({
             "entryPointCount": 1, "markedSourceCount": 0, "matchedSinkCount": 2,
