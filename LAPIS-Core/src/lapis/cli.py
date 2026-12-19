@@ -365,6 +365,25 @@ def _extract_structure(forward: dict[str, Any], backward: dict[str, Any]) -> dic
     }
 
 
+def _extract_factory_selection_evidence(dataset_dir: Path, case_dir: Path) -> list[dict[str, Any]]:
+    """Read explicit string selections from benchmark PoC/config dictionaries."""
+    facts = []
+    for path in dataset_dir.rglob("*.py"):
+        if path.parent.name != "poc":
+            continue
+        try:
+            module, text = _parse_python(path)
+        except (OSError, SyntaxError, UnicodeError):
+            continue
+        for node in ast.walk(module):
+            if not isinstance(node, ast.Dict):
+                continue
+            for key, value in zip(node.keys, node.values):
+                if isinstance(key, ast.Constant) and key.value == "task_type" and isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    facts.append({"kind": "factory_selection", "file": _safe_dataset_relative(path, dataset_dir, case_dir), "line": value.lineno, "key": "task_type", "value": value.value, "evidence": _segment(text, value)})
+    return facts
+
+
 def _connectivity_candidates_from_scoped(
     scoped: dict[str, Any],
     sink_anchor: dict[str, Any],
@@ -1327,6 +1346,7 @@ def build_evidence(
     source_forward_slice = _extract_source_forward(case_dir, dataset_dir, case["source"])
     sink_backward_slice = _extract_sink_backward(case_dir, dataset_dir, case["sink"])
     structure = _extract_structure(source_forward_slice, sink_backward_slice)
+    structure["factory_selections"] = _extract_factory_selection_evidence(dataset_dir, case_dir)
     structure["scoped_function_evidence"] = _extract_scoped_function_evidence(case_dir, dataset_dir, case)
     structure["connectivity_candidates"] = _connectivity_candidates_from_scoped(
         structure["scoped_function_evidence"],
