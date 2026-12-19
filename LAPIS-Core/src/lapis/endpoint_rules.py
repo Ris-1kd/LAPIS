@@ -26,17 +26,20 @@ SOURCE_CALLS = {
     "request.args.get", "request.form.get", "request.json.get",
 }
 
-ENTRY_DECORATORS = {"route", "get", "post", "put", "delete", "patch", "command", "task", "callback"}
+ENTRY_DECORATORS = {
+    "route", "get", "post", "put", "delete", "patch", "websocket",
+    "command", "group", "callback", "task", "shared_task", "listener",
+}
 ENTRY_REGISTRATIONS = {
-    "add_url_rule", "path", "re_path", "register", "register_handler",
-    "add_handler", "subscribe", "on", "set_defaults",
+    "add_url_rule", "add_api_route", "add_route", "add_get", "add_post",
+    "add_put", "add_delete", "path", "re_path", "register", "register_handler",
+    "add_handler", "subscribe", "connect", "on", "set_defaults",
 }
 ENTRY_KEYWORDS = {"view_func", "view", "handler", "callback", "func", "endpoint"}
 
-GENERATOR_PROMPT = """You are LLM-A. Select endpoint rules only from the supplied candidate IDs.
+GENERATOR_PROMPT = """You are LLM-A. Select endpoint rules only from the supplied pair IDs.
 Use the generic vulnerability and framework background. Do not infer target CVE facts.
-Each rule must contain rule_id, threat_kind, entrypoint_id, source_id, sink_id, reason,
-and evidence_refs. Return exactly {"rules": [...]}.
+Each rule must contain rule_id, pair_id, reason, and evidence_refs. Return exactly {"rules": [...]}.
 Prefer pairs whose trust boundary, data kind, entrypoint context, and dangerous sink position agree.
 Do not emit a rule when evidence is insufficient."""
 
@@ -101,11 +104,75 @@ def _registered_function_names(module: ast.Module) -> set[str]:
     return names
 
 
+def _function_key(file_name: str, function: str) -> str:
+    return f"{file_name}::{function}"
+
+
+def _reachable(graph: dict[str, set[str]], source: str, target: str, limit: int = 8) -> bool:
+    if source == target:
+        return True
+    visited = {source}
+    frontier = {source}
+    for _ in range(limit):
+        next_frontier = {child for node in frontier for child in graph.get(node, set()) if child not in visited}
+        if target in next_frontier:
+            return True
+        if not next_frontier:
+            break
+        visited.update(next_frontier)
+        frontier = next_frontier
+    return False
+
+
+def _build_endpoint_pairs(candidates: dict[str, Any], graph: dict[str, set[str]]) -> list[dict[str, Any]]:
+    """Score endpoint triples using bounded local call-context evidence."""
+
+    pairs = []
+    for entry in candidates["entrypoints"]:
+        entry_key = _function_key(entry["file"], entry["function"])
+        for source in candidates["sources"]:
+            source_key = _function_key(source["file"], source["function"])
+            source_bound = source.get("entrypoint_id") == entry["id"] or _reachable(graph, entry_key, source_key)
+            if not source_bound:
+                continue
+            for sink in candidates["sinks"]:
+                if sink.get("argument_is_constant"):
+                    continue
+                sink_key = _function_key(sink["file"], sink["function"])
+                sink_reachable = _reachable(graph, entry_key, sink_key)
+                same_function = source_key == sink_key
+                same_file = source["file"] == sink["file"]
+                score = 4
+                reasons = ["source is bound to the selected entrypoint"]
+                if sink_reachable:
+                    score += 4
+                    reasons.append("sink function is reachable in the bounded local call graph")
+                if same_function:
+                    score += 4
+                    reasons.append("source and sink are in the same function")
+                if same_file:
+                    score += 1
+                    reasons.append("source and sink are in the same module")
+                if not sink_reachable and not same_function:
+                    continue
+                pair_id = "pair-" + hashlib.sha256(
+                    f"{entry['id']}|{source['id']}|{sink['id']}".encode()
+                ).hexdigest()[:12]
+                pairs.append({
+                    "id": pair_id, "entrypoint_id": entry["id"], "source_id": source["id"],
+                    "sink_id": sink["id"], "threat_kind": sink["threat_kind"],
+                    "score": score, "reasons": reasons,
+                })
+    return sorted(pairs, key=lambda item: (-item["score"], item["id"]))[:300]
+
+
 def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[str, Any]:
     """Build deterministic entrypoint, source, and sink candidates from Python ASTs."""
 
     dataset = dataset_dir.resolve()
     candidates: dict[str, list[dict[str, Any]]] = {"entrypoints": [], "sources": [], "sinks": []}
+    function_records: dict[str, set[str]] = {}
+    simple_targets: dict[str, set[str]] = {}
     files = sorted(dataset.rglob("*.py"))[:max_files]
     for path in files:
         relative = path.relative_to(dataset).as_posix()
@@ -115,6 +182,14 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
         except (OSError, SyntaxError, ValueError):
             continue
         registered_names = _registered_function_names(module)
+        functions = [node for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for function in functions:
+            key = _function_key(relative, function.name)
+            simple_targets.setdefault(function.name, set()).add(key)
+            function_records[key] = {
+                _call_name(call.func).rsplit(".", 1)[-1]
+                for call in ast.walk(function) if isinstance(call, ast.Call) and _call_name(call.func)
+            }
         sink_bearing_functions = set()
         for call in [node for node in ast.walk(module) if isinstance(node, ast.Call)]:
             if _sink_spec(_call_name(call.func)) is None:
@@ -123,7 +198,7 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
             if owner is not None:
                 sink_bearing_functions.add(owner.name)
         entry_functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
-        for function in [node for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+        for function in functions:
             decorators = [_call_name(item).rsplit(".", 1)[-1] for item in function.decorator_list]
             registered = any(name in ENTRY_DECORATORS for name in decorators)
             conventional = function.name in {"main", "cli", "handle", "handler", "run"}
@@ -184,6 +259,14 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
                 argument = call.func.value.args[0]
                 position = "receiver.constructor.arg0"
                 include_receiver = True
+            elif (
+                isinstance(call.func, ast.Attribute)
+                and call.func.attr in {"open", "read_text", "read_bytes", "write_text", "write_bytes"}
+                and isinstance(call.func.value, (ast.Name, ast.Attribute))
+            ):
+                argument = call.func.value
+                position = "receiver"
+                include_receiver = True
             else:
                 continue
             candidates["sinks"].append({
@@ -197,9 +280,18 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
             })
     for values in candidates.values():
         values.sort(key=lambda item: (item["file"], item["line"], item["id"]))
+    graph: dict[str, set[str]] = {}
+    for function, calls in function_records.items():
+        local_file = function.split("::", 1)[0]
+        for call in calls:
+            targets = simple_targets.get(call, set())
+            local_targets = {target for target in targets if target.split("::", 1)[0] == local_file}
+            graph.setdefault(function, set()).update(local_targets or (targets if len(targets) == 1 else set()))
+    pairs = _build_endpoint_pairs(candidates, graph)
     return {
         "schema_version": "lapis.endpoint_candidates.v1",
         "dataset_dir": str(dataset), "files_indexed": len(files), **candidates,
+        "pairs": pairs,
     }
 
 
@@ -212,29 +304,36 @@ def _validate_rules(response: dict[str, Any], index: dict[str, Any]) -> list[dic
     if not isinstance(rules, list):
         raise ValueError("LLM-A response must contain rules")
     candidates = _candidate_maps(index)
+    pairs = {item["id"]: item for item in index.get("pairs", [])}
     result = []
     seen = set()
     for rule in rules:
         if not isinstance(rule, dict) or not all(key in rule for key in (
-            "rule_id", "threat_kind", "entrypoint_id", "source_id", "sink_id", "reason", "evidence_refs"
+            "rule_id", "pair_id", "reason", "evidence_refs"
         )):
             raise ValueError("incomplete LLM-A endpoint rule")
         rule_id = str(rule["rule_id"])
         if not rule_id or rule_id in seen:
             raise ValueError("duplicate or empty endpoint rule ID")
         seen.add(rule_id)
-        entry = candidates.get(rule["entrypoint_id"])
-        source = candidates.get(rule["source_id"])
-        sink = candidates.get(rule["sink_id"])
+        pair = pairs.get(rule["pair_id"])
+        if pair is None:
+            raise ValueError("endpoint rule references a pair outside the deterministic index")
+        entry = candidates.get(pair["entrypoint_id"])
+        source = candidates.get(pair["source_id"])
+        sink = candidates.get(pair["sink_id"])
         if not entry or not source or not sink:
             raise ValueError("endpoint rule references a candidate outside the index")
         if not entry["id"].startswith("entry-") or not source["id"].startswith("source-") or not sink["id"].startswith("sink-"):
             raise ValueError("endpoint candidate role mismatch")
-        if rule["threat_kind"] != sink["threat_kind"]:
-            raise ValueError("endpoint rule threat kind does not match sink knowledge")
         if sink.get("argument_is_constant"):
             raise ValueError("constant-valued sink candidate cannot form an endpoint rule")
-        result.append({**rule, "entrypoint": entry, "source": source, "sink": sink})
+        result.append({
+            **rule, "threat_kind": pair["threat_kind"],
+            "entrypoint_id": pair["entrypoint_id"], "source_id": pair["source_id"],
+            "sink_id": pair["sink_id"], "pair_score": pair["score"],
+            "pair_reasons": pair["reasons"], "entrypoint": entry, "source": source, "sink": sink,
+        })
     return result
 
 

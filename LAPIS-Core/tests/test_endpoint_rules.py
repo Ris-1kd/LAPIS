@@ -30,13 +30,11 @@ class EndpointRuleTests(unittest.TestCase):
             entry = index["entrypoints"][0]
             source = index["sources"][0]
             sink = index["sinks"][0]
+            pair = index["pairs"][0]
             generated = {
                 "rules": [{
                     "rule_id": "rule-1",
-                    "threat_kind": "path_traversal",
-                    "entrypoint_id": entry["id"],
-                    "source_id": source["id"],
-                    "sink_id": sink["id"],
+                    "pair_id": pair["id"],
                     "reason": "registered external parameter reaches file open",
                     "evidence_refs": ["api.py:1", "api.py:3"],
                 }]
@@ -106,6 +104,22 @@ class EndpointRuleTests(unittest.TestCase):
         sink_rule = compiled[0]["sinks"]["FuncCallTaintSink"][0]
         self.assertTrue(sink_rule["includeReceiver"])
         self.assertEqual(sink_rule["args"], [])
+
+    def test_field_receiver_sink_is_indexed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "model.py").write_text(
+                "@app.get('/read')\n"
+                "def read(model):\n"
+                "    return model.path.open()\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+
+        sink = index["sinks"][0]
+        self.assertEqual(sink["position"], "receiver")
+        self.assertEqual(sink["argument"], "model.path")
+        self.assertTrue(sink["include_receiver"])
 
     def test_baseline_feedback_and_case_binding(self):
         feedback = baseline_match_feedback({

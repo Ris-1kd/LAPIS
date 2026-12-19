@@ -67,6 +67,19 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
 
 自动生成阶段不读取 manifest 端点或目标 CVE oracle。生成规则可能对应项目中另一条语义合理的漏洞路径，因此必须冻结后再运行 `evaluate-frozen-suite`。最终 finding 不能代替端点链匹配评价。
 
+端点识别的开发集和测试集应使用独立标注 CSV。每个 CSV 使用 `task,item_id,label`，task 为 `entrypoint`、`source` 或 `sink`，label 为 `positive`、`negative` 或 `unknown`：
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis evaluate-endpoint-splits \
+  --development-reference labels/development-reference.csv \
+  --development-predictions results/development-predictions.csv \
+  --test-reference labels/test-reference.csv \
+  --test-predictions results/test-predictions.csv \
+  --out results/endpoint-split-evaluation.json
+```
+
+该命令分开报告开发集和测试集的 endpoint、source、sink precision、recall、覆盖率、误接受和误拒绝。测试集标注不得反馈给同一批规则生成或修订。
+
 Planned modules:
 
 ```text
