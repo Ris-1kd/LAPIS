@@ -776,6 +776,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
     dict_comprehensions: list[dict[str, Any]] = []
     dict_literals: list[dict[str, Any]] = []
     percent_operations: list[dict[str, Any]] = []
+    classes: list[dict[str, Any]] = []
 
     for relative in relative_files:
         path = dataset_dir / relative
@@ -792,6 +793,13 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
             module, text = _parse_python(path)
         except (OSError, SyntaxError, UnicodeError):
             continue
+        class_owners: dict[int, str] = {}
+        for cls in [node for node in ast.walk(module) if isinstance(node, ast.ClassDef)]:
+            bases = [_segment(text, base) for base in cls.bases]
+            classes.append({"name": cls.name, "file": _safe_dataset_relative(path, dataset_dir, case_dir), "line": cls.lineno, "bases": bases})
+            for child in ast.walk(cls):
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    class_owners[id(child)] = cls.name
         for func in [
             node for node in ast.walk(module)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -811,6 +819,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                 "file": scoped_file(path),
                 "line": func.lineno,
                 "args": [arg.arg for arg in func.args.args],
+                "owner_class": class_owners.get(id(func)),
             }
             functions.append(function_record)
             for node in ast.walk(func):
@@ -849,6 +858,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                     calls.append(
                         {
                             "function": func.name,
+                            "owner_class": class_owners.get(id(func)),
                             "function_line": func.lineno,
                             "file": scoped_file(path),
                             "line": node.lineno,
@@ -868,6 +878,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
         ),
         "dict_literals": sorted(dict_literals, key=lambda item: (item["file"], item["line"], item["function"])),
         "percent_operations": sorted(percent_operations, key=lambda item: (item["file"], item["line"], item["function"])),
+        "classes": sorted(classes, key=lambda item: (item["file"], item["line"], item["name"])),
     }
 
 
