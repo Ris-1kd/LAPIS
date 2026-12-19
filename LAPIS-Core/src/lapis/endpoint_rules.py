@@ -65,6 +65,11 @@ Use it only to decide whether the proposed endpoint triple represents the descri
 Reject project paths that are semantically plausible but do not fit the supplied CVE context. Return the
 same review JSON schema and cite candidate IDs or source locations in evidence_refs."""
 
+CVE_SELECTOR_PROMPT = """You are LLM-B selecting one endpoint pair for a target CVE configuration.
+Choose exactly one supplied pair_id that best matches the CVE context and the candidate source evidence.
+Return {"pair_id": "...", "reason": "...", "evidence_refs": ["..."]}. Return pair_id null only
+when no supplied pair can represent the CVE. Do not create new endpoints or use pair IDs outside the list."""
+
 
 def _call_name(node: ast.AST) -> str:
     if isinstance(node, ast.Name):
@@ -814,7 +819,8 @@ def _prompt_candidates(
 
 
 def _validate_rules(
-    response: dict[str, Any], index: dict[str, Any], excluded_pair_ids: set[str] | None = None
+    response: dict[str, Any], index: dict[str, Any], excluded_pair_ids: set[str] | None = None,
+    allowed_pair_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     rules = response.get("rules")
     if not isinstance(rules, list):
@@ -838,6 +844,8 @@ def _validate_rules(
             raise ValueError("endpoint rule references a pair outside the deterministic index")
         if pair["id"] in excluded:
             raise ValueError("endpoint rule repeats a pair rejected by independent review")
+        if allowed_pair_ids is not None and pair["id"] not in allowed_pair_ids:
+            raise ValueError("endpoint rule does not match the LLM-B selected CVE pair")
         entry = candidates.get(pair["entrypoint_id"])
         source = candidates.get(pair["source_id"])
         sink = candidates.get(pair["sink_id"])
@@ -883,6 +891,22 @@ def _review_rules(
     missing = sorted(expected - by_id.keys())
     status = "accepted" if not missing and all(item.get("verdict") == "supported" for item in by_id.values()) else "needs_revision"
     return {"status": status, "reviews": [by_id[key] for key in sorted(by_id)], "missing_rule_ids": missing, "raw": raw}
+
+
+def _select_cve_pair(
+    candidates: dict[str, Any], cve_context: dict[str, Any], config: LLMConfig
+) -> tuple[str | None, dict[str, Any], str]:
+    raw = chat_text(CVE_SELECTOR_PROMPT + "\n\n" + json.dumps({
+        "cve_context": cve_context, "candidates": candidates,
+    }, ensure_ascii=False), config)
+    response = extract_json_object(raw)
+    pair_id = response.get("pair_id")
+    valid = {pair["id"] for pair in candidates.get("pairs") or []}
+    if pair_id is not None and pair_id not in valid:
+        raise ValueError("LLM-B selected a CVE pair outside the supplied candidates")
+    if not isinstance(response.get("reason"), str) or not isinstance(response.get("evidence_refs"), list):
+        raise ValueError("invalid LLM-B CVE pair selection")
+    return pair_id, response, raw
 
 
 def _compile_yasa_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -955,6 +979,18 @@ def generate_endpoint_rules(
         if not prompt_candidates["pairs"]:
             feedback = {"status": "all_candidate_pairs_excluded", "reviews": []}
             break
+        allowed_pair_ids = None
+        if cve_context is not None:
+            pair_id, selection, selection_raw = _select_cve_pair(prompt_candidates, cve_context, reviewer_config)
+            write_llm_artifacts(out / f"cve_selection.attempt-{attempt}.json", selection, selection_raw)
+            if pair_id is None:
+                feedback = {"status": "no_cve_matching_pair", "reviews": [selection]}
+                break
+            allowed_pair_ids = {pair_id}
+            prompt_candidates = _prompt_candidates(
+                {**index, "pairs": [pair for pair in prompt_candidates["pairs"] if pair["id"] == pair_id]},
+                max_pairs=1,
+            )
         prompt = GENERATOR_PROMPT + "\n\n" + json.dumps({
             "knowledge": knowledge, "candidates": prompt_candidates,
             "previous_review": feedback,
@@ -964,7 +1000,7 @@ def generate_endpoint_rules(
         }, ensure_ascii=False)
         raw = chat_text(prompt, generator_config)
         response = extract_json_object(raw)
-        rules = _validate_rules(response, index, excluded_pair_ids)
+        rules = _validate_rules(response, index, excluded_pair_ids, allowed_pair_ids)
         if single_rule and len(rules) != 1:
             raise ValueError("benchmark endpoint generation requires exactly one rule")
         fingerprint = hashlib.sha256(json.dumps(rules, sort_keys=True, ensure_ascii=False).encode()).hexdigest()

@@ -94,6 +94,8 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis generate-endpoint-rules \
 
 该模式只将 CVE 上下文传给 LLM-B 审查。冻结文件会记录 `rule_generation_mode: cve_assisted` 和上下文哈希，结果用于已知 CVE 链路恢复，不能作为独立规则识别指标。
 
+在 CVE 辅助模式中，LLM-B 先从 top-k pair 中选择一个与 CVE 上下文匹配的 `pair_id`。LLM-A 只能为这一对生成规则，LLM-B 再审查文件、Source、Sink、危险位置和作用域。候选对本身不会全部写入 YASA 规则。
+
 重复 baseline 可用于区分规则未命中、数据集变更和符号解释不稳定：
 
 ```bash

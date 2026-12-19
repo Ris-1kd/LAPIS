@@ -158,17 +158,20 @@ class EndpointRuleTests(unittest.TestCase):
             pair = index_endpoint_candidates(dataset)["pairs"][0]
             generated = {"rules": [{"rule_id": "r1", "pair_id": pair["id"], "reason": "candidate", "evidence_refs": []}]}
             supported = {"reviews": [{"rule_id": "r1", "verdict": "supported", "issue_type": "none", "evidence_refs": [], "reason": "matches context", "revision_constraints": []}]}
-            with patch("lapis.endpoint_rules.chat_text", side_effect=[json.dumps(generated), json.dumps(supported)]) as model:
+            selection = {"pair_id": pair["id"], "reason": "matches CVE context", "evidence_refs": [pair["id"]]}
+            with patch("lapis.endpoint_rules.chat_text", side_effect=[json.dumps(selection), json.dumps(generated), json.dumps(supported)]) as model:
                 freeze_path = generate_endpoint_rules(
                     dataset, root / "out", SimpleNamespace(model="a"), SimpleNamespace(model="b"),
                     cve_context_path=context,
                 )
             freeze = json.loads(freeze_path.read_text())
-            reviewer_prompt = model.call_args_list[1].args[0]
+            reviewer_prompt = model.call_args_list[2].args[0]
+            selection_prompt = model.call_args_list[0].args[0]
 
         self.assertEqual(freeze["rule_generation_mode"], "cve_assisted")
         self.assertEqual(len(freeze["cve_context_sha256"]), 64)
         self.assertIn("path traversal through download path", reviewer_prompt)
+        self.assertIn("path traversal through download path", selection_prompt)
 
     def test_constant_sink_argument_is_not_accepted(self):
         with tempfile.TemporaryDirectory() as tmp:
