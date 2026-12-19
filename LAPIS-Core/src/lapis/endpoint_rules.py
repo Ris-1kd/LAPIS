@@ -13,6 +13,9 @@ from .llm import LLMConfig, chat_text, config_from_env, extract_json_object, wri
 from .rule_knowledge import bundle
 
 
+_SOURCE_LINE_CACHE: dict[int, tuple[str, list[str]]] = {}
+
+
 SINK_SPECS = (
     ("command_injection", ("os.system", "subprocess.run", "subprocess.call", "subprocess.Popen"), 0),
     ("ssrf", ("requests.get", "requests.post", "httpx.get", "httpx.post", "client.get", "client.post"), 0),
@@ -95,7 +98,25 @@ def _canonical_callee(callee: str, aliases: dict[str, str]) -> str:
 
 
 def _segment(text: str, node: ast.AST) -> str:
-    return ast.get_source_segment(text, node) or ""
+    """Extract a node source segment without rescanning a large module per node."""
+
+    if not hasattr(node, "lineno") or not hasattr(node, "end_lineno"):
+        return ""
+    cache_key = id(text)
+    cached = _SOURCE_LINE_CACHE.get(cache_key)
+    if cached is None or cached[0] is not text:
+        cached = (text, text.splitlines())
+        _SOURCE_LINE_CACHE[cache_key] = cached
+    lines = cached[1]
+    start = int(getattr(node, "lineno", 0) or 0) - 1
+    end = int(getattr(node, "end_lineno", 0) or 0) - 1
+    if start < 0 or end < start or end >= len(lines):
+        return ""
+    start_col = int(getattr(node, "col_offset", 0) or 0)
+    end_col = int(getattr(node, "end_col_offset", len(lines[end])) or len(lines[end]))
+    if start == end:
+        return lines[start][start_col:end_col]
+    return "\n".join([lines[start][start_col:], *lines[start + 1:end], lines[end][:end_col]])
 
 
 def _candidate_id(role: str, file_name: str, line: int, position: str) -> str:
@@ -243,6 +264,16 @@ def _enclosing_function(module: ast.Module, line: int) -> ast.FunctionDef | ast.
         and node.lineno <= line <= getattr(node, "end_lineno", line)
     ]
     return min(functions, key=lambda node: getattr(node, "end_lineno", line) - node.lineno) if functions else None
+
+
+def _enclosing_from_functions(
+    functions: list[ast.FunctionDef | ast.AsyncFunctionDef], line: int
+) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    matches = [
+        node for node in functions
+        if node.lineno <= line <= getattr(node, "end_lineno", line)
+    ]
+    return min(matches, key=lambda node: getattr(node, "end_lineno", line) - node.lineno) if matches else None
 
 
 def _sink_spec(callee: str) -> tuple[str, int] | None:
@@ -480,7 +511,7 @@ def index_endpoint_candidates(
         for call in [node for node in ast.walk(module) if isinstance(node, ast.Call)]:
             if _sink_spec(_canonical_callee(_call_name(call.func), aliases)) is None:
                 continue
-            owner = _enclosing_function(module, call.lineno)
+            owner = _enclosing_from_functions(functions, call.lineno)
             if owner is not None:
                 sink_bearing_functions.add(owner.name)
         entry_functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
@@ -539,7 +570,7 @@ def index_endpoint_candidates(
                     })
         for call in [node for node in ast.walk(module) if isinstance(node, ast.Call)]:
             callee = _canonical_callee(_call_name(call.func), aliases)
-            function = _enclosing_function(module, call.lineno)
+            function = _enclosing_from_functions(functions, call.lineno)
             function_name = function.name if function else "<module>"
             wrapper_calls.append({
                 "callee": callee.rsplit(".", 1)[-1], "file": relative,
@@ -599,6 +630,7 @@ def index_endpoint_candidates(
                 "argument": _segment(text, argument), "evidence": _segment(text, call),
                 "argument_is_constant": isinstance(argument, ast.Constant),
             })
+        _SOURCE_LINE_CACHE.pop(id(text), None)
     for function_key, parameter, factory in dependency_requests:
         resolved = factory_returns.get(factory)
         if resolved is None:

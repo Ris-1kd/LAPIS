@@ -75,6 +75,8 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
 
 候选索引还会追踪跨模块依赖工厂的返回类型、类继承、模块级单例和 `self.field` 别名。例如 `runner=Depends(get_runner)` 可通过 `get_runner() -> CommandRunner` 恢复类型，`worker = self.runner` 可恢复到 `CommandRunner`。这些证据用于消歧同名方法 Sink，避免把已可解析的动态调用误交给 CCEC。
 
+索引会排除 benchmark 中的 `poc/`、`test/` 和 `tests/` 目录，避免目标答案或测试标注进入规则生成上下文。大型项目使用每文件源码行缓存和预计算函数范围，避免按每个调用重复扫描整个 AST。
+
 重复 baseline 可用于区分规则未命中、数据集变更和符号解释不稳定：
 
 ```bash
