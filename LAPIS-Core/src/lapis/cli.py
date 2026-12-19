@@ -870,6 +870,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
         except (OSError, SyntaxError, UnicodeError):
             continue
         class_owners: dict[int, str] = {}
+        import_aliases: dict[str, str] = {}
         for cls in [node for node in ast.walk(module) if isinstance(node, ast.ClassDef)]:
             bases = [_segment(text, base) for base in cls.bases]
             classes.append({"name": cls.name, "file": _safe_dataset_relative(path, dataset_dir, case_dir), "line": cls.lineno, "bases": bases})
@@ -879,8 +880,11 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
         for imported in ast.walk(module):
             if isinstance(imported, ast.Import):
                 for alias in imported.names:
+                    import_aliases[alias.asname or alias.name.split(".")[0]] = alias.name
                     imports.append({"file": _safe_dataset_relative(path, dataset_dir, case_dir), "line": imported.lineno, "module": alias.name, "alias": alias.asname, "dynamic": isinstance(getattr(imported, 'parent', None), (ast.FunctionDef, ast.AsyncFunctionDef))})
             elif isinstance(imported, ast.ImportFrom) and imported.module:
+                for alias in imported.names:
+                    import_aliases[alias.asname or alias.name] = f"{imported.module}.{alias.name}"
                 imports.append({"file": _safe_dataset_relative(path, dataset_dir, case_dir), "line": imported.lineno, "module": imported.module, "alias": None, "dynamic": isinstance(getattr(imported, 'parent', None), (ast.FunctionDef, ast.AsyncFunctionDef))})
         for func in [
             node for node in ast.walk(module)
@@ -937,6 +941,9 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                         generators = [_segment(text, generator.iter) for generator in node.value.generators]
                         dict_comprehensions.append({**record, "targets": ["$return"], "generators": generators})
                 elif isinstance(node, ast.Call):
+                    callee_name = _call_name(node.func)
+                    if callee_name in import_aliases:
+                        callee_name = import_aliases[callee_name]
                     calls.append(
                         {
                             "function": func.name,
@@ -944,7 +951,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                             "function_line": func.lineno,
                             "file": scoped_file(path),
                             "line": node.lineno,
-                            "callee": _call_name(node.func),
+                            "callee": callee_name,
                             "args": [_segment(text, arg) for arg in node.args],
                             "expr": _segment(text, node),
                         }
