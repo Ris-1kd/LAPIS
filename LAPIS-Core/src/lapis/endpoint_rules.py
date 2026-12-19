@@ -548,7 +548,13 @@ def index_endpoint_candidates(
             conventional = function.name in {"main", "cli", "handle", "handler", "run"}
             registered_by_call = function.name in registered_names
             security_api = not function.name.startswith("_") and function.name in sink_bearing_functions
-            if not (registered or registered_by_call or conventional or security_api):
+            constructor_lifecycle = function.name == "__init__" and any(
+                isinstance(node, ast.Assign)
+                and isinstance(node.value, ast.Call)
+                and _call_name(node.value.func).endswith(("to_dict", "to_json", "read_csv", "read_json"))
+                for node in ast.walk(function)
+            )
+            if not (registered or registered_by_call or conventional or security_api or constructor_lifecycle):
                 continue
             evidence = _segment(text, function.decorator_list[0]) if function.decorator_list else f"def {function.name}"
             entry_id = _candidate_id("entry", relative, function.lineno, function.name)
@@ -558,6 +564,7 @@ def index_endpoint_candidates(
                 "function": function.name, "async": isinstance(function, ast.AsyncFunctionDef),
                 "registration_evidence": (
                     "public function containing a security-sensitive call" if security_api
+                    else "constructor lifecycle transforms external dataset data" if constructor_lifecycle
                     else evidence if not registered_by_call else "framework registration call"
                 ),
                 "decorators": decorators, "registered_by_call": registered_by_call,
