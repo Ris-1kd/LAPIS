@@ -21,7 +21,7 @@ class ContractReviewTests(unittest.TestCase):
             "kind": "percent_mapping_key",
             "evidence": "sequence = (sequence + 1) % 256",
         }))
-        self.assertTrue(_static_candidate_matches_kind({
+        self.assertFalse(_static_candidate_matches_kind({
             "kind": "percent_mapping_key",
             "evidence": "query = query % escaped_args",
         }))

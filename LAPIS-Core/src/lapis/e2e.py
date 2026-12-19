@@ -737,10 +737,11 @@ def _static_candidate_matches_kind(candidate: dict[str, Any]) -> bool:
     operations = [node for node in ast.walk(tree) if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod)]
     if not operations:
         return False
-    return any(
-        isinstance(operation.right, (ast.Dict, ast.Name, ast.Attribute))
-        for operation in operations
-    )
+    # A bare name such as ``prefix % modulename`` has no type proof that it
+    # is a mapping.  Mapping variables are emitted only through dedicated
+    # dict/.items() evidence elsewhere in the Evidence Pack; accepting every
+    # Name here repeatedly fabricated mapping-key CTPC edges for IPython.
+    return any(isinstance(operation.right, ast.Dict) for operation in operations)
 
 
 def _deduplicate_ctpc_edges(edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
