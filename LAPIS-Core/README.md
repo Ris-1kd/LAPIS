@@ -80,6 +80,15 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis evaluate-endpoint-splits \
 
 该命令分开报告开发集和测试集的 endpoint、source、sink precision、recall、覆盖率、误接受和误拒绝。测试集标注不得反馈给同一批规则生成或修订。
 
+冻结规则可直接导出为候选级 predictions CSV：
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis export-endpoint-predictions \
+  --freeze results/endpoint-rules/frozen_rules.json \
+  --candidates results/endpoint-rules/candidates.json \
+  --out results/endpoint-predictions.csv
+```
+
 Planned modules:
 
 ```text

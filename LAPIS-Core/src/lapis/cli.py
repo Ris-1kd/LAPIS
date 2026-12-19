@@ -2002,7 +2002,7 @@ def main() -> None:
     if args.command == "generate-endpoint-rules":
         endpoint_rules.run_command(args)
         return
-    if args.command == "evaluate-endpoint-splits":
+    if args.command in ("evaluate-endpoint-splits", "export-endpoint-predictions"):
         endpoint_evaluation.run_command(args)
         return
     if args.command in ("run-model-experiment", "review-frozen-examples"):

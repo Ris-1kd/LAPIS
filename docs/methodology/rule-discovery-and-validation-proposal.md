@@ -360,6 +360,7 @@ LLM-B 的正反例判决只证明单条候选边是否有语义依据，不能�
 - 冻结端点中间表示到基础 YASA 参数型规则的编译；
 - `generate-endpoint-rules` 独立命令行入口；
 - `evaluate-endpoint-splits` 开发集/测试集独立端点评估命令；
+- `export-endpoint-predictions` 从冻结规则导出候选级 entrypoint/source/sink 预测标签；
 - 正式 CCEC/CTPC 的 LLM-B 逐边正反例审查；
 - CCEC 消费后按 runtime feedback 转入 CTPC；
 - 全局 dangling call 不再单独触发 CCEC；

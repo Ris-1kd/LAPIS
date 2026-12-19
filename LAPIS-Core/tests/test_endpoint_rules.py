@@ -121,6 +121,23 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertEqual(sink["argument"], "model.path")
         self.assertTrue(sink["include_receiver"])
 
+    def test_framework_and_cli_input_assignments_are_source_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "api.py").write_text(
+                "@app.get('/download')\n"
+                "def download():\n"
+                "    filename = request.query_params.get('filename')\n"
+                "    command = sys.argv[1]\n"
+                "    return open(filename)\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+
+        sources = {(item["symbol"], item["kind"]) for item in index["sources"]}
+        self.assertIn(("filename", "framework_request"), sources)
+        self.assertIn(("command", "cli_argument"), sources)
+
     def test_baseline_feedback_and_case_binding(self):
         feedback = baseline_match_feedback({
             "entryPointCount": 1, "markedSourceCount": 0, "matchedSinkCount": 2,

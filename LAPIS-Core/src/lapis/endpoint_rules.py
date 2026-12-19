@@ -26,6 +26,12 @@ SOURCE_CALLS = {
     "request.args.get", "request.form.get", "request.json.get",
 }
 
+EXTERNAL_INPUT_MARKERS = (
+    "request.args", "request.form", "request.json", "request.data", "request.files",
+    "request.query_params", "request.path_params", "request.headers",
+    "os.environ", "os.getenv", "sys.argv", "environ[",
+)
+
 ENTRY_DECORATORS = {
     "route", "get", "post", "put", "delete", "patch", "websocket",
     "command", "group", "callback", "task", "shared_task", "listener",
@@ -69,6 +75,25 @@ def _segment(text: str, node: ast.AST) -> str:
 def _candidate_id(role: str, file_name: str, line: int, position: str) -> str:
     digest = hashlib.sha256(f"{role}|{file_name}|{line}|{position}".encode()).hexdigest()[:12]
     return f"{role}-{digest}"
+
+
+def _assignment_targets(node: ast.Assign | ast.AnnAssign) -> list[ast.Name]:
+    if isinstance(node, ast.AnnAssign):
+        return [node.target] if isinstance(node.target, ast.Name) else []
+    return [target for target in node.targets if isinstance(target, ast.Name)]
+
+
+def _external_input_kind(expression: str) -> str | None:
+    normalized = expression.replace(" ", "")
+    if any(marker.replace(" ", "") in normalized for marker in EXTERNAL_INPUT_MARKERS):
+        if "sys.argv" in normalized:
+            return "cli_argument"
+        if "os.environ" in normalized or "os.getenv" in normalized or "environ[" in normalized:
+            return "environment"
+        if "files" in normalized:
+            return "uploaded_file"
+        return "framework_request"
+    return None
 
 
 def _enclosing_function(module: ast.Module, line: int) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
@@ -230,15 +255,38 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
                     "position": f"parameter.{argument.arg}", "entrypoint_id": entry_id,
                     "evidence": f"registered entrypoint parameter {argument.arg}",
                 })
+        entry_ids_by_function: dict[str, list[str]] = {}
+        for entry in candidates["entrypoints"]:
+            if entry["file"] == relative:
+                entry_ids_by_function.setdefault(entry["function"], []).append(entry["id"])
+        for function in functions:
+            entry_ids = entry_ids_by_function.get(function.name, [])
+            if not entry_ids:
+                continue
+            for assignment in [node for node in ast.walk(function) if isinstance(node, (ast.Assign, ast.AnnAssign))]:
+                value = assignment.value
+                expression = _segment(text, value)
+                kind = _external_input_kind(expression)
+                if kind is None:
+                    continue
+                for target in _assignment_targets(assignment):
+                    candidates["sources"].append({
+                        "id": _candidate_id("source", relative, assignment.lineno, f"local.{target.id}"),
+                        "file": relative, "line": assignment.lineno, "function": function.name,
+                        "kind": kind, "symbol": target.id, "position": f"local.{target.id}",
+                        "entrypoint_id": entry_ids[0], "evidence": _segment(text, assignment),
+                    })
         for call in [node for node in ast.walk(module) if isinstance(node, ast.Call)]:
             callee = _call_name(call.func)
             function = _enclosing_function(module, call.lineno)
             function_name = function.name if function else "<module>"
             if callee in SOURCE_CALLS:
+                entry_ids = entry_ids_by_function.get(function_name, [])
                 candidates["sources"].append({
                     "id": _candidate_id("source", relative, call.lineno, "return_value"),
                     "file": relative, "line": call.lineno, "function": function_name,
                     "kind": "call_return", "callee": callee, "position": "return_value",
+                    "entrypoint_id": entry_ids[0] if entry_ids else None,
                     "evidence": _segment(text, call),
                 })
             spec = _sink_spec(callee)

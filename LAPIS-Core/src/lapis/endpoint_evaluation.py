@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import csv
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,34 @@ def evaluate_splits(
     return report
 
 
+def export_frozen_predictions(freeze_path: Path, candidates_path: Path, out_path: Path) -> Path:
+    """Export selected frozen endpoint candidates as a complete evaluation label file."""
+
+    freeze = json.loads(freeze_path.read_text(encoding="utf-8"))
+    candidates = json.loads(candidates_path.read_text(encoding="utf-8"))
+    if freeze.get("status") != "accepted":
+        raise ValueError("only accepted frozen rules can be exported")
+    selected = {
+        "entrypoint": {rule["entrypoint_id"] for rule in freeze.get("rules") or []},
+        "source": {rule["source_id"] for rule in freeze.get("rules") or []},
+        "sink": {rule["sink_id"] for rule in freeze.get("rules") or []},
+    }
+    role_to_key = {"entrypoint": "entrypoints", "source": "sources", "sink": "sinks"}
+    rows = []
+    for role, key in role_to_key.items():
+        for candidate in candidates.get(key) or []:
+            identifier = candidate.get("id")
+            if not isinstance(identifier, str):
+                raise ValueError("candidate without ID")
+            rows.append((role, identifier, "positive" if identifier in selected[role] else "negative"))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["task", "item_id", "label"])
+        writer.writerows(rows)
+    return out_path
+
+
 def register(subparsers: Any) -> None:
     parser = subparsers.add_parser(
         "evaluate-endpoint-splits",
@@ -54,9 +83,19 @@ def register(subparsers: Any) -> None:
     parser.add_argument("--test-reference", required=True, type=Path)
     parser.add_argument("--test-predictions", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    export = subparsers.add_parser(
+        "export-endpoint-predictions",
+        help="Export one frozen endpoint rule set as candidate-level evaluation labels",
+    )
+    export.add_argument("--freeze", required=True, type=Path)
+    export.add_argument("--candidates", required=True, type=Path)
+    export.add_argument("--out", required=True, type=Path)
 
 
 def run_command(args: Any) -> None:
+    if args.command == "export-endpoint-predictions":
+        print(export_frozen_predictions(args.freeze, args.candidates, args.out))
+        return
     evaluate_splits(
         args.development_reference,
         args.development_predictions,

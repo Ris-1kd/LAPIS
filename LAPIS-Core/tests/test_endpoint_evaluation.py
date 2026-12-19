@@ -3,10 +3,33 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lapis.endpoint_evaluation import evaluate_splits
+from lapis.endpoint_evaluation import evaluate_splits, export_frozen_predictions
 
 
 class EndpointEvaluationTests(unittest.TestCase):
+    def test_export_marks_selected_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            freeze = root / "freeze.json"
+            candidates = root / "candidates.json"
+            output = root / "predictions.csv"
+            freeze.write_text(json.dumps({
+                "status": "accepted",
+                "rules": [{"entrypoint_id": "e1", "source_id": "s1", "sink_id": "k2"}],
+            }))
+            candidates.write_text(json.dumps({
+                "entrypoints": [{"id": "e1"}, {"id": "e2"}],
+                "sources": [{"id": "s1"}],
+                "sinks": [{"id": "k1"}, {"id": "k2"}],
+            }))
+            export_frozen_predictions(freeze, candidates, output)
+            rows = output.read_text().splitlines()
+
+        self.assertIn("entrypoint,e1,positive", rows)
+        self.assertIn("entrypoint,e2,negative", rows)
+        self.assertIn("sink,k2,positive", rows)
+        self.assertIn("sink,k1,negative", rows)
+
     def test_development_and_test_metrics_are_kept_separate(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
