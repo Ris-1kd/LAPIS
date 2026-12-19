@@ -770,10 +770,13 @@ def _candidate_maps(index: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {item["id"]: item for key in ("entrypoints", "sources", "sinks") for item in index.get(key, [])}
 
 
-def _prompt_candidates(index: dict[str, Any], max_pairs: int = 80) -> dict[str, Any]:
+def _prompt_candidates(
+    index: dict[str, Any], max_pairs: int = 80, excluded_pair_ids: set[str] | None = None
+) -> dict[str, Any]:
     """Send LLM-A only the highest-scoring deterministic pairs and their endpoints."""
 
-    pairs = list(index.get("pairs") or [])[:max_pairs]
+    excluded = excluded_pair_ids or set()
+    pairs = [pair for pair in index.get("pairs") or [] if pair["id"] not in excluded][:max_pairs]
     used = {
         identifier
         for pair in pairs
@@ -788,12 +791,15 @@ def _prompt_candidates(index: dict[str, Any], max_pairs: int = 80) -> dict[str, 
     }
 
 
-def _validate_rules(response: dict[str, Any], index: dict[str, Any]) -> list[dict[str, Any]]:
+def _validate_rules(
+    response: dict[str, Any], index: dict[str, Any], excluded_pair_ids: set[str] | None = None
+) -> list[dict[str, Any]]:
     rules = response.get("rules")
     if not isinstance(rules, list):
         raise ValueError("LLM-A response must contain rules")
     candidates = _candidate_maps(index)
     pairs = {item["id"]: item for item in index.get("pairs", [])}
+    excluded = excluded_pair_ids or set()
     result = []
     seen = set()
     for rule in rules:
@@ -808,6 +814,8 @@ def _validate_rules(response: dict[str, Any], index: dict[str, Any]) -> list[dic
         pair = pairs.get(rule["pair_id"])
         if pair is None:
             raise ValueError("endpoint rule references a pair outside the deterministic index")
+        if pair["id"] in excluded:
+            raise ValueError("endpoint rule repeats a pair rejected by independent review")
         entry = candidates.get(pair["entrypoint_id"])
         source = candidates.get(pair["source_id"])
         sink = candidates.get(pair["sink_id"])
@@ -905,16 +913,22 @@ def generate_endpoint_rules(
     feedback: dict[str, Any] | None = initial_feedback
     previous_fingerprint = None
     accepted_rules: list[dict[str, Any]] | None = None
+    excluded_pair_ids: set[str] = set()
     for attempt in range(1, max_attempts + 1):
+        prompt_candidates = _prompt_candidates(index, excluded_pair_ids=excluded_pair_ids)
+        if not prompt_candidates["pairs"]:
+            feedback = {"status": "all_candidate_pairs_excluded", "reviews": []}
+            break
         prompt = GENERATOR_PROMPT + "\n\n" + json.dumps({
-            "knowledge": knowledge, "candidates": _prompt_candidates(index),
+            "knowledge": knowledge, "candidates": prompt_candidates,
             "previous_review": feedback,
             "previous_rules": previous_rules or [],
+            "excluded_pair_ids": sorted(excluded_pair_ids),
             "selection_constraint": "return exactly one best-supported rule" if single_rule else "return all supported rules",
         }, ensure_ascii=False)
         raw = chat_text(prompt, generator_config)
         response = extract_json_object(raw)
-        rules = _validate_rules(response, index)
+        rules = _validate_rules(response, index, excluded_pair_ids)
         if single_rule and len(rules) != 1:
             raise ValueError("benchmark endpoint generation requires exactly one rule")
         fingerprint = hashlib.sha256(json.dumps(rules, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -933,6 +947,12 @@ def generate_endpoint_rules(
             accepted_rules = rules
             feedback = review
             break
+        by_rule_id = {rule["rule_id"]: rule["pair_id"] for rule in rules}
+        excluded_pair_ids.update(
+            by_rule_id[review_item["rule_id"]]
+            for review_item in review["reviews"]
+            if review_item["verdict"] in {"contradicted", "unknown"}
+        )
         feedback = review
     freeze = {
         "schema_version": "lapis.endpoint_rule_freeze.v1",

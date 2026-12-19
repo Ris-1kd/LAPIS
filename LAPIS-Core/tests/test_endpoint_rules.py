@@ -82,6 +82,42 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertEqual(yasa[0]["sources"]["TaintSource"][0]["path"], "filename")
         self.assertEqual(yasa[0]["sinks"]["FuncCallTaintSink"][0]["args"], ["0"])
 
+    def test_review_feedback_excludes_unknown_pair_from_next_attempt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dataset = root / "dataset"
+            dataset.mkdir()
+            (dataset / "api.py").write_text(
+                "@app.get('/first')\n"
+                "def first(path):\n"
+                "    return open(path)\n\n"
+                "@app.get('/second')\n"
+                "def second(path):\n"
+                "    return open(path)\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+            first_pair, second_pair = index["pairs"][:2]
+            generated_first = {"rules": [{"rule_id": "r1", "pair_id": first_pair["id"], "reason": "first", "evidence_refs": []}]}
+            unknown = {"reviews": [{"rule_id": "r1", "verdict": "unknown", "issue_type": "scope", "evidence_refs": [], "reason": "need another pair", "revision_constraints": []}]}
+            generated_second = {"rules": [{"rule_id": "r2", "pair_id": second_pair["id"], "reason": "second", "evidence_refs": []}]}
+            supported = {"reviews": [{"rule_id": "r2", "verdict": "supported", "issue_type": "none", "evidence_refs": [], "reason": "valid", "revision_constraints": []}]}
+            with patch(
+                "lapis.endpoint_rules.chat_text",
+                side_effect=[json.dumps(generated_first), json.dumps(unknown), json.dumps(generated_second), json.dumps(supported)],
+            ) as model:
+                freeze_path = generate_endpoint_rules(
+                    dataset, root / "out", SimpleNamespace(model="a"), SimpleNamespace(model="b"), max_attempts=2
+                )
+
+            freeze = json.loads(freeze_path.read_text())
+            second_prompt = model.call_args_list[2].args[0]
+
+        self.assertEqual(freeze["status"], "accepted")
+        self.assertEqual(freeze["rules"][0]["pair_id"], second_pair["id"])
+        self.assertIn(first_pair["id"], second_prompt)
+        self.assertNotIn('"id": "' + first_pair["id"] + '"', second_prompt)
+
     def test_constant_sink_argument_is_not_accepted(self):
         with tempfile.TemporaryDirectory() as tmp:
             dataset = Path(tmp)

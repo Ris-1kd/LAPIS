@@ -79,6 +79,8 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
 
 LLM-A 只接收评分最高的 Source–Sink pair 及其关联入口、Source 和 Sink 候选。完整候选索引写入 `candidates.json`，用于冻结、评价和失败复核。
 
+规则审查返回 `unknown` 或 `contradicted` 时，该 pair 会从下一轮 LLM-A 候选池排除。已被 LLM-B 判为 `supported` 的规则项保持锁定。
+
 重复 baseline 可用于区分规则未命中、数据集变更和符号解释不稳定：
 
 ```bash
