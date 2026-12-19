@@ -1367,6 +1367,20 @@ def build_evidence(
     structure = _extract_structure(source_forward_slice, sink_backward_slice)
     structure["factory_selections"] = _extract_factory_selection_evidence(dataset_dir, case_dir)
     structure["registry_mappings"] = _extract_registry_mappings(dataset_dir, case_dir)
+    sink_path = _resolve_dataset_file(dataset_dir, case["sink"])
+    sink_owner = None
+    if sink_path:
+        try:
+            sink_module, _ = _parse_python(sink_path)
+            sink_owner = _enclosing_class_name(sink_module, int(case["sink"].get("line") or 0))
+        except (OSError, SyntaxError, UnicodeError):
+            pass
+    structure["factory_resolved_targets"] = [
+        {"key": selection["key"], "value": selection["value"], "registry": mapping["registry"], "target_class": mapping["target_class"], "evidence": [selection, mapping]}
+        for selection in structure["factory_selections"]
+        for mapping in structure["registry_mappings"]
+        if selection["value"] == mapping["key"] and (not sink_owner or mapping["target_class"] == sink_owner)
+    ]
     structure["scoped_function_evidence"] = _extract_scoped_function_evidence(case_dir, dataset_dir, case)
     structure["connectivity_candidates"] = _connectivity_candidates_from_scoped(
         structure["scoped_function_evidence"],
