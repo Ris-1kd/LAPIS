@@ -80,7 +80,10 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
                 "callee": item.get("function"),
                 "reason": "the key-preserving dict comprehension is returned from a function",
             })
-    if scoped.get("percent_operations") or "percent_mapping_key" in top_kinds:
+    # ``scoped_function_evidence`` spans the project and may contain unrelated
+    # string formatting. Only a corridor-ranked mapping candidate can require
+    # a percent-mapping obligation.
+    if "percent_mapping_key" in top_kinds:
         obligations.append({"pattern": "percent_mapping_key", "reason": "mapping-based percent formatting occurs on the dependency slice"})
     # Filesystem sinks need the complete access-path bridge, even when the
     # source-side slice is opaque to the lightweight AST extractor.  These

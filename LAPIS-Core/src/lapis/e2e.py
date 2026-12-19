@@ -387,6 +387,39 @@ def _enforce_strict_contract(contract: dict[str, Any], out_path: Path) -> dict[s
     return contract
 
 
+def _normalize_ctpc_sink_contract(contract: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+    """Bind CTPC risk semantics and patterns to the frozen final Sink."""
+    sink = evidence.get("sink") or {}
+    callee = str(sink.get("callee") or "")
+    if callee in {"os.system", "os.popen"} or callee.startswith("subprocess."):
+        risk_kind = "command_injection"
+    elif any(token in callee.lower() for token in ("execute", "executemany", "query")):
+        risk_kind = "sql_injection"
+    elif callee in {"open", "os.open"} or callee.endswith(".open"):
+        risk_kind = "filesystem_path"
+    elif any(token in callee.lower() for token in ("urlopen", "request", "http")):
+        risk_kind = "ssrf"
+    else:
+        risk_kind = "generic"
+    contract.setdefault("applies_to", {})["risk_kind"] = risk_kind
+    kept = []
+    removed = []
+    for edge in contract.get("propagation_edges") or []:
+        pattern = edge.get("pattern") or {}
+        if pattern.get("kind") == "percent_mapping_key" and not _static_candidate_matches_kind({
+            "kind": "percent_mapping_key", "evidence": (edge.get("evidence") or {}).get("code", ""),
+        }):
+            removed.append(str(edge.get("edge_id") or "percent_mapping_key"))
+            continue
+        target = edge.get("to") if isinstance(edge.get("to"), dict) else {}
+        target["risk_kind"] = risk_kind
+        edge["to"] = target
+        kept.append(edge)
+    contract["propagation_edges"] = kept
+    contract["sink_contract_normalization"] = {"sink": callee, "risk_kind": risk_kind, "removed_edges": removed}
+    return contract
+
+
 def _summary_from_run(run_report: dict[str, Any]) -> Path | None:
     report_dir = run_report.get("report_dir")
     if not report_dir:
@@ -1453,6 +1486,7 @@ def run_end_to_end_case(
                 ctpc_response,
                 load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
             )
+            ctpc_response = _normalize_ctpc_sink_contract(ctpc_response, load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path))
             ctpc_response = _materialize_contract_evidence_paths(
                 ctpc_response, (case_path.parent / str(inference_case["dataset_dir"])).resolve(), ctpc_path
             )
@@ -1538,6 +1572,7 @@ def run_end_to_end_case(
                     ctpc_response,
                     load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
                 )
+                ctpc_response = _normalize_ctpc_sink_contract(ctpc_response, load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path))
                 ctpc_response = _materialize_contract_evidence_paths(
                     ctpc_response, (case_path.parent / str(inference_case["dataset_dir"])).resolve(), revised_path
                 )
