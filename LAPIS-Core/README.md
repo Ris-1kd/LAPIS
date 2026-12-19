@@ -73,6 +73,8 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
 
 候选索引会归一化本地 import alias，例如 `import subprocess as sp` 的 `sp.run(command)` 会按 `subprocess.run(command)` 识别，`from os import system as shell` 的 `shell(command)` 会按 `os.system(command)` 识别。
 
+候选索引还会追踪跨模块依赖工厂的返回类型、类继承、模块级单例和 `self.field` 别名。例如 `runner=Depends(get_runner)` 可通过 `get_runner() -> CommandRunner` 恢复类型，`worker = self.runner` 可恢复到 `CommandRunner`。这些证据用于消歧同名方法 Sink，避免把已可解析的动态调用误交给 CCEC。
+
 重复 baseline 可用于区分规则未命中、数据集变更和符号解释不稳定：
 
 ```bash

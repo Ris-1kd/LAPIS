@@ -261,6 +261,38 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertEqual(wrapper["receiver_type"], "CommandRunner")
         self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
 
+    def test_inheritance_and_field_alias_resolve_dynamic_receiver(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "app.py").write_text(
+                "class BaseRunner:\n"
+                "    def execute(self, command):\n"
+                "        return os.system(command)\n\n"
+                "class CommandRunner(BaseRunner):\n"
+                "    pass\n\n"
+                "class QueryRunner:\n"
+                "    def execute(self, query):\n"
+                "        return database.execute(query)\n\n"
+                "class Handler:\n"
+                "    def __init__(self):\n"
+                "        self.runner = CommandRunner()\n"
+                "    def run(self, command):\n"
+                "        worker = self.runner\n"
+                "        return worker.execute(command)\n\n"
+                "@app.post('/run')\n"
+                "def endpoint(command):\n"
+                "    return Handler().run(command)\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+
+        wrapper = next(
+            item for item in index["sinks"]
+            if item.get("wrapper_sink") and item["callee"] == "execute"
+        )
+        self.assertEqual(wrapper["receiver_type"], "CommandRunner")
+        self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
+
     def test_import_aliases_resolve_direct_and_wrapper_sinks(self):
         with tempfile.TemporaryDirectory() as tmp:
             dataset = Path(tmp)

@@ -142,6 +142,33 @@ def _annotation_name(annotation: ast.AST | None) -> str | None:
     return None
 
 
+def _inferred_return_type(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, aliases: dict[str, str]
+) -> str | None:
+    """Use an explicit return annotation or a direct constructor return as a type hint."""
+
+    annotation = _annotation_name(function.returns)
+    if annotation:
+        return annotation
+    for node in ast.walk(function):
+        if not isinstance(node, ast.Return) or not isinstance(node.value, ast.Call):
+            continue
+        callee = _canonical_callee(_call_name(node.value.func), aliases)
+        if callee:
+            return callee.rsplit(".", 1)[-1]
+    return None
+
+
+def _expression_type_reference(node: ast.AST, aliases: dict[str, str]) -> str | None:
+    if isinstance(node, ast.Call):
+        callee = _canonical_callee(_call_name(node.func), aliases)
+        return callee or None
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        value = _canonical_callee(_call_name(node), aliases)
+        return value or None
+    return None
+
+
 def _dependency_factory_name(default: ast.AST | None, aliases: dict[str, str] | None = None) -> str | None:
     if not isinstance(default, ast.Call):
         return None
@@ -358,9 +385,14 @@ def index_endpoint_candidates(
     function_parameters: dict[str, list[str]] = {}
     function_locations: dict[str, int] = {}
     function_parameter_types: dict[str, dict[str, str]] = {}
+    function_owners: dict[str, str | None] = {}
     dependency_requests: list[tuple[str, str, str]] = []
+    local_type_requests: list[tuple[str, str, str]] = []
     factory_returns: dict[str, str] = {}
     factory_return_names: dict[str, set[str]] = {}
+    module_instance_types: dict[str, str] = {}
+    class_bases: dict[str, set[str]] = {}
+    class_field_types: dict[str, dict[str, str]] = {}
     wrapper_definitions: list[dict[str, Any]] = []
     wrapper_calls: list[dict[str, Any]] = []
     files = sorted(dataset.rglob("*.py"))[:max_files]
@@ -375,11 +407,24 @@ def index_endpoint_candidates(
         aliases = _import_aliases(module)
         functions = [node for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
         local_factory_returns = {
-            function.name: annotation
+            function.name: returned
             for function in functions
-            if (annotation := _annotation_name(function.returns)) is not None
+            if (returned := _inferred_return_type(function, aliases)) is not None
         }
         module_name = _module_name(relative)
+        for class_node in [node for node in ast.walk(module) if isinstance(node, ast.ClassDef)]:
+            class_bases.setdefault(class_node.name, set()).update(
+                _canonical_callee(_call_name(base), aliases).rsplit(".", 1)[-1]
+                for base in class_node.bases if _call_name(base)
+            )
+            class_field_types.setdefault(class_node.name, {})
+        for assignment in [node for node in module.body if isinstance(node, (ast.Assign, ast.AnnAssign))]:
+            reference = _expression_type_reference(assignment.value, aliases)
+            if reference is None:
+                continue
+            for target in _assignment_targets(assignment):
+                qualified = f"{module_name}.{target.id}" if module_name else target.id
+                module_instance_types[qualified] = reference.rsplit(".", 1)[-1]
         for function_name, annotation in local_factory_returns.items():
             qualified = f"{module_name}.{function_name}" if module_name else function_name
             factory_returns[qualified] = annotation
@@ -392,6 +437,8 @@ def index_endpoint_candidates(
                 if argument.arg not in {"self", "cls"}
             ]
             function_locations[key] = function.lineno
+            owner = _enclosing_class_name(module, function.lineno)
+            function_owners[key] = owner
             function_parameter_types[key] = {
                 argument.arg: annotation
                 for argument in [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
@@ -405,14 +452,26 @@ def index_endpoint_candidates(
                 factory = _dependency_factory_name(default, aliases)
                 if factory and argument.arg not in {"self", "cls"}:
                     dependency_requests.append((key, argument.arg, factory))
+            for assignment in [node for node in ast.walk(function) if isinstance(node, (ast.Assign, ast.AnnAssign))]:
+                reference = _expression_type_reference(assignment.value, aliases)
+                if reference is None:
+                    continue
+                targets = _assignment_targets(assignment)
+                if isinstance(assignment, ast.Assign):
+                    targets += [target for target in assignment.targets if isinstance(target, ast.Attribute)]
+                if isinstance(assignment, ast.AnnAssign) and isinstance(assignment.target, ast.Attribute):
+                    targets += [assignment.target]
+                for target in targets:
+                    target_name = _call_name(target)
+                    if not target_name:
+                        continue
+                    local_type_requests.append((key, target_name, reference))
             simple_targets.setdefault(function.name, set()).add(key)
             function_records[key] = {
                 _canonical_callee(_call_name(call.func), aliases).rsplit(".", 1)[-1]
                 for call in ast.walk(function) if isinstance(call, ast.Call) and _call_name(call.func)
             }
-            wrapper_definitions.extend(_wrapper_summaries(
-                function, text, relative, _enclosing_class_name(module, function.lineno), aliases
-            ))
+            wrapper_definitions.extend(_wrapper_summaries(function, text, relative, owner, aliases))
         sink_bearing_functions = set()
         for call in [node for node in ast.walk(module) if isinstance(node, ast.Call)]:
             if _sink_spec(_canonical_callee(_call_name(call.func), aliases)) is None:
@@ -546,6 +605,41 @@ def index_endpoint_candidates(
         if resolved:
             function_parameter_types.setdefault(function_key, {}).setdefault(parameter, resolved)
 
+    def resolve_type_reference(function_key: str, reference: str) -> str | None:
+        if reference in module_instance_types:
+            return module_instance_types[reference]
+        owner = function_owners.get(function_key)
+        if owner and reference.startswith("self."):
+            field = reference.split(".", 1)[1]
+            return class_field_types.get(owner, {}).get(field)
+        short = reference.rsplit(".", 1)[-1]
+        return short if short else None
+
+    for function_key, target, reference in local_type_requests:
+        owner = function_owners.get(function_key)
+        resolved = resolve_type_reference(function_key, reference)
+        if resolved is None:
+            continue
+        if owner and target.startswith("self."):
+            class_field_types.setdefault(owner, {})[target.split(".", 1)[1]] = resolved
+        else:
+            function_parameter_types.setdefault(function_key, {})[target] = resolved
+
+    def receiver_matches(owner_class: str | None, receiver_type: str | None) -> bool:
+        if owner_class is None or receiver_type is None:
+            return False
+        pending = [receiver_type]
+        seen = set()
+        while pending:
+            current = pending.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            if current == owner_class:
+                return True
+            pending.extend(class_bases.get(current, set()))
+        return False
+
     known_wrappers = list(wrapper_definitions)
     known_keys = {
         (item["file"], item["name"], item["parameter"], item["threat_kind"])
@@ -593,7 +687,7 @@ def index_endpoint_candidates(
         definitions = wrappers_by_name.get(call["callee"], [])
         receiver_type = function_parameter_types.get(call["caller_key"], {}).get(call.get("receiver_name"))
         if len(definitions) != 1 and receiver_type:
-            definitions = [item for item in definitions if item.get("owner_class") == receiver_type]
+            definitions = [item for item in definitions if receiver_matches(item.get("owner_class"), receiver_type)]
         if len(definitions) != 1:
             continue
         wrapper = definitions[0]
