@@ -384,6 +384,25 @@ def _extract_factory_selection_evidence(dataset_dir: Path, case_dir: Path) -> li
     return facts
 
 
+def _extract_registry_mappings(dataset_dir: Path, case_dir: Path) -> list[dict[str, Any]]:
+    """Extract class-level string-keyed registry attributes without executing code."""
+    mappings = []
+    for path in dataset_dir.rglob("*.py"):
+        try:
+            module, text = _parse_python(path)
+        except (OSError, SyntaxError, UnicodeError):
+            continue
+        relative = _safe_dataset_relative(path, dataset_dir, case_dir)
+        for cls in [node for node in ast.walk(module) if isinstance(node, ast.ClassDef)]:
+            for node in cls.body:
+                target = node.target if isinstance(node, ast.AnnAssign) else (node.targets[0] if isinstance(node, ast.Assign) and node.targets else None)
+                value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+                if not isinstance(target, ast.Name) or not isinstance(value, ast.Name):
+                    continue
+                mappings.append({"kind": "registry_mapping", "file": relative, "line": node.lineno, "registry": cls.name, "key": target.id, "target_class": value.id, "evidence": _segment(text, node)})
+    return mappings
+
+
 def _connectivity_candidates_from_scoped(
     scoped: dict[str, Any],
     sink_anchor: dict[str, Any],
@@ -1347,6 +1366,7 @@ def build_evidence(
     sink_backward_slice = _extract_sink_backward(case_dir, dataset_dir, case["sink"])
     structure = _extract_structure(source_forward_slice, sink_backward_slice)
     structure["factory_selections"] = _extract_factory_selection_evidence(dataset_dir, case_dir)
+    structure["registry_mappings"] = _extract_registry_mappings(dataset_dir, case_dir)
     structure["scoped_function_evidence"] = _extract_scoped_function_evidence(case_dir, dataset_dir, case)
     structure["connectivity_candidates"] = _connectivity_candidates_from_scoped(
         structure["scoped_function_evidence"],
