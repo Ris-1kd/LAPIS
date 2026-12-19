@@ -188,6 +188,18 @@ def _result(predicted: str, *, scores: dict[str, int], features: dict[str, Any],
 def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
     gate_status = gate.get("gate_status")
     features = _evidence_features(gate)
+    if gate_status == "already_reported":
+        return _result(
+            "no_gap_control",
+            scores={"connectivity": 0, "propagation": 0},
+            features=features,
+            confirmed_gap_type="no_gap_control",
+            primary_gap=None,
+            secondary_gap=None,
+            next_step="stop",
+            needs_post_ccec_rediagnosis=False,
+            reason=["baseline already produced a taint finding"],
+        )
     if gate_status == "insufficient_baseline_evidence":
         return _result(
             "insufficient_baseline_evidence",

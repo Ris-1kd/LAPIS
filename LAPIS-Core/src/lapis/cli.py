@@ -1544,7 +1544,8 @@ def materialize_validation(response_path: Path, out_dir: Path) -> dict[str, Path
 def main() -> None:
     parser = argparse.ArgumentParser(description="LAPIS access-path gap prototype")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    from . import endpoint_evaluation, endpoint_rules, model_experiment, offline
+    from . import baseline_diagnostics, endpoint_evaluation, endpoint_rules, model_experiment, offline
+    baseline_diagnostics.register(subparsers)
     endpoint_evaluation.register(subparsers)
     endpoint_rules.register(subparsers)
     model_experiment.register(subparsers)
@@ -2004,6 +2005,9 @@ def main() -> None:
         return
     if args.command in ("evaluate-endpoint-splits", "export-endpoint-predictions"):
         endpoint_evaluation.run_command(args)
+        return
+    if args.command == "diagnose-baseline-stability":
+        baseline_diagnostics.run_command(args)
         return
     if args.command in ("run-model-experiment", "review-frozen-examples"):
         model_experiment.run_command(args)

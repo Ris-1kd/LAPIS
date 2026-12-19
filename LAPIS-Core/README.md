@@ -73,6 +73,16 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
 
 候选索引会归一化本地 import alias，例如 `import subprocess as sp` 的 `sp.run(command)` 会按 `subprocess.run(command)` 识别，`from os import system as shell` 的 `shell(command)` 会按 `os.system(command)` 识别。
 
+重复 baseline 可用于区分规则未命中、数据集变更和符号解释不稳定：
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis diagnose-baseline-stability \
+  --summaries run-1/scan_summary.json run-2/scan_summary.json \
+  --out results/baseline-stability.json
+```
+
+输出比较文件数、行数、入口点、Source、Sink 和 finding 计数。文件和行数一致、端点计数不同的结果标记为 `endpoint_matching_or_symbol_interpretation_instability`。
+
 端点识别的开发集和测试集应使用独立标注 CSV。每个 CSV 使用 `task,item_id,label`，task 为 `entrypoint`、`source` 或 `sink`，label 为 `positive`、`negative` 或 `unknown`：
 
 ```bash
