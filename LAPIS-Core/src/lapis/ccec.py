@@ -390,6 +390,27 @@ def normalize_ccec_callsites(response: dict[str, Any], evidence: dict[str, Any] 
         callsite = str(edge.get("callsite") or edge.get("boundary_callsite") or "")
         boundary_text = str(edge.get("boundary_callsite") or callsite)
         caller = str(edge.get("caller") or "")
+        boundary_match = re.search(r"(?P<file>[^:\s]+\.py):(?P<line>\d+)", boundary_text)
+        if boundary_match and target_file:
+            source_file = _resolve_ccec_file(dataset_root, boundary_match.group("file")) if dataset_root else None
+            target_path = _resolve_ccec_file(dataset_root, target_file) if dataset_root else None
+            if source_file and target_path:
+                try:
+                    tree = ast.parse(source_file.read_text(encoding="utf-8", errors="ignore"))
+                    imported = {}
+                    for node in ast.walk(tree):
+                        if isinstance(node, ast.ImportFrom) and node.module:
+                            for alias in node.names:
+                                imported[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+                    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and node.lineno == int(boundary_match.group("line"))]
+                    if calls and isinstance(calls[0].func, ast.Name) and calls[0].func.id in imported:
+                        target_module = _module_hint(str(target_path.resolve().relative_to(dataset_root.resolve())).replace("\\", "/"))
+                        if not imported[calls[0].func.id].startswith(target_module + "."):
+                            edge["_drop_from_contract"] = True
+                            response.setdefault("normalization_rejections", []).append({"edge_id": edge.get("edge_id"), "reason": "imported_callee_target_mismatch"})
+                            continue
+                except (OSError, SyntaxError, ValueError):
+                    pass
 
         # Correct an evidence-backed line drift before validation.  DeepSeek
         # sometimes selects the right module/function but copies the callsite
