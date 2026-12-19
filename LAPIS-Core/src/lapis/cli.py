@@ -1544,9 +1544,10 @@ def materialize_validation(response_path: Path, out_dir: Path) -> dict[str, Path
 def main() -> None:
     parser = argparse.ArgumentParser(description="LAPIS access-path gap prototype")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    from . import baseline_diagnostics, endpoint_evaluation, endpoint_rules, model_experiment, offline, suite_audit
+    from . import baseline_diagnostics, endpoint_evaluation, endpoint_probe, endpoint_rules, model_experiment, offline, suite_audit
     baseline_diagnostics.register(subparsers)
     suite_audit.register(subparsers)
+    endpoint_probe.register(subparsers)
     endpoint_evaluation.register(subparsers)
     endpoint_rules.register(subparsers)
     model_experiment.register(subparsers)
@@ -2021,6 +2022,9 @@ def main() -> None:
     if args.command == "audit-benchmark-suite":
         suite_audit.run_command(args)
         return
+    if args.command == "probe-endpoint-rules":
+        endpoint_probe.run_command(args)
+        return
     if args.command in ("run-model-experiment", "review-frozen-examples"):
         model_experiment.run_command(args)
         return
@@ -2338,6 +2342,21 @@ def main() -> None:
                     checker_id = "taint_flow_python_input"
                     return True
 
+                def probe_current_endpoint_rules(summary_path: Path) -> dict[str, Any] | None:
+                    if not args.auto_endpoint_rules or not summary_path.exists():
+                        return None
+                    rule_path = (case_path.parent / str(case["rule_file"])).resolve()
+                    probe = endpoint_probe.probe_endpoint_rules(
+                        (case_path.parent / str(case["dataset_dir"])).resolve(),
+                        rule_path,
+                        summary_path,
+                    )
+                    probe_path = baseline_dir / "endpoint_probe.json"
+                    probe_path.write_text(json.dumps(probe, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    case["endpoint_probe"] = _relative_case_path(probe_path, case_path.parent)
+                    case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    return probe
+
                 if args.auto_endpoint_rules and args.auto_endpoint_mode == "replace":
                     generate_and_apply_endpoint_rules(None, None)
                 baseline = run_yasa_case(
@@ -2351,12 +2370,15 @@ def main() -> None:
                     dump_cg=True,
                 )
                 baseline_summary = baseline_dir / "baseline" / "scan_summary.json"
+                endpoint_probe_report = probe_current_endpoint_rules(baseline_summary)
                 if (
                     args.auto_endpoint_rules
                     and args.auto_endpoint_mode == "fallback"
                     and baseline_summary.exists()
                 ):
-                    endpoint_feedback = endpoint_rules.baseline_match_feedback(_load_json(baseline_summary))
+                    endpoint_feedback = endpoint_rules.baseline_match_feedback(
+                        _load_json(baseline_summary), endpoint_probe_report
+                    )
                     if endpoint_feedback is not None:
                         applied = generate_and_apply_endpoint_rules(
                             endpoint_feedback,
@@ -2374,10 +2396,13 @@ def main() -> None:
                                 dump_cg=True,
                             )
                             baseline_summary = baseline_dir / "baseline-auto-endpoint" / "scan_summary.json"
+                            endpoint_probe_report = probe_current_endpoint_rules(baseline_summary)
                 for retry in range(1, max(0, args.endpoint_baseline_retries) + 1):
                     if not args.auto_endpoint_rules or not baseline_summary.exists():
                         break
-                    endpoint_feedback = endpoint_rules.baseline_match_feedback(_load_json(baseline_summary))
+                    endpoint_feedback = endpoint_rules.baseline_match_feedback(
+                        _load_json(baseline_summary), endpoint_probe_report
+                    )
                     if endpoint_feedback is None:
                         break
                     if not generate_and_apply_endpoint_rules(
@@ -2396,6 +2421,7 @@ def main() -> None:
                         dump_cg=True,
                     )
                     baseline_summary = baseline_dir / f"baseline-endpoint-refined-{retry}" / "scan_summary.json"
+                    endpoint_probe_report = probe_current_endpoint_rules(baseline_summary)
                 baseline_stability = None
                 stability_summaries = [baseline_summary] if baseline_summary.exists() else []
                 for replica in range(2, max(1, args.endpoint_baseline_replicas) + 1):

@@ -83,6 +83,8 @@ LLM-A 只接收评分最高的 Source–Sink pair 及其关联入口、Source �
 
 规则审查返回 `unknown` 或 `contradicted` 时，该 pair 会从下一轮 LLM-A 候选池排除。已被 LLM-B 判为 `supported` 的规则项保持锁定。
 
+自动回退前会运行静态端点探针。探针将规则状态区分为 `rule_anchor_invalid` 与 `runtime_unreached_or_unmatched`：前者表示规则无法定位到 AST 节点，应重新识别端点；后者表示 AST 锚点存在但 YASA 尚未实际到达或匹配，应检查入口、符号解释、调用 corridor 和稳定性。
+
 需要针对已知 CVE 配置规则时，可向规则生成命令提供独立 JSON 上下文：
 
 ```bash

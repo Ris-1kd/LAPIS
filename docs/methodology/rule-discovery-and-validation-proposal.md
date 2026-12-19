@@ -367,6 +367,7 @@ LLM-B 的正反例判决只证明单条候选边是否有语义依据，不能�
 - LLM-A 仅接收 top-k 确定性 Source–Sink pair 和关联端点，完整候选索引保留为冻结与评价产物；
 - LLM-B 判为 `unknown` 或 `contradicted` 的 pair 在下一轮规则生成中从候选池排除，防止重复错误选择；
 - benchmark 默认先运行人工 `final-sink-only.json`，仅在端点实际匹配不足时回退自动端点规则；未解决的自动规则冻结为证据不足，不覆盖人工规则；
+- 回退前静态 probe 区分规则锚点不存在与 YASA runtime 未到达，分别触发端点重定位或调用 corridor/稳定性诊断；
 - 支持显式 CVE 辅助规则配置模式，规则冻结产物标记为 `cve_assisted`，不得与独立规则生成结果混合；
 - CVE 辅助模式由 LLM-B 在 top-k pair 中选择一个 `pair_id`，LLM-A 仅编译该 pair，随后 LLM-B 再审查规则位置与作用域；
 - pair 可达性按入口缓存，并按入口预筛 Source/Sink，避免大型项目对每个三元组重复图搜索；

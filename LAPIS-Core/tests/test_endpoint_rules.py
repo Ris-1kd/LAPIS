@@ -472,6 +472,12 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertIsNone(baseline_match_feedback({
             "entryPointCount": 1, "markedSourceCount": 1, "matchedSinkCount": 1,
         }))
+        static_feedback = baseline_match_feedback(
+            {"entryPointCount": 1, "markedSourceCount": 1, "matchedSinkCount": 0},
+            {"role_states": {"entrypoints": "runtime_matched", "sources": "runtime_matched", "sinks": "rule_anchor_invalid"}},
+        )
+        self.assertEqual(static_feedback["status"], "rule_anchor_invalid")
+        self.assertEqual(static_feedback["rule_anchor_invalid_roles"], ["sinks"])
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             rule_path = root / "rules.json"

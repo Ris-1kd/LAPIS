@@ -1050,7 +1050,9 @@ def generate_endpoint_rules(
     return freeze_path
 
 
-def baseline_match_feedback(summary: dict[str, Any]) -> dict[str, Any] | None:
+def baseline_match_feedback(
+    summary: dict[str, Any], endpoint_probe: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
     """Create bounded endpoint revision feedback from YASA baseline counters."""
 
     counts = {
@@ -1061,13 +1063,18 @@ def baseline_match_feedback(summary: dict[str, Any]) -> dict[str, Any] | None:
     missing = [name for name, count in counts.items() if count == 0]
     if not missing:
         return None
+    role_states = (endpoint_probe or {}).get("role_states") or {}
+    invalid_roles = [role for role in missing if role_states.get(role) == "rule_anchor_invalid"]
     return {
-        "status": "baseline_endpoint_mismatch",
+        "status": "rule_anchor_invalid" if invalid_roles else "runtime_endpoint_unreached_or_unmatched",
         "counts": counts,
         "missing_roles": missing,
+        "rule_anchor_invalid_roles": invalid_roles,
+        "static_role_states": role_states,
         "revision_constraints": [
             "Preserve endpoint items whose role has a nonzero match count.",
             "For zero-count roles, select a candidate with exact staged path, function, and supported position.",
+            "If the static anchor is valid but runtime matching is zero, prefer a YASA-expressible equivalent position or report unknown instead of changing unrelated endpoints.",
             "Do not use target CVE information or candidates outside the supplied index.",
         ],
     }
