@@ -589,6 +589,15 @@ class PythonAnalyzer extends Analyzer {
     // 构建结构化 callInfo，携带 keyword/spread/kwspread 信息
     const callInfo: CallInfo = { callArgs: this.buildPythonCallArgs(collectedArgs, argvalues, fclos, node) }
 
+    // Checkers that run before executeCall (notably LAPIS CTPC) need the same
+    // declaration-side binding as the executor.  Without this, a fact on an
+    // actual argument can only be recorded as ``callee.arg0`` and is lost
+    // when the callee later reads its formal parameter.
+    const preCallSignature = fclos?.ast?.fdef || fclos?.fdef || fclos?.ast
+    if (fclos?.vtype === 'fclos' && preCallSignature?.type === 'FunctionDefinition') {
+      callInfo.boundCall = this.bindCallArgs(node, fclos, preCallSignature, callInfo)
+    }
+
     if (argvalues && this.checkerManager) {
       this.checkerManager.checkAtFunctionCallBefore(this, scope, node, state, {
         callInfo,

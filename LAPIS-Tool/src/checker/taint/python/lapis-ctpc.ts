@@ -841,6 +841,15 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
       }
       addGenericFact(facts, call.callee, methodFact)
       addGenericFact(facts, sourceFact.symbol, { ...methodFact, symbol: sourceFact.symbol })
+      // bind the concrete callee formal parameter when PythonAnalyzer has
+      // resolved it. This lets a subsequent callee-local expression such as
+      // ``"title " + title`` consume the fact rather than only seeing the
+      // synthetic ``callee.arg0`` access path.
+      const bound = info?.callInfo?.boundCall?.params || []
+      const boundParam = bound.find((param: any) => Array.isArray(param?.argIndexes) && param.argIndexes.includes(Number(rule.pattern?.argument_index || 0)))
+      if (boundParam?.name && boundParam.name !== 'self') {
+        addGenericFact(facts, boundParam.name, { ...methodFact, symbol: boundParam.name, accessPath: boundParam.name })
+      }
       addFact(facts.sqlStructureVars, call.callee, methodFact)
       continue
     }
