@@ -138,6 +138,30 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertIn(("filename", "framework_request"), sources)
         self.assertIn(("command", "cli_argument"), sources)
 
+    def test_project_wrapper_sink_is_indexed_at_the_callsite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "app.py").write_text(
+                "def run_command(command):\n"
+                "    return os.system(command)\n\n"
+                "@app.post('/run')\n"
+                "def run(user_command):\n"
+                "    return run_command(user_command)\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+
+        wrapper = next(item for item in index["sinks"] if item.get("wrapper_sink"))
+        self.assertEqual(wrapper["callee"], "run_command")
+        self.assertEqual(wrapper["argument"], "user_command")
+        self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
+        compiled = _compile_yasa_rules([{
+            "rule_id": "wrapper-rule", "threat_kind": wrapper["threat_kind"],
+            "entrypoint": index["entrypoints"][0], "source": index["sources"][0],
+            "sink": wrapper,
+        }])
+        self.assertEqual(compiled[0]["sinks"]["FuncCallTaintSink"][0]["fsig"], "run_command")
+
     def test_baseline_feedback_and_case_binding(self):
         feedback = baseline_match_feedback({
             "entryPointCount": 1, "markedSourceCount": 0, "matchedSinkCount": 2,

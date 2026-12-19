@@ -67,6 +67,8 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
 
 自动生成阶段不读取 manifest 端点或目标 CVE oracle。生成规则可能对应项目中另一条语义合理的漏洞路径，因此必须冻结后再运行 `evaluate-frozen-suite`。最终 finding 不能代替端点链匹配评价。
 
+候选索引覆盖直接危险调用和一层项目包装函数。若项目函数将自身参数直接传给 `os.system`、`subprocess.run`、`open`、`httpx.get`、`pickle.loads` 等候选 Sink，调用该项目函数的位置也会成为 Sink 候选。多层包装、动态分派和依赖注入仍需要后续调用图与 CCEC 分析。
+
 端点识别的开发集和测试集应使用独立标注 CSV。每个 CSV 使用 `task,item_id,label`，task 为 `entrypoint`、`source` 或 `sink`，label 为 `positive`、`negative` 或 `unknown`：
 
 ```bash

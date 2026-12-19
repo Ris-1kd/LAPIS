@@ -361,6 +361,7 @@ LLM-B 的正反例判决只证明单条候选边是否有语义依据，不能�
 - `generate-endpoint-rules` 独立命令行入口；
 - `evaluate-endpoint-splits` 开发集/测试集独立端点评估命令；
 - `export-endpoint-predictions` 从冻结规则导出候选级 entrypoint/source/sink 预测标签；
+- 一层项目包装 Sink 摘要，从包装函数参数到已知危险 API 的直接传递中生成调用点 Sink 候选；
 - 正式 CCEC/CTPC 的 LLM-B 逐边正反例审查；
 - CCEC 消费后按 runtime feedback 转入 CTPC；
 - 全局 dangling call 不再单独触发 CCEC；
@@ -371,7 +372,7 @@ LLM-B 的正反例判决只证明单条候选边是否有语义依据，不能�
 尚需实现和验证：
 
 - 自动端点规则与正式 benchmark 准备、baseline 和失败反馈的集成；
-- 更多框架路由、CLI、回调、依赖注入和自定义包装 Sink 的候选提取；
+- 更多框架路由、CLI、回调、依赖注入和多层自定义包装 Sink 的候选提取；
 - 更完整的赋值型字段 Sink 和框架特定字段语义；
 - 更完整的跨过程正向/反向 def-use 切片；
 - 规则生成模块在冻结测试集上的独立 precision/recall；
