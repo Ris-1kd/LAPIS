@@ -8,6 +8,7 @@ from unittest.mock import patch
 from lapis.contract_review import review_contract
 from lapis.e2e import (
     _deduplicate_ctpc_edges,
+    _ensure_ctpc_from_static_candidates,
     _runtime_requires_ctpc,
     _static_candidate_matches_kind,
     _validate_closed_loop,
@@ -35,6 +36,20 @@ class ContractReviewTests(unittest.TestCase):
         }
         duplicate = {**edge, "edge_id": "edge-2"}
         self.assertEqual(_deduplicate_ctpc_edges([edge, duplicate, edge]), [edge])
+
+    def test_unrelated_open_in_backward_slice_does_not_create_filesystem_edges(self):
+        contract = {"propagation_edges": [], "applies_to": {"risk_kind": "ssrf"}}
+        evidence = {
+            "sink": {"callee": "urllib.request.urlopen", "expr": "request.urlopen(url)"},
+            "sink_backward_slice": {"observations": [{"expr": "with open(cache) as handle"}]},
+        }
+
+        completed = _ensure_ctpc_from_static_candidates(contract, evidence)
+
+        self.assertFalse(any(
+            str(edge.get("edge_id") or "").startswith("static-filesystem-")
+            for edge in completed.get("propagation_edges") or []
+        ))
 
     def test_consumed_ccec_with_propagation_feedback_advances_to_ctpc(self):
         run = {"contract_consumption": {"ccec": {"status": "materialized_call_edge_consumed"}}}

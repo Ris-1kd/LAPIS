@@ -1380,6 +1380,47 @@ def _stage_manifest_dataset(benchmark_dir: Path, source_dir: Path, case_dir: Pat
     return staging
 
 
+def _enrich_rule_entrypoints(rules: list[dict[str, Any]], dataset_dir: Path) -> list[dict[str, Any]]:
+    """Add precise method metadata required by YASA custom Python entrypoints."""
+
+    enriched = json.loads(json.dumps(rules))
+    for rule in enriched:
+        for entrypoint in rule.get("entrypoints") or []:
+            file_name = str(entrypoint.get("filePath") or "").lstrip("/")
+            if file_name.startswith("source/"):
+                file_name = file_name[7:]
+            path = dataset_dir / file_name
+            if not path.is_file():
+                matches = list(dataset_dir.rglob(Path(file_name).name))
+                path = matches[0] if len(matches) == 1 else path
+            if not path.is_file() or not entrypoint.get("functionName"):
+                continue
+            try:
+                module, _ = _parse_python(path)
+            except (OSError, SyntaxError, UnicodeError):
+                continue
+            functions = [
+                node for node in ast.walk(module)
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == entrypoint["functionName"]
+            ]
+            if not functions:
+                continue
+            expected = int(entrypoint.get("funcLocStart") or 0)
+            function = next((node for node in functions if node.lineno == expected), functions[0])
+            entrypoint["funcLocStart"] = function.lineno
+            entrypoint["funcLocEnd"] = getattr(function, "end_lineno", function.lineno)
+            owners = [
+                node for node in ast.walk(module)
+                if isinstance(node, ast.ClassDef)
+                and node.lineno <= function.lineno <= getattr(node, "end_lineno", function.lineno)
+            ]
+            if owners:
+                owner = min(owners, key=lambda node: getattr(node, "end_lineno", function.lineno) - node.lineno)
+                entrypoint["funcReceiverType"] = owner.name
+    return enriched
+
+
 def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Path, str]:
     """Create portable LAPIS case metadata from one raw benchmark manifest."""
 
@@ -1405,6 +1446,12 @@ def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Pat
     entrypoint = manifest.get("entrypoint") or {}
     case_dir.mkdir(parents=True, exist_ok=True)
     staged_dataset = _stage_manifest_dataset(benchmark_dir, source_dir, case_dir, str(manifest.get("poc_dir") or "poc"))
+    normalized_rule_path = case_dir / "normalized-rules" / rule_file.name
+    normalized_rule_path.parent.mkdir(parents=True, exist_ok=True)
+    normalized_rule_path.write_text(
+        json.dumps(_enrich_rule_entrypoints(rules, staged_dataset), indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
     case = {
         "case_id": manifest["case_id"],
         "project": manifest.get("project"),
@@ -1415,7 +1462,7 @@ def promote_benchmark_manifest(benchmark_dir: Path, case_dir: Path) -> tuple[Pat
         "repair_branch": manifest["repair_branch"],
         "category": "manifest_promoted_blind_case",
         "dataset_dir": _relative_case_path(staged_dataset, case_dir),
-        "rule_file": _relative_case_path(rule_file, case_dir),
+        "rule_file": _relative_case_path(normalized_rule_path, case_dir),
         "source": source,
         "sink": sink,
         "analysis_scope": {

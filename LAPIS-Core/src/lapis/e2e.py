@@ -724,9 +724,19 @@ def _deduplicate_ctpc_edges(edges: list[dict[str, Any]]) -> list[dict[str, Any]]
 def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
     """Complete an LLM CTPC with blind static access-path obligations only."""
     edges = contract.get("propagation_edges") or []
-    sink_expr = str((evidence.get("sink") or {}).get("expr") or "")
-    observations = (evidence.get("sink_backward_slice") or {}).get("observations") or []
-    filesystem_sink = "open(" in sink_expr or any("open(" in str(item.get("expr") or "") for item in observations)
+    sink = evidence.get("sink") or {}
+    sink_expr = str(sink.get("expr") or "")
+    sink_callee = str(sink.get("callee") or "")
+    # The backward slice may include a helper that happens to call ``open``.
+    # It is not evidence that *the configured final Sink* is a filesystem
+    # sink.  Deriving filesystem contracts from it fabricated unrelated edges
+    # for HTTP/SQL sinks and made the independent reviewer reject an otherwise
+    # valid propagation contract.
+    filesystem_sink = (
+        sink_callee in {"open", "os.open", "Path.open", "pathlib.Path.open"}
+        or sink_callee.endswith(".open")
+        or bool(re.search(r"\b(?:open|os\.open)\s*\(", sink_expr))
+    )
     # Do not allow a generic LLM response to attach filename-constructor
     # semantics to SQL/command sinks. Such an unrelated edge is unsupported
     # by the observed sink and should not reach the independent reviewer.
@@ -764,11 +774,9 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
     # A filesystem sink's backward slice is sufficient to derive the remaining
     # access-path bridge even when the LLM omits one of the obligations. This is
     # static evidence completion, not a benchmark-specific answer.
-    sink = evidence.get("sink") or {}
     backward = evidence.get("sink_backward_slice") or {}
     observations = backward.get("observations") or []
-    sink_expr = str(sink.get("expr") or "")
-    if "open(" in sink_expr or any("open(" in str(item.get("expr") or "") for item in observations):
+    if filesystem_sink:
         present = {str((edge.get("pattern") or {}).get("kind") or "") for edge in edges}
         source = evidence.get("source") or {}
         source_expr = str(source.get("symbol") or source.get("expr") or "filename")

@@ -155,15 +155,26 @@ function parseSingleFilePython(code: string, options?: BuildOptions): any {
  * @param options - 构建选项
  */
 function parsePackages(pyAstParseManager: any, rootDir: string, options?: BuildOptions): void {
-  if (fs.existsSync(uastFilePath)) {
-    deleteUASTPython(uastFilePath)
-  }
   options = options || {}
   options.single = false
+  // A process-wide ./uast output directory caused concurrent benchmark runs to
+  // delete or overwrite each other's package ASTs.  The resulting analyzer
+  // state has no functions, so every configured entrypoint appears unmatched
+  // and the run is incorrectly classified as insufficient baseline evidence.
+  // Use an invocation-private directory unless the caller explicitly requests
+  // an AST artifact path.
+  const temporaryRoot = options.ASTFileOutput
+    ? null
+    : fs.mkdtempSync(path.join(os.tmpdir(), 'yasa-uast-'))
+  const outputPath = options.ASTFileOutput || path.join(temporaryRoot as string, 'ast')
+  const parseOptions = { ...options, ASTFileOutput: outputPath }
+  if (fs.existsSync(outputPath)) {
+    deleteUASTPython(outputPath)
+  }
   try {
-    buildUASTPython(rootDir, options)
+    buildUASTPython(rootDir, parseOptions)
 
-    const uastJsonFiles = FileUtil.loadAllFileTextGlobby(['**/*.(json)'], uastFilePath)
+    const uastJsonFiles = FileUtil.loadAllFileTextGlobby(['**/*.(json)'], outputPath)
 
     for (const uastFile of uastJsonFiles) {
       const data = uastFile.content
@@ -193,13 +204,16 @@ function parsePackages(pyAstParseManager: any, rootDir: string, options?: BuildO
       `[python-ast-builder] parsePackage error: ${rootDir}`,
       `[python-ast-builder] parsePackage error: ${rootDir}`
     )
-    if (fs.existsSync(uastFilePath)) {
-      deleteUASTPython(uastFilePath)
+    if (fs.existsSync(outputPath)) {
+      deleteUASTPython(outputPath)
     }
-  }
-
-  if (!options.dumpAST && fs.existsSync(uastFilePath)) {
-    deleteUASTPython(uastFilePath)
+  } finally {
+    if (!options.dumpAST && fs.existsSync(outputPath)) {
+      deleteUASTPython(outputPath)
+    }
+    if (temporaryRoot && fs.existsSync(temporaryRoot)) {
+      fs.rmSync(temporaryRoot, { recursive: true, force: true })
+    }
   }
 }
 

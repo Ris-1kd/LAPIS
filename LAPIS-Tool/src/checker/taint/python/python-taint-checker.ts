@@ -100,6 +100,7 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
           entryPoint.filePath = entrypoint.filePath
           entryPoint.functionName = entrypoint.functionName
           entryPoint.attribute = entrypoint.attribute
+          entryPoint.funcReceiverType = entrypoint.funcReceiverType
           // 透传函数定义行号，用于精确匹配 overloaded 同名函数
           entryPoint.funcLocStart = entrypoint.funcLocStart
           entryPoint.funcLocEnd = entrypoint.funcLocEnd
@@ -146,6 +147,8 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
             entryPoint.filePath = funCallEntryPoint.filePath
             entryPoint.functionName = funCallEntryPoint.functionName
             entryPoint.attribute = funCallEntryPoint.attribute
+            entryPoint.funcReceiverType = funCallEntryPoint.funcReceiverType
+            entryPoint.scopeVal = valFunc.parent
             // 使用与 python-analyzer.ts symbolInterpret 相同的克隆模式
             const cloned = lodashCloneWithTag(valFunc)
             const clonedDef = _.clone(matchedOverload)
@@ -160,6 +163,8 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
             entryPoint.filePath = funCallEntryPoint.filePath
             entryPoint.functionName = funCallEntryPoint.functionName
             entryPoint.attribute = funCallEntryPoint.attribute
+            entryPoint.funcReceiverType = funCallEntryPoint.funcReceiverType
+            entryPoint.scopeVal = valFunc.parent
             const cloned = lodashCloneWithTag(valFunc)
             cloned.overloaded = []
             entryPoint.entryPointSymVal = cloned
@@ -170,6 +175,8 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
             entryPoint.filePath = funCallEntryPoint.filePath
             entryPoint.functionName = funCallEntryPoint.functionName
             entryPoint.attribute = funCallEntryPoint.attribute
+            entryPoint.funcReceiverType = funCallEntryPoint.funcReceiverType
+            entryPoint.scopeVal = valFunc.parent
             entryPoint.entryPointSymVal = valFunc
             this.entryPoints.push(entryPoint)
           }
@@ -179,6 +186,8 @@ class PythonTaintChecker extends PythonTaintAbstractChecker {
           entryPoint.filePath = funCallEntryPoint.filePath
           entryPoint.functionName = funCallEntryPoint.functionName
           entryPoint.attribute = funCallEntryPoint.attribute
+          entryPoint.funcReceiverType = funCallEntryPoint.funcReceiverType
+          entryPoint.scopeVal = valFunc.parent
           entryPoint.entryPointSymVal = valFunc
           this.entryPoints.push(entryPoint)
         }

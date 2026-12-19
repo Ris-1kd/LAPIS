@@ -7,6 +7,39 @@ from lapis.cli import promote_benchmark_manifest
 
 
 class BenchmarkPromotionTests(TestCase):
+    def test_promoted_rule_enriches_class_method_entrypoint(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            benchmark = root / "benchmarks" / "sample"
+            source = benchmark / "source"
+            rules = benchmark / "rules"
+            source.mkdir(parents=True)
+            rules.mkdir()
+            (source / "service.py").write_text(
+                "class Handler:\n"
+                "    def run(self, value):\n"
+                "        return open(value)\n",
+                encoding="utf-8",
+            )
+            (rules / "final-sink-only.json").write_text(json.dumps([{
+                "checkerIds": ["taint_flow_python_input_inner"],
+                "entrypoints": [{"filePath": "/service.py", "functionName": "run"}],
+            }]), encoding="utf-8")
+            (benchmark / "manifest.json").write_text(json.dumps({
+                "case_id": "sample", "project": "sample", "gap_type": "connectivity_gap",
+                "repair_branch": "ccec", "rule_file": "rules/final-sink-only.json",
+                "source": {"file": "source/service.py", "line": 2},
+                "sink": {"file": "source/service.py", "line": 3},
+            }), encoding="utf-8")
+            case_path, _ = promote_benchmark_manifest(benchmark, root / "cases" / "sample")
+            case = json.loads(case_path.read_text())
+            enriched = json.loads((case_path.parent / case["rule_file"]).read_text())
+
+        entry = enriched[0]["entrypoints"][0]
+        self.assertEqual(entry["funcReceiverType"], "Handler")
+        self.assertEqual(entry["funcLocStart"], 2)
+        self.assertEqual(entry["funcLocEnd"], 3)
+
     def test_committed_cases_do_not_use_legacy_workspace_paths(self) -> None:
         project_root = Path(__file__).resolve().parents[2]
         cases_root = project_root / "LAPIS-Experiments" / "cases"
