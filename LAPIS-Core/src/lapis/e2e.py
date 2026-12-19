@@ -554,11 +554,24 @@ def _normalize_materialized_ccec_targets(
         # contract must name the actual definition for structural validation
         # and for YASA's materialized-edge consumer.
         if isinstance(evidence, dict):
+            structure = evidence.get("local_structure_evidence") or {}
+            factory_targets = {str(item.get("target_class") or "") for item in (structure.get("factory_resolved_targets") or []) if item.get("target_class")}
+            if factory_targets and target.get("file") and target.get("line"):
+                candidate_path = _source_file(str(target.get("file")))
+                try:
+                    tree = ast.parse(candidate_path.read_text(encoding="utf-8", errors="ignore")) if candidate_path else None
+                    owners = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef) and node.lineno <= int(target["line"]) <= getattr(node, "end_lineno", node.lineno)] if tree else []
+                    owner = min(owners, key=lambda node: getattr(node, "end_lineno", node.lineno) - node.lineno).name if owners else None
+                    if owner not in factory_targets:
+                        edge["_drop_from_contract"] = True
+                        response.setdefault("normalization_rejections", []).append({"edge_id": edge.get("edge_id"), "reason": "factory_target_owner_mismatch", "owner": owner, "expected": sorted(factory_targets)})
+                        continue
+                except (OSError, SyntaxError, ValueError):
+                    pass
             boundary = str(edge.get("boundary_callsite") or edge.get("callsite") or "")
             match = re.match(r"^(?P<file>.+?\.py):(?P<line>\d+)", boundary)
             if match:
                 boundary_file, boundary_line = match.group("file"), int(match.group("line"))
-                structure = evidence.get("local_structure_evidence") or {}
                 candidates = structure.get("connectivity_candidates") or (structure.get("items") or {}).get("connectivity_candidates") or []
                 for candidate in candidates:
                     observed = candidate.get("boundary_callsite") or {}
