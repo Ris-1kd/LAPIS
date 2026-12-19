@@ -186,7 +186,11 @@ def review_contract(
                 "cited_source_context": _contract_code_context(contract, [edge]),
                 "review_mode": "single_edge_retry",
             }
-            retry_raw = chat_text(REVIEW_PROMPT + "\n\n" + json.dumps(single_payload, ensure_ascii=False), config)
+            retry_instruction = (
+                f"\n\nSINGLE-EDGE MODE: Return exactly one review whose edge_id is '{edge_id}'. "
+                "Do not omit it and do not review any other edge."
+            )
+            retry_raw = chat_text(REVIEW_PROMPT + retry_instruction + "\n\n" + json.dumps(single_payload, ensure_ascii=False), config)
             raw_parts.append("\n[SINGLE_EDGE " + edge_id + "]\n" + retry_raw)
             try:
                 reviews, edge_missing = _parse_reviews(extract_json_object(retry_raw), [edge_id])
