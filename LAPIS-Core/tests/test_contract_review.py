@@ -172,6 +172,25 @@ class ContractReviewTests(unittest.TestCase):
         self.assertEqual(report["status"], "unknown")
         self.assertEqual(report["missing_edge_ids"], ["edge-2"])
 
+    def test_malformed_batch_retries_each_edge_independently(self):
+        def review(edge_id):
+            return json.dumps({"reviews": [{
+                "edge_id": edge_id,
+                "positive_example": {"scenario": "exact receiver dispatch", "expected": "link_or_flow"},
+                "negative_example": {"scenario": "different receiver", "expected": "no_link_or_flow"},
+                "evidence_refs": ["pkg/a.py:4"], "verdict": "supported", "reason": "cited callsite binds target",
+            }]})
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "lapis.contract_review.chat_text",
+            side_effect=["not json", review("edge-1"), review("edge-2")],
+        ):
+            report = review_contract(
+                kind="ccec", contract={"candidate_edges": [{"edge_id": "edge-1"}, {"edge_id": "edge-2"}]},
+                evidence={}, config=SimpleNamespace(model="reviewer"), out_path=Path(tmp) / "review.json",
+            )
+        self.assertEqual(report["status"], "accepted")
+        self.assertEqual(report["review_mode"], "single_edge_retry")
+
     def test_contradicted_edge_rejects_contract(self):
         response = {
             "reviews": [{

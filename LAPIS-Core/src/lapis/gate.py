@@ -598,6 +598,12 @@ def build_evidence_gate_report(
                     json.dumps(evidence, indent=2, ensure_ascii=False) + "\n",
                     encoding="utf-8",
                 )
+    # Let contract review distinguish a Source-anchored corridor break from
+    # unrelated project-wide candidates.  This is analyzer-derived evidence,
+    # not a hidden benchmark label.
+    if evidence_file and evidence_file.exists() and evidence is not None:
+        evidence["callgraph_corridor"] = corridor
+        evidence_file.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     negatives = _negative_evidence(evidence)
     symbolic_present = callgraph_summary.get("dangling_edge_count", 0) > 0
     risk = _explosion_risk(callgraph_summary)

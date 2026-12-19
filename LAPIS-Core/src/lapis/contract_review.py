@@ -16,6 +16,9 @@ For every proposed edge, construct one concrete positive example that should exe
 one nearby negative example that should not exercise it. Check receiver/owner identity, argument or
 return binding, object/field identity, guards, and whether the cited source text supports the edge.
 Use supported only when both examples and the cited program evidence support the exact edge.
+For CCEC, supported additionally requires that the edge is on the supplied Source-to-Sink
+callgraph corridor and that adding it advances that corridor; a same-name function elsewhere
+in the project is not sufficient.
 Use contradicted when supplied evidence gives a concrete counterexample. Use unknown when evidence
 is insufficient. Do not repair the contract and do not use CVE knowledge.
 
@@ -100,6 +103,33 @@ def _contract_code_context(contract: dict[str, Any], edges: list[dict[str, Any]]
     return snippets
 
 
+def _parse_reviews(response: dict[str, Any], edge_ids: list[str]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Validate the exact per-edge review schema returned by LLM-B."""
+    reviews = response.get("reviews")
+    if not isinstance(reviews, list):
+        raise ValueError("LLM-B response must contain reviews")
+    by_id: dict[str, dict[str, Any]] = {}
+    for review in reviews:
+        if not isinstance(review, dict):
+            raise ValueError("each LLM-B review must be an object")
+        edge_id = review.get("edge_id")
+        positive, negative = review.get("positive_example"), review.get("negative_example")
+        if (
+            edge_id not in edge_ids or edge_id in by_id
+            or review.get("verdict") not in {"supported", "contradicted", "unknown"}
+            or not isinstance(positive, dict) or positive.get("expected") != "link_or_flow"
+            or not str(positive.get("scenario") or "").strip()
+            or not isinstance(negative, dict) or negative.get("expected") != "no_link_or_flow"
+            or not str(negative.get("scenario") or "").strip()
+            or not isinstance(review.get("evidence_refs"), list)
+            or not str(review.get("reason") or "").strip()
+        ):
+            raise ValueError("invalid or incomplete LLM-B edge review")
+        by_id[str(edge_id)] = review
+    missing = [edge_id for edge_id in edge_ids if edge_id not in by_id]
+    return [by_id[edge_id] for edge_id in edge_ids if edge_id in by_id], missing
+
+
 def review_contract(
     *,
     kind: str,
@@ -131,35 +161,37 @@ def review_contract(
         "cited_source_context": _contract_code_context(contract, edges),
     }
     raw = chat_text(REVIEW_PROMPT + "\n\n" + json.dumps(payload, ensure_ascii=False), config)
-    response = extract_json_object(raw)
-    reviews = response.get("reviews")
-    if not isinstance(reviews, list):
-        raise ValueError("LLM-B response must contain reviews")
-    by_id: dict[str, dict[str, Any]] = {}
-    for review in reviews:
-        if not isinstance(review, dict):
-            raise ValueError("each LLM-B review must be an object")
-        edge_id = review.get("edge_id")
-        verdict = review.get("verdict")
-        positive = review.get("positive_example")
-        negative = review.get("negative_example")
-        if (
-            edge_id not in edge_ids
-            or edge_id in by_id
-            or verdict not in {"supported", "contradicted", "unknown"}
-            or not isinstance(positive, dict)
-            or positive.get("expected") != "link_or_flow"
-            or not str(positive.get("scenario") or "").strip()
-            or not isinstance(negative, dict)
-            or negative.get("expected") != "no_link_or_flow"
-            or not str(negative.get("scenario") or "").strip()
-            or not isinstance(review.get("evidence_refs"), list)
-            or not str(review.get("reason") or "").strip()
-        ):
-            raise ValueError("invalid or incomplete LLM-B edge review")
-        by_id[edge_id] = review
-    missing = [edge_id for edge_id in edge_ids if edge_id not in by_id]
-    ordered_reviews = [by_id[edge_id] for edge_id in edge_ids if edge_id in by_id]
+    retry_used = False
+    try:
+        response = extract_json_object(raw)
+        ordered_reviews, missing = _parse_reviews(response, edge_ids)
+        summary = response.get("summary")
+    except (ValueError, json.JSONDecodeError) as exc:
+        # A malformed multi-edge response must not discard a valid contract or
+        # silently pass. Retry each edge independently: the reviewer receives
+        # a smaller, auditable prompt and any failed edge remains unknown.
+        retry_used = True
+        raw_parts = [raw, f"\n[BATCH_PARSE_ERROR] {exc}"]
+        ordered_reviews, missing = [], []
+        for edge in edges:
+            edge_id = str(edge["edge_id"])
+            single_payload = {
+                **payload,
+                "edges": [edge],
+                "cited_source_context": _contract_code_context(contract, [edge]),
+                "review_mode": "single_edge_retry",
+            }
+            retry_raw = chat_text(REVIEW_PROMPT + "\n\n" + json.dumps(single_payload, ensure_ascii=False), config)
+            raw_parts.append("\n[SINGLE_EDGE " + edge_id + "]\n" + retry_raw)
+            try:
+                reviews, edge_missing = _parse_reviews(extract_json_object(retry_raw), [edge_id])
+                ordered_reviews.extend(reviews)
+                missing.extend(edge_missing)
+            except (ValueError, json.JSONDecodeError) as retry_error:
+                missing.append(edge_id)
+                raw_parts.append(f"\n[SINGLE_EDGE_PARSE_ERROR {edge_id}] {retry_error}")
+        raw = "".join(raw_parts)
+        summary = "Batch review was malformed; independent per-edge retry was used."
     verdicts = [review["verdict"] for review in ordered_reviews]
     if missing or "unknown" in verdicts:
         status = "unknown"
@@ -172,9 +204,10 @@ def review_contract(
         "kind": kind,
         "status": status,
         "model": config.model,
+        "review_mode": "single_edge_retry" if retry_used else "batch",
         "reviews": ordered_reviews,
         "missing_edge_ids": missing,
-        "summary": response.get("summary"),
+        "summary": summary,
         "feedback": [
             f"{review['edge_id']}: {review['verdict']}: {review['reason']}"
             for review in ordered_reviews
