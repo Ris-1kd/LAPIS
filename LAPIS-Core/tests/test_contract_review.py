@@ -25,6 +25,10 @@ class ContractReviewTests(unittest.TestCase):
             "kind": "percent_mapping_key",
             "evidence": "query = query % escaped_args",
         }))
+        self.assertFalse(_static_candidate_matches_kind({
+            "kind": "percent_mapping_key",
+            "evidence": "title = '%s %s' % (prefix, value)",
+        }))
 
     def test_ctpc_edge_deduplication_uses_relation_and_edge_id(self):
         edge = {

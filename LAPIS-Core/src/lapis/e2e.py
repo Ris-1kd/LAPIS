@@ -738,7 +738,7 @@ def _static_candidate_matches_kind(candidate: dict[str, Any]) -> bool:
     if not operations:
         return False
     return any(
-        not (isinstance(operation.right, ast.Constant) and isinstance(operation.right.value, (int, float)))
+        isinstance(operation.right, (ast.Dict, ast.Name, ast.Attribute))
         for operation in operations
     )
 

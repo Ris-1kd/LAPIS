@@ -981,6 +981,11 @@ def _generate_candidate_edges(structure: dict[str, Any]) -> list[dict[str, Any]]
         )
 
     for item in structure["format_operations"]:
+        # ``"%s" % (a, b)`` is positional formatting, not a mapping-key
+        # propagation.  Treating it as ``format_mapping.keys()[*]`` created
+        # unsupported CTPC edges for IPython's terminal-title flow.
+        if re.search(r"%\s*\(", str(item.get("expr") or "")):
+            continue
         targets = item.get("targets") or []
         target = targets[0] if targets else "formatted_value"
         edges.append(
@@ -995,6 +1000,8 @@ def _generate_candidate_edges(structure: dict[str, Any]) -> list[dict[str, Any]]
         )
 
     for item in structure.get("scoped_function_evidence", {}).get("percent_operations", []):
+        if re.search(r"%\s*\(", str(item.get("expr") or "")):
+            continue
         targets = item.get("targets") or []
         target = targets[0] if targets else "formatted_value"
         edges.append(
