@@ -142,6 +142,34 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertEqual(freeze["status"], "unresolved")
         self.assertFalse(yasa_rule_exists)
 
+    def test_cve_assisted_review_marks_freeze_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dataset = root / "dataset"
+            dataset.mkdir()
+            (dataset / "api.py").write_text(
+                "@app.get('/download')\n"
+                "def download(path):\n"
+                "    return open(path)\n",
+                encoding="utf-8",
+            )
+            context = root / "context.json"
+            context.write_text(json.dumps({"description": "path traversal through download path"}))
+            pair = index_endpoint_candidates(dataset)["pairs"][0]
+            generated = {"rules": [{"rule_id": "r1", "pair_id": pair["id"], "reason": "candidate", "evidence_refs": []}]}
+            supported = {"reviews": [{"rule_id": "r1", "verdict": "supported", "issue_type": "none", "evidence_refs": [], "reason": "matches context", "revision_constraints": []}]}
+            with patch("lapis.endpoint_rules.chat_text", side_effect=[json.dumps(generated), json.dumps(supported)]) as model:
+                freeze_path = generate_endpoint_rules(
+                    dataset, root / "out", SimpleNamespace(model="a"), SimpleNamespace(model="b"),
+                    cve_context_path=context,
+                )
+            freeze = json.loads(freeze_path.read_text())
+            reviewer_prompt = model.call_args_list[1].args[0]
+
+        self.assertEqual(freeze["rule_generation_mode"], "cve_assisted")
+        self.assertEqual(len(freeze["cve_context_sha256"]), 64)
+        self.assertIn("path traversal through download path", reviewer_prompt)
+
     def test_constant_sink_argument_is_not_accepted(self):
         with tempfile.TemporaryDirectory() as tmp:
             dataset = Path(tmp)

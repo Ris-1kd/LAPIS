@@ -83,6 +83,17 @@ LLM-A 只接收评分最高的 Source–Sink pair 及其关联入口、Source �
 
 规则审查返回 `unknown` 或 `contradicted` 时，该 pair 会从下一轮 LLM-A 候选池排除。已被 LLM-B 判为 `supported` 的规则项保持锁定。
 
+需要针对已知 CVE 配置规则时，可向规则生成命令提供独立 JSON 上下文：
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis generate-endpoint-rules \
+  --dataset /path/to/project \
+  --cve-context inputs/cve-context.json \
+  --out-dir results/cve-assisted-rules
+```
+
+该模式只将 CVE 上下文传给 LLM-B 审查。冻结文件会记录 `rule_generation_mode: cve_assisted` 和上下文哈希，结果用于已知 CVE 链路恢复，不能作为独立规则识别指标。
+
 重复 baseline 可用于区分规则未命中、数据集变更和符号解释不稳定：
 
 ```bash

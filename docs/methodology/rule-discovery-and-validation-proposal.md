@@ -367,6 +367,8 @@ LLM-B 的正反例判决只证明单条候选边是否有语义依据，不能�
 - LLM-A 仅接收 top-k 确定性 Source–Sink pair 和关联端点，完整候选索引保留为冻结与评价产物；
 - LLM-B 判为 `unknown` 或 `contradicted` 的 pair 在下一轮规则生成中从候选池排除，防止重复错误选择；
 - benchmark 默认先运行人工 `final-sink-only.json`，仅在端点实际匹配不足时回退自动端点规则；未解决的自动规则冻结为证据不足，不覆盖人工规则；
+- 支持显式 CVE 辅助规则配置模式，规则冻结产物标记为 `cve_assisted`，不得与独立规则生成结果混合；
+- pair 可达性按入口缓存，并按入口预筛 Source/Sink，避免大型项目对每个三元组重复图搜索；
 - 四类路由与 CCEC/CTPC 消费闭环测试，覆盖 no-gap、connectivity、propagation、mixed 路径；
 - `audit-benchmark-suite` 按四类审计规则冻结、baseline 命中、路由、LLM-B 审查、合同消费和 trace 闭环；
 - 三层以内项目包装 Sink 摘要，从包装函数参数到已知危险 API 的直接传递中生成调用点 Sink 候选；

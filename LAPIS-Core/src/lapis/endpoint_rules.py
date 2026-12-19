@@ -60,6 +60,11 @@ verdict supported|contradicted|unknown, issue_type, evidence_refs, reason, and r
 Check framework registration, trust boundary, callee identity, dangerous argument position, scope,
 and whether the three candidates can belong to one analysis context."""
 
+CVE_REVIEWER_SUFFIX = """A target CVE context is supplied for this assisted configuration experiment.
+Use it only to decide whether the proposed endpoint triple represents the described vulnerability path.
+Reject project paths that are semantically plausible but do not fit the supplied CVE context. Return the
+same review JSON schema and cite candidate IDs or source locations in evidence_refs."""
+
 
 def _call_name(node: ast.AST) -> str:
     if isinstance(node, ast.Name):
@@ -331,18 +336,35 @@ def _build_endpoint_pairs(candidates: dict[str, Any], graph: dict[str, set[str]]
     """Score endpoint triples using bounded local call-context evidence."""
 
     pairs = []
+    reachability: dict[tuple[str, str], bool] = {}
+
+    def reaches(source: str, target: str) -> bool:
+        key = (source, target)
+        if key not in reachability:
+            reachability[key] = _reachable(graph, source, target)
+        return reachability[key]
+
     for entry in candidates["entrypoints"]:
         entry_key = _function_key(entry["file"], entry["function"])
+        source_rows = []
         for source in candidates["sources"]:
             source_key = _function_key(source["file"], source["function"])
-            source_bound = source.get("entrypoint_id") == entry["id"] or _reachable(graph, entry_key, source_key)
+            source_bound = source.get("entrypoint_id") == entry["id"] or reaches(entry_key, source_key)
             if not source_bound:
                 continue
-            for sink in candidates["sinks"]:
+            source_rows.append((source, source_key))
+        sink_rows = []
+        for sink in candidates["sinks"]:
+            if sink.get("argument_is_constant"):
+                continue
+            sink_key = _function_key(sink["file"], sink["function"])
+            if reaches(entry_key, sink_key):
+                sink_rows.append((sink, sink_key))
+        for source, source_key in source_rows[:120]:
+            for sink, sink_key in sink_rows[:120]:
                 if sink.get("argument_is_constant"):
                     continue
-                sink_key = _function_key(sink["file"], sink["function"])
-                sink_reachable = _reachable(graph, entry_key, sink_key)
+                sink_reachable = True
                 same_function = source_key == sink_key
                 same_file = source["file"] == sink["file"]
                 score = 4
@@ -834,8 +856,16 @@ def _validate_rules(
     return result
 
 
-def _review_rules(rules: list[dict[str, Any]], knowledge: dict[str, Any], config: LLMConfig) -> dict[str, Any]:
-    raw = chat_text(REVIEWER_PROMPT + "\n\n" + json.dumps({"knowledge": knowledge, "rules": rules}, ensure_ascii=False), config)
+def _review_rules(
+    rules: list[dict[str, Any]], knowledge: dict[str, Any], config: LLMConfig,
+    cve_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    prompt = REVIEWER_PROMPT
+    if cve_context is not None:
+        prompt += "\n\n" + CVE_REVIEWER_SUFFIX
+    raw = chat_text(prompt + "\n\n" + json.dumps({
+        "knowledge": knowledge, "rules": rules, "cve_context": cve_context,
+    }, ensure_ascii=False), config)
     response = extract_json_object(raw)
     reviews = response.get("reviews")
     if not isinstance(reviews, list):
@@ -902,6 +932,7 @@ def generate_endpoint_rules(
     previous_rules: list[dict[str, Any]] | None = None,
     single_rule: bool = False,
     callgraph_path: Path | None = None,
+    cve_context_path: Path | None = None,
 ) -> Path:
     """Generate, independently review, freeze, and compile endpoint rules."""
 
@@ -909,6 +940,11 @@ def generate_endpoint_rules(
     out.mkdir(parents=True, exist_ok=False)
     index = index_endpoint_candidates(dataset_dir, max_files=max_files, callgraph_path=callgraph_path)
     knowledge = bundle()
+    cve_context = None
+    if cve_context_path is not None:
+        cve_context = json.loads(cve_context_path.read_text(encoding="utf-8"))
+        if not isinstance(cve_context, dict):
+            raise ValueError("CVE context must be a JSON object")
     (out / "candidates.json").write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     feedback: dict[str, Any] | None = initial_feedback
     previous_fingerprint = None
@@ -937,7 +973,7 @@ def generate_endpoint_rules(
             feedback = {"status": "duplicate_rule_set", "reviews": []}
             break
         previous_fingerprint = fingerprint
-        review = _review_rules(rules, knowledge, reviewer_config)
+        review = _review_rules(rules, knowledge, reviewer_config, cve_context)
         write_llm_artifacts(
             out / f"review.attempt-{attempt}.json",
             {key: value for key, value in review.items() if key != "raw"},
@@ -959,6 +995,10 @@ def generate_endpoint_rules(
         "status": "accepted" if accepted_rules is not None else "unresolved",
         "knowledge_version": knowledge["version"],
         "knowledge_sha256": knowledge["sha256"],
+        "rule_generation_mode": "cve_assisted" if cve_context is not None else "oracle_blind",
+        "cve_context_sha256": (
+            hashlib.sha256(cve_context_path.read_bytes()).hexdigest() if cve_context_path is not None else None
+        ),
         "rules": accepted_rules or [],
         "final_review": feedback,
         "runtime_feedback": initial_feedback,
@@ -1040,6 +1080,7 @@ def register(subparsers: Any) -> None:
     parser.add_argument("--reviewer-model")
     parser.add_argument("--max-attempts", type=int, default=3)
     parser.add_argument("--max-files", type=int, default=2000)
+    parser.add_argument("--cve-context", type=Path, help="JSON CVE context for explicitly assisted rule configuration")
 
 
 def run_command(args: Any) -> None:
@@ -1050,5 +1091,6 @@ def run_command(args: Any) -> None:
         config_from_env(model=args.reviewer_model),
         max_attempts=max(1, min(args.max_attempts, 5)),
         max_files=max(1, args.max_files),
+        cve_context_path=args.cve_context,
     )
     print(path)
