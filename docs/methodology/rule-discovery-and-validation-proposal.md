@@ -364,6 +364,7 @@ LLM-B 的正反例判决只证明单条候选边是否有语义依据，不能�
 - `diagnose-baseline-stability` 比较重复 baseline 的文件形状和端点计数，识别规则匹配或符号解释不稳定；
 - `run-benchmark-suite --endpoint-baseline-replicas N` 自动执行 N 次最终规则 baseline，并将稳定性状态写入 suite；
 - 四类路由与 CCEC/CTPC 消费闭环测试，覆盖 no-gap、connectivity、propagation、mixed 路径；
+- `audit-benchmark-suite` 按四类审计规则冻结、baseline 命中、路由、LLM-B 审查、合同消费和 trace 闭环；
 - 三层以内项目包装 Sink 摘要，从包装函数参数到已知危险 API 的直接传递中生成调用点 Sink 候选；
 - 基于函数参数类型标注的动态 receiver 消歧，从多个同名方法中选择与 receiver 类型匹配的包装 Sink；
 - baseline 调用图中的 bounded symbolic callsite 上下文，在规则命中失败后的修订轮提供给 LLM-A/LLM-B；
