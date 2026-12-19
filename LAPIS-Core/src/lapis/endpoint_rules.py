@@ -961,12 +961,26 @@ def generate_endpoint_rules(
     single_rule: bool = False,
     callgraph_path: Path | None = None,
     cve_context_path: Path | None = None,
+    frozen_endpoints: dict[str, Any] | None = None,
 ) -> Path:
     """Generate, independently review, freeze, and compile endpoint rules."""
 
     out = out_dir.resolve()
     out.mkdir(parents=True, exist_ok=False)
     index = index_endpoint_candidates(dataset_dir, max_files=max_files, callgraph_path=callgraph_path)
+    if frozen_endpoints:
+        source = frozen_endpoints.get("source") or {}
+        sink = frozen_endpoints.get("sink") or {}
+        sources = {item["id"]: item for item in index.get("sources") or []}
+        sinks = {item["id"]: item for item in index.get("sinks") or []}
+        index["pairs"] = [
+            pair for pair in index.get("pairs") or []
+            if (candidate_source := sources.get(pair.get("source_id")))
+            and (candidate_sink := sinks.get(pair.get("sink_id")))
+            and candidate_source.get("file") == source.get("file")
+            and candidate_sink.get("file") == sink.get("file")
+            and candidate_sink.get("callee") == sink.get("callee")
+        ]
     knowledge = bundle()
     cve_context = None
     if cve_context_path is not None:
@@ -1000,6 +1014,7 @@ def generate_endpoint_rules(
             "previous_review": feedback,
             "previous_rules": previous_rules or [],
             "excluded_pair_ids": sorted(excluded_pair_ids),
+            "frozen_endpoints": frozen_endpoints,
             "selection_constraint": "return exactly one best-supported rule" if single_rule else "return all supported rules",
         }, ensure_ascii=False)
         raw = chat_text(prompt, generator_config)

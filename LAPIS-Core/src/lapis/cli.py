@@ -2450,6 +2450,7 @@ def main() -> None:
                         single_rule=True,
                         callgraph_path=callgraph_path,
                         cve_context_path=cve_context_path,
+                        frozen_endpoints={"source": case.get("source") or {}, "sink": case.get("sink") or {}},
                     )
                     endpoint_freeze = _load_json(endpoint_freeze_path)
                     if endpoint_freeze.get("status") != "accepted":
