@@ -21,6 +21,7 @@ SINK_SPECS = (
     ("ssrf", ("requests.get", "requests.post", "httpx.get", "httpx.post", "client.get", "client.post"), 0),
     ("path_traversal", ("open", "os.open", "shutil.copy", "shutil.copyfile"), 0),
     ("unsafe_deserialization", ("pickle.loads", "pickle.load", "yaml.load"), 0),
+    ("code_injection", ("eval", "exec"), 0),
     ("sql_injection", ("execute", "executemany", "_query"), 0),
 )
 
