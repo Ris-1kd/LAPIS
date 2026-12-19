@@ -162,6 +162,51 @@ class EndpointRuleTests(unittest.TestCase):
         }])
         self.assertEqual(compiled[0]["sinks"]["FuncCallTaintSink"][0]["fsig"], "run_command")
 
+    def test_two_layer_wrapper_sink_is_indexed_at_the_public_callsite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "app.py").write_text(
+                "def run_command(command):\n"
+                "    return os.system(command)\n\n"
+                "def execute(command):\n"
+                "    return run_command(command)\n\n"
+                "@app.post('/run')\n"
+                "def run(user_command):\n"
+                "    return execute(user_command)\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+
+        wrapper = next(
+            item for item in index["sinks"]
+            if item.get("wrapper_sink", {}).get("wrapper_depth") == 1
+        )
+        self.assertEqual(wrapper["callee"], "execute")
+        self.assertEqual(wrapper["argument"], "user_command")
+        self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
+
+    def test_receiver_annotation_disambiguates_same_name_wrapper_methods(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "app.py").write_text(
+                "class CommandRunner:\n"
+                "    def execute(self, command):\n"
+                "        return os.system(command)\n\n"
+                "class QueryRunner:\n"
+                "    def execute(self, query):\n"
+                "        return database.execute(query)\n\n"
+                "@app.post('/run')\n"
+                "def run(user_command, runner: CommandRunner):\n"
+                "    return runner.execute(user_command)\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+
+        wrapper = next(item for item in index["sinks"] if item.get("wrapper_sink"))
+        self.assertEqual(wrapper["callee"], "execute")
+        self.assertEqual(wrapper["wrapper_sink"]["receiver_type"], "CommandRunner")
+        self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
+
     def test_baseline_feedback_and_case_binding(self):
         feedback = baseline_match_feedback({
             "entryPointCount": 1, "markedSourceCount": 0, "matchedSinkCount": 2,

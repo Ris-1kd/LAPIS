@@ -96,8 +96,29 @@ def _external_input_kind(expression: str) -> str | None:
     return None
 
 
+def _enclosing_class_name(module: ast.Module, line: int) -> str | None:
+    classes = [
+        node for node in ast.walk(module)
+        if isinstance(node, ast.ClassDef) and node.lineno <= line <= getattr(node, "end_lineno", line)
+    ]
+    return min(classes, key=lambda node: getattr(node, "end_lineno", line) - node.lineno).name if classes else None
+
+
+def _annotation_name(annotation: ast.AST | None) -> str | None:
+    if isinstance(annotation, ast.Name):
+        return annotation.id
+    if isinstance(annotation, ast.Attribute):
+        return annotation.attr
+    if isinstance(annotation, ast.Subscript):
+        slice_node = annotation.slice
+        if isinstance(slice_node, ast.Tuple) and slice_node.elts:
+            return _annotation_name(slice_node.elts[0])
+        return _annotation_name(slice_node)
+    return None
+
+
 def _wrapper_summaries(
-    function: ast.FunctionDef | ast.AsyncFunctionDef, text: str, file_name: str
+    function: ast.FunctionDef | ast.AsyncFunctionDef, text: str, file_name: str, owner_class: str | None
 ) -> list[dict[str, Any]]:
     """Identify direct project wrappers that forward one parameter to a known Sink."""
 
@@ -119,6 +140,7 @@ def _wrapper_summaries(
             continue
         result.append({
             "name": function.name, "file": file_name, "line": function.lineno,
+            "owner_class": owner_class,
             "parameter": parameter, "parameter_index": parameters.index(parameter),
             "threat_kind": threat, "inner_callee": _call_name(call.func),
             "inner_line": call.lineno, "inner_evidence": _segment(text, call),
@@ -228,6 +250,9 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
     candidates: dict[str, list[dict[str, Any]]] = {"entrypoints": [], "sources": [], "sinks": []}
     function_records: dict[str, set[str]] = {}
     simple_targets: dict[str, set[str]] = {}
+    function_parameters: dict[str, list[str]] = {}
+    function_locations: dict[str, int] = {}
+    function_parameter_types: dict[str, dict[str, str]] = {}
     wrapper_definitions: list[dict[str, Any]] = []
     wrapper_calls: list[dict[str, Any]] = []
     files = sorted(dataset.rglob("*.py"))[:max_files]
@@ -242,12 +267,26 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
         functions = [node for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
         for function in functions:
             key = _function_key(relative, function.name)
+            function_parameters[key] = [
+                argument.arg
+                for argument in [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+                if argument.arg not in {"self", "cls"}
+            ]
+            function_locations[key] = function.lineno
+            function_parameter_types[key] = {
+                argument.arg: annotation
+                for argument in [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+                if argument.arg not in {"self", "cls"}
+                if (annotation := _annotation_name(argument.annotation)) is not None
+            }
             simple_targets.setdefault(function.name, set()).add(key)
             function_records[key] = {
                 _call_name(call.func).rsplit(".", 1)[-1]
                 for call in ast.walk(function) if isinstance(call, ast.Call) and _call_name(call.func)
             }
-            wrapper_definitions.extend(_wrapper_summaries(function, text, relative))
+            wrapper_definitions.extend(_wrapper_summaries(
+                function, text, relative, _enclosing_class_name(module, function.lineno)
+            ))
         sink_bearing_functions = set()
         for call in [node for node in ast.walk(module) if isinstance(node, ast.Call)]:
             if _sink_spec(_call_name(call.func)) is None:
@@ -316,6 +355,12 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
             wrapper_calls.append({
                 "callee": callee.rsplit(".", 1)[-1], "file": relative,
                 "line": call.lineno, "function": function_name,
+                "caller_key": _function_key(relative, function_name),
+                "receiver_name": (
+                    call.func.value.id
+                    if isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name)
+                    else None
+                ),
                 "args": call.args, "arg_texts": [_segment(text, argument) for argument in call.args],
                 "evidence": _segment(text, call),
             })
@@ -365,11 +410,54 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
                 "argument": _segment(text, argument), "evidence": _segment(text, call),
                 "argument_is_constant": isinstance(argument, ast.Constant),
             })
+    known_wrappers = list(wrapper_definitions)
+    known_keys = {
+        (item["file"], item["name"], item["parameter"], item["threat_kind"])
+        for item in known_wrappers
+    }
+    for depth in range(1, 4):
+        wrappers_by_name: dict[str, list[dict[str, Any]]] = {}
+        for wrapper in known_wrappers:
+            wrappers_by_name.setdefault(wrapper["name"], []).append(wrapper)
+        additions = []
+        for call in wrapper_calls:
+            definitions = wrappers_by_name.get(call["callee"], [])
+            if len(definitions) != 1:
+                continue
+            definition = definitions[0]
+            argument_index = definition["parameter_index"]
+            parameters = function_parameters.get(call["caller_key"], [])
+            if argument_index >= len(call["args"]) or not parameters:
+                continue
+            argument = call["args"][argument_index]
+            if not isinstance(argument, ast.Name) or argument.id not in parameters:
+                continue
+            key = (call["file"], call["function"], argument.id, definition["threat_kind"])
+            if key in known_keys:
+                continue
+            known_keys.add(key)
+            additions.append({
+                "name": call["function"], "file": call["file"],
+                "line": function_locations.get(call["caller_key"], call["line"]),
+                "parameter": argument.id, "parameter_index": parameters.index(argument.id),
+                "threat_kind": definition["threat_kind"],
+                "owner_class": None,
+                "inner_callee": definition["inner_callee"],
+                "inner_line": definition["inner_line"], "inner_evidence": definition["inner_evidence"],
+                "wrapper_depth": depth,
+                "wrapper_chain": [call["evidence"], *definition.get("wrapper_chain", [])],
+            })
+        if not additions:
+            break
+        known_wrappers.extend(additions)
     wrappers_by_name: dict[str, list[dict[str, Any]]] = {}
-    for wrapper in wrapper_definitions:
+    for wrapper in known_wrappers:
         wrappers_by_name.setdefault(wrapper["name"], []).append(wrapper)
     for call in wrapper_calls:
         definitions = wrappers_by_name.get(call["callee"], [])
+        receiver_type = function_parameter_types.get(call["caller_key"], {}).get(call.get("receiver_name"))
+        if len(definitions) != 1 and receiver_type:
+            definitions = [item for item in definitions if item.get("owner_class") == receiver_type]
         if len(definitions) != 1:
             continue
         wrapper = definitions[0]
@@ -383,12 +471,16 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
             "callee": wrapper["name"], "threat_kind": wrapper["threat_kind"],
             "position": f"argument.arg{index}", "argument_index": index,
             "include_receiver": False, "match_callee": wrapper["name"],
+            "receiver_type": receiver_type,
             "argument": call["arg_texts"][index] or getattr(argument, "id", ""),
             "evidence": call["evidence"], "argument_is_constant": isinstance(argument, ast.Constant),
             "wrapper_sink": {
                 "file": wrapper["file"], "line": wrapper["line"], "parameter": wrapper["parameter"],
                 "inner_callee": wrapper["inner_callee"], "inner_line": wrapper["inner_line"],
                 "inner_evidence": wrapper["inner_evidence"],
+                "wrapper_depth": wrapper.get("wrapper_depth", 0),
+                "wrapper_chain": wrapper.get("wrapper_chain", []),
+                "receiver_type": receiver_type,
             },
         })
     for values in candidates.values():
