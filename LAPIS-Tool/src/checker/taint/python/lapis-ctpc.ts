@@ -291,8 +291,8 @@ function rulesForCurrentSink(node: any, sinkRule: any): any[] {
   const actual = call?.callee || sinkRule?.fsig || ''
   return genericPropagationRules('sink').filter((rule: any) => {
     const callee = rule.pattern?.callee
-    if (!callee) return true
-    return calleeMatches(actual, callee) || calleeMatches(String(sinkRule?.fsig || ''), callee)
+    const calleeMatched = !callee || calleeMatches(actual, callee) || calleeMatches(String(sinkRule?.fsig || ''), callee)
+    return calleeMatched && evidenceMatchesNode(rule, node)
   })
 }
 
@@ -925,6 +925,16 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
   const genericRiskFacts = globalFactValues('genericFacts').filter((fact) => !!fact.riskKind)
   const riskFacts = [...sqlFacts, ...genericRiskFacts]
   const currentSinkRules = rulesForCurrentSink(node, rule)
+  // A CTPC sink contract with evidence is scoped to that exact callsite.
+  // Do not let the same fsig elsewhere in the project consume or suppress
+  // facts for the frozen final Sink.
+  const matchingSinkContracts = genericPropagationRules('sink').filter((item: any) => {
+    const callee = item.pattern?.callee
+    return !callee || calleeMatches(call?.callee || '', callee) || calleeMatches(String(rule?.fsig || ''), callee)
+  })
+  if (matchingSinkContracts.length > 0 && currentSinkRules.length === 0) {
+    return { enabled: true, matched: false, action: 'none', reason: 'ctpc sink evidence does not match this callsite' }
+  }
   const virtualBoundaryRule = currentSinkRules.find((item: any) => item.pattern?.virtual_final_sink)
   const call = callExpressionParts(pretty(node))
   const configuredArg = rule?.args?.[0]
