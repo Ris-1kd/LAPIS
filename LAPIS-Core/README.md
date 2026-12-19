@@ -83,6 +83,19 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis diagnose-baseline-stability \
 
 输出比较文件数、行数、入口点、Source、Sink 和 finding 计数。文件和行数一致、端点计数不同的结果标记为 `endpoint_matching_or_symbol_interpretation_instability`。
 
+批测中可直接启用重复 baseline：
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
+  --benchmarks-root LAPIS-Experiments/benchmarks \
+  --out-dir LAPIS-Experiments/reports/batch \
+  --tool-dir LAPIS-Tool \
+  --uast-sdk-path external-tools/YASA-Engine-upstream/uast4py-linux-amd64 \
+  --endpoint-baseline-replicas 2
+```
+
+每个 case 的 preparation 目录会写入 `baseline_stability.json`，suite 行会写入 `baseline_stability`。默认值为 1，不增加额外 baseline。
+
 端点识别的开发集和测试集应使用独立标注 CSV。每个 CSV 使用 `task,item_id,label`，task 为 `entrypoint`、`source` 或 `sink`，label 为 `positive`、`negative` 或 `unknown`：
 
 ```bash

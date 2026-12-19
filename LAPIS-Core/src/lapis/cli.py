@@ -1747,6 +1747,10 @@ def main() -> None:
     benchmark_suite_cmd.add_argument("--endpoint-rule-attempts", default=3, type=int)
     benchmark_suite_cmd.add_argument("--endpoint-max-files", default=2000, type=int)
     benchmark_suite_cmd.add_argument("--endpoint-baseline-retries", default=1, type=int)
+    benchmark_suite_cmd.add_argument(
+        "--endpoint-baseline-replicas", default=1, type=int,
+        help="Repeat the final endpoint baseline this many times for stability diagnosis",
+    )
     _add_llm_args(benchmark_suite_cmd, max_tokens=16000)
 
     llm_smoke_cmd = subparsers.add_parser(
@@ -2355,6 +2359,30 @@ def main() -> None:
                         dump_cg=True,
                     )
                     baseline_summary = baseline_dir / f"baseline-endpoint-refined-{retry}" / "scan_summary.json"
+                baseline_stability = None
+                stability_summaries = [baseline_summary] if baseline_summary.exists() else []
+                for replica in range(2, max(1, args.endpoint_baseline_replicas) + 1):
+                    label = f"baseline-stability-{replica}"
+                    run_yasa_case(
+                        tool_dir=args.tool_dir,
+                        case_path=case_path,
+                        out_dir=baseline_dir,
+                        uast_sdk_path=args.uast_sdk_path,
+                        label=label,
+                        timeout_seconds=args.timeout_seconds,
+                        checker_ids=checker_id,
+                        dump_cg=True,
+                    )
+                    summary_path = baseline_dir / label / "scan_summary.json"
+                    if summary_path.exists():
+                        stability_summaries.append(summary_path)
+                if len(stability_summaries) > 1:
+                    stability_path = baseline_dir / "baseline_stability.json"
+                    baseline_stability = baseline_diagnostics.diagnose_baseline_stability(
+                        stability_summaries, stability_path
+                    )
+                    case["baseline_stability"] = _relative_case_path(stability_path, case_path.parent)
+                    case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
                 if baseline_summary.exists():
                     case["baseline_summary"] = _relative_case_path(baseline_summary, case_path.parent)
                     case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -2375,6 +2403,7 @@ def main() -> None:
                         else case.get("gap_type") or benchmark.parent.name
                     ),
                     "baseline_result": baseline.get("result"),
+                    "baseline_stability": (baseline_stability or {}).get("diagnosis"),
                     "final_result": report["inference_result"]["final_result"],
                     "closure_accepted": report["inference_result"].get("closure_accepted", False),
                     "report": str(args.out_dir.resolve() / "reports" / case_id / "end_to_end_report.json"),

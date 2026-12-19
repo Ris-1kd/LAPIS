@@ -142,18 +142,22 @@ def _annotation_name(annotation: ast.AST | None) -> str | None:
     return None
 
 
-def _dependency_factory_name(default: ast.AST | None) -> str | None:
+def _dependency_factory_name(default: ast.AST | None, aliases: dict[str, str] | None = None) -> str | None:
     if not isinstance(default, ast.Call):
         return None
     marker = _call_name(default.func).rsplit(".", 1)[-1]
     if marker not in {"Depends", "Provide", "Inject"} or not default.args:
         return None
-    return _call_name(default.args[0]).rsplit(".", 1)[-1] or None
+    name = _call_name(default.args[0])
+    if aliases:
+        name = _canonical_callee(name, aliases)
+    return name or None
 
 
 def _dependency_parameter_types(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     factory_returns: dict[str, str],
+    aliases: dict[str, str] | None = None,
 ) -> dict[str, str]:
     positional = [*function.args.posonlyargs, *function.args.args]
     defaults = [None] * (len(positional) - len(function.args.defaults)) + list(function.args.defaults)
@@ -161,7 +165,7 @@ def _dependency_parameter_types(
     for argument, default in zip(positional, defaults):
         if argument.arg in {"self", "cls"}:
             continue
-        dependency = _dependency_factory_name(default)
+        dependency = _dependency_factory_name(default, aliases)
         resolved = _annotation_name(argument.annotation) or (factory_returns.get(dependency) if dependency else None)
         if resolved:
             result[argument.arg] = resolved
@@ -239,6 +243,13 @@ def _registered_function_names(module: ast.Module) -> set[str]:
 
 def _function_key(file_name: str, function: str) -> str:
     return f"{file_name}::{function}"
+
+
+def _module_name(file_name: str) -> str:
+    path = file_name[:-3] if file_name.endswith(".py") else file_name
+    if path.endswith("/__init__"):
+        path = path[:-9]
+    return path.replace("/", ".")
 
 
 def _reachable(graph: dict[str, set[str]], source: str, target: str, limit: int = 8) -> bool:
@@ -347,6 +358,9 @@ def index_endpoint_candidates(
     function_parameters: dict[str, list[str]] = {}
     function_locations: dict[str, int] = {}
     function_parameter_types: dict[str, dict[str, str]] = {}
+    dependency_requests: list[tuple[str, str, str]] = []
+    factory_returns: dict[str, str] = {}
+    factory_return_names: dict[str, set[str]] = {}
     wrapper_definitions: list[dict[str, Any]] = []
     wrapper_calls: list[dict[str, Any]] = []
     files = sorted(dataset.rglob("*.py"))[:max_files]
@@ -360,11 +374,16 @@ def index_endpoint_candidates(
         registered_names = _registered_function_names(module)
         aliases = _import_aliases(module)
         functions = [node for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        factory_returns = {
+        local_factory_returns = {
             function.name: annotation
             for function in functions
             if (annotation := _annotation_name(function.returns)) is not None
         }
+        module_name = _module_name(relative)
+        for function_name, annotation in local_factory_returns.items():
+            qualified = f"{module_name}.{function_name}" if module_name else function_name
+            factory_returns[qualified] = annotation
+            factory_return_names.setdefault(function_name, set()).add(annotation)
         for function in functions:
             key = _function_key(relative, function.name)
             function_parameters[key] = [
@@ -379,7 +398,13 @@ def index_endpoint_candidates(
                 if argument.arg not in {"self", "cls"}
                 if (annotation := _annotation_name(argument.annotation)) is not None
             }
-            function_parameter_types[key].update(_dependency_parameter_types(function, factory_returns))
+            function_parameter_types[key].update(_dependency_parameter_types(function, local_factory_returns, aliases))
+            positional = [*function.args.posonlyargs, *function.args.args]
+            defaults = [None] * (len(positional) - len(function.args.defaults)) + list(function.args.defaults)
+            for argument, default in zip(positional, defaults):
+                factory = _dependency_factory_name(default, aliases)
+                if factory and argument.arg not in {"self", "cls"}:
+                    dependency_requests.append((key, argument.arg, factory))
             simple_targets.setdefault(function.name, set()).add(key)
             function_records[key] = {
                 _canonical_callee(_call_name(call.func), aliases).rsplit(".", 1)[-1]
@@ -511,6 +536,16 @@ def index_endpoint_candidates(
                 "argument": _segment(text, argument), "evidence": _segment(text, call),
                 "argument_is_constant": isinstance(argument, ast.Constant),
             })
+    for function_key, parameter, factory in dependency_requests:
+        resolved = factory_returns.get(factory)
+        if resolved is None:
+            short_name = factory.rsplit(".", 1)[-1]
+            candidates_for_name = factory_return_names.get(short_name, set())
+            if len(candidates_for_name) == 1:
+                resolved = next(iter(candidates_for_name))
+        if resolved:
+            function_parameter_types.setdefault(function_key, {}).setdefault(parameter, resolved)
+
     known_wrappers = list(wrapper_definitions)
     known_keys = {
         (item["file"], item["name"], item["parameter"], item["threat_kind"])

@@ -230,6 +230,37 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertEqual(wrapper["receiver_type"], "CommandRunner")
         self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
 
+    def test_cross_module_dependency_factory_return_type_disambiguates_receiver(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "deps.py").write_text(
+                "from services import CommandRunner\n"
+                "def get_runner() -> CommandRunner:\n"
+                "    return CommandRunner()\n",
+                encoding="utf-8",
+            )
+            (dataset / "services.py").write_text(
+                "class CommandRunner:\n"
+                "    def execute(self, command):\n"
+                "        return os.system(command)\n\n"
+                "class QueryRunner:\n"
+                "    def execute(self, query):\n"
+                "        return database.execute(query)\n",
+                encoding="utf-8",
+            )
+            (dataset / "app.py").write_text(
+                "from deps import get_runner\n"
+                "@app.post('/run')\n"
+                "def run(user_command, runner = Depends(get_runner)):\n"
+                "    return runner.execute(user_command)\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+
+        wrapper = next(item for item in index["sinks"] if item.get("wrapper_sink"))
+        self.assertEqual(wrapper["receiver_type"], "CommandRunner")
+        self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
+
     def test_import_aliases_resolve_direct_and_wrapper_sinks(self):
         with tempfile.TemporaryDirectory() as tmp:
             dataset = Path(tmp)
