@@ -1544,10 +1544,11 @@ def materialize_validation(response_path: Path, out_dir: Path) -> dict[str, Path
 def main() -> None:
     parser = argparse.ArgumentParser(description="LAPIS access-path gap prototype")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    from . import baseline_diagnostics, endpoint_evaluation, endpoint_probe, endpoint_rules, model_experiment, offline, suite_audit
+    from . import baseline_diagnostics, endpoint_evaluation, endpoint_probe, endpoint_rules, model_experiment, offline, runtime_diagnostics, suite_audit
     baseline_diagnostics.register(subparsers)
     suite_audit.register(subparsers)
     endpoint_probe.register(subparsers)
+    runtime_diagnostics.register(subparsers)
     endpoint_evaluation.register(subparsers)
     endpoint_rules.register(subparsers)
     model_experiment.register(subparsers)
@@ -1749,6 +1750,10 @@ def main() -> None:
     benchmark_suite_cmd.add_argument("--endpoint-rule-attempts", default=3, type=int)
     benchmark_suite_cmd.add_argument("--endpoint-max-files", default=2000, type=int)
     benchmark_suite_cmd.add_argument("--endpoint-baseline-retries", default=1, type=int)
+    benchmark_suite_cmd.add_argument(
+        "--endpoint-cve-context-root", type=Path,
+        help="Optional directory containing <case_id>.json CVE contexts for assisted endpoint rules",
+    )
     benchmark_suite_cmd.add_argument(
         "--auto-endpoint-mode", choices=["replace", "fallback"], default="fallback",
         help="Use generated rules immediately, or only after final-sink-only rules miss an endpoint",
@@ -2024,6 +2029,9 @@ def main() -> None:
         return
     if args.command == "probe-endpoint-rules":
         endpoint_probe.run_command(args)
+        return
+    if args.command == "diagnose-runtime-endpoints":
+        runtime_diagnostics.run_command(args)
         return
     if args.command in ("run-model-experiment", "review-frozen-examples"):
         model_experiment.run_command(args)
@@ -2306,6 +2314,11 @@ def main() -> None:
                 endpoint_freeze = None
                 endpoint_round = 0
                 baseline_dir = args.out_dir.resolve() / "runs" / case_id / "preparation"
+                cve_context_path = (
+                    args.endpoint_cve_context_root.resolve() / f"{case_id}.json"
+                    if args.endpoint_cve_context_root and (args.endpoint_cve_context_root / f"{case_id}.json").is_file()
+                    else None
+                )
 
                 def generate_and_apply_endpoint_rules(
                     feedback: dict[str, Any] | None,
@@ -2325,6 +2338,7 @@ def main() -> None:
                         previous_rules=(endpoint_freeze or {}).get("rules") or [],
                         single_rule=True,
                         callgraph_path=callgraph_path,
+                        cve_context_path=cve_context_path,
                     )
                     endpoint_freeze = _load_json(endpoint_freeze_path)
                     if endpoint_freeze.get("status") != "accepted":
@@ -2455,6 +2469,15 @@ def main() -> None:
                         stability_summaries, stability_path
                     )
                     case["baseline_stability"] = _relative_case_path(stability_path, case_path.parent)
+                    case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                if endpoint_probe_report is not None:
+                    runtime_report = runtime_diagnostics.diagnose_runtime_endpoints(
+                        endpoint_probe_report, baseline_stability
+                    )
+                    runtime_path = baseline_dir / "runtime_endpoint_diagnosis.json"
+                    runtime_path.write_text(json.dumps(runtime_report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    case["endpoint_runtime_diagnosis"] = _relative_case_path(runtime_path, case_path.parent)
+                    case["endpoint_runtime_action"] = runtime_report["next_step"]
                     case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
                 if baseline_summary.exists():
                     case["baseline_summary"] = _relative_case_path(baseline_summary, case_path.parent)

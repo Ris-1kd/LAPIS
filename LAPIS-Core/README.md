@@ -87,6 +87,14 @@ LLM-A 只接收评分最高的 Source–Sink pair 及其关联入口、Source �
 
 批测会将该判断写入 case 的 `endpoint_baseline_action`：`regenerate_endpoint_rules` 仅用于静态锚点错误，`diagnose_yasa_runtime` 用于静态锚点有效但 runtime 未匹配，`continue` 表示三类端点均已命中。
 
+批测可为每个案例提供 CVE 辅助规则上下文：
+
+```bash
+--endpoint-cve-context-root inputs/cve-contexts
+```
+
+目录中的 `<case_id>.json` 会仅供 LLM-B 选择和审查单一 CVE pair。case 会记录 `endpoint_runtime_diagnosis` 和 `endpoint_runtime_action`，分别用于区分入口注册、Source 标记、Sink runtime、稳定性和 corridor 问题。
+
 需要针对已知 CVE 配置规则时，可向规则生成命令提供独立 JSON 上下文：
 
 ```bash
