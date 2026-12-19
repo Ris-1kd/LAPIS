@@ -462,7 +462,8 @@ def normalize_ccec_callsites(response: dict[str, Any], evidence: dict[str, Any] 
             edge["ccec_location_source"] = "evidence_pack"
         elif not re.search(r"[^:\s]+\.py:\d+:[^:]+:", str(edge.get("boundary_callsite") or "")):
             effects = ((edge.get("contract") or {}).get("effects") or [])
-            locations = [item.get("at") for item in effects if isinstance(item, dict) and item.get("at")]
+            locations = [boundary_text]
+            locations.extend(item.get("at") for item in effects if isinstance(item, dict) and item.get("at"))
             locations.extend(
                 item.get("evidence", {}).get("file", "") + ":" + str(item.get("evidence", {}).get("line", ""))
                 for item in edge.get("guard_evidence", [])
