@@ -4,10 +4,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from lapis.diagnosis import diagnose_gap
-from lapis.e2e import _validate_closed_loop, effective_gap_type
+from lapis.e2e import _ctpc_static_gate, _validate_closed_loop, effective_gap_type
 
 
-def candidate_gate(*, source=True, sink=True, candidate=False, propagation=False, reported=False):
+def candidate_gate(*, source=True, sink=True, candidate=False, rooted=False, propagation=False, reported=False):
     return {
         "gate_status": "already_reported" if reported else "candidate_fn",
         "baseline_status": {
@@ -23,6 +23,7 @@ def candidate_gate(*, source=True, sink=True, candidate=False, propagation=False
             "items": {
                 "connectivity_candidates": [{
                     "boundary_callsite": {"file": "pkg/a.py", "line": 10},
+                    "baseline_reachability": {"caller_reachable": rooted},
                     "suggested_materialized_edges": [{"target": {"file": "pkg/b.py", "line": 20}}],
                 }] if candidate else [],
             },
@@ -34,12 +35,30 @@ def candidate_gate(*, source=True, sink=True, candidate=False, propagation=False
 
 
 class PipelineCategoryTests(unittest.TestCase):
+    def test_unrooted_call_candidate_does_not_block_propagation_ctpc(self):
+        self.assertTrue(_ctpc_static_gate({
+            "predicted_gap_type": "propagation_gap",
+            "evidence_features": {
+                "source_hit": True, "sink_hit": True, "call_context_reachable": True,
+                "callgraph_complete_for_taint_path": False,
+                "source_rooted_connectivity_candidate": False,
+                "path_relevant_symbolic_callee": False,
+            },
+        }))
+        self.assertFalse(_ctpc_static_gate({
+            "predicted_gap_type": "propagation_gap",
+            "evidence_features": {
+                "source_hit": True, "sink_hit": True, "call_context_reachable": True,
+                "source_rooted_connectivity_candidate": True,
+            },
+        }))
+
     def test_four_category_diagnosis(self):
         cases = {
             "no_gap_control": candidate_gate(reported=True),
-            "connectivity_gap": candidate_gate(candidate=True),
+            "connectivity_gap": candidate_gate(candidate=True, rooted=True),
             "propagation_gap": candidate_gate(propagation=True),
-            "mixed_case": candidate_gate(candidate=True, propagation=True),
+            "mixed_case": candidate_gate(candidate=True, rooted=True, propagation=True),
         }
         for expected, gate in cases.items():
             with self.subTest(expected=expected):

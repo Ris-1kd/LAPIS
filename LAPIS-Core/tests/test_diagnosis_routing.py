@@ -140,6 +140,7 @@ class DiagnosisRoutingTests(TestCase):
                     "connectivity_candidates": [
                         {
                             "boundary_callsite": {"file": "caller.py", "line": 10},
+                            "baseline_reachability": {"caller_reachable": True},
                             "suggested_materialized_edges": [{
                                 "from": "caller.f",
                                 "to": "callee.g",
@@ -158,6 +159,27 @@ class DiagnosisRoutingTests(TestCase):
         self.assertEqual(diagnosis["next_step"], "run_ccec_first")
         self.assertTrue(diagnosis["needs_post_ccec_rediagnosis"])
         self.assertFalse(diagnosis["evidence_features"]["callgraph_complete_for_taint_path"])
+
+    def test_unrooted_candidate_does_not_upgrade_propagation_to_mixed(self) -> None:
+        gate = {
+            "gate_status": "candidate_fn",
+            "baseline_status": {
+                "source_hit": True, "sink_hit": True,
+                "call_context_related": True, "complete_taint_path_found": False,
+            },
+            "symbolic_callee": {"present": True, "callgraph": {"dangling_edge_count": 1}},
+            "local_structure_evidence": {
+                "available": True, "kinds": ["assignments", "connectivity_candidates"],
+                "items": {"connectivity_candidates": [{
+                    "boundary_callsite": {"file": "other.py", "line": 9},
+                    "suggested_materialized_edges": [{"to": "target.f"}],
+                }]},
+            },
+            "source_forward_frontier": {"available": True},
+            "sink_backward_dependency": {"available": True},
+        }
+        diagnosis = diagnose_gap(gate)
+        self.assertEqual(diagnosis["predicted_gap_type"], "propagation_gap")
 
     def test_declared_repair_branch_cannot_change_diagnosis(self) -> None:
         common = {

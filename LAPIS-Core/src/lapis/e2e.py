@@ -873,6 +873,22 @@ def _runtime_requires_ctpc(
     return consumed and propagation_open
 
 
+def _ctpc_static_gate(diagnosis: dict[str, Any]) -> bool:
+    """Allow CTPC when the only remaining call candidates are not path-rooted."""
+
+    features = diagnosis.get("evidence_features") or {}
+    if features.get("callgraph_complete_for_taint_path"):
+        return True
+    return bool(
+        diagnosis.get("predicted_gap_type") == "propagation_gap"
+        and features.get("source_hit")
+        and features.get("sink_hit")
+        and features.get("call_context_reachable")
+        and not features.get("source_rooted_connectivity_candidate")
+        and not features.get("path_relevant_symbolic_callee")
+    )
+
+
 def _validate_closed_loop(
     *,
     case_path: Path,
@@ -1339,9 +1355,7 @@ def run_end_to_end_case(
         # taint-path call graph is complete.  A consumed CCEC edge by itself
         # is not proof: unresolved call-edge candidates must keep the case on
         # the CCEC path for another diagnosis/repair cycle.
-        callgraph_complete = bool(
-            (diagnosis.get("evidence_features") or {}).get("callgraph_complete_for_taint_path")
-        )
+        callgraph_complete = _ctpc_static_gate(diagnosis)
         should_try_ctpc = callgraph_complete and (
             diagnosis.get("next_step") == "run_ctpc"
             or diagnosis.get("predicted_gap_type") == "propagation_gap"
@@ -1359,11 +1373,7 @@ def run_end_to_end_case(
         if _runtime_requires_ctpc(post_ccec_run, ccec_attempts):
             should_try_ctpc = True
     elif initial_diagnosis["diagnosis"].get("next_step") == "run_ctpc":
-        should_try_ctpc = bool(
-            (initial_diagnosis["diagnosis"].get("evidence_features") or {}).get(
-                "callgraph_complete_for_taint_path"
-            )
-        )
+        should_try_ctpc = _ctpc_static_gate(initial_diagnosis["diagnosis"])
 
     if not should_try_ctpc and (
         (post_ccec_diagnosis and post_ccec_diagnosis["diagnosis"].get("predicted_gap_type") == "propagation_gap")

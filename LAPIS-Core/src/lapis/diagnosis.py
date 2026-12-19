@@ -237,19 +237,6 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             and not features["call_context_reachable"]
             and features["local_connectivity_candidate_count"] > 0
         )
-        # A concrete receiver/callback-to-sink candidate is connectivity
-        # evidence even when the coarse baseline marks the sink as reachable.
-        # Do not let the generic "source and sink hit" propagation score hide
-        # an unresolved call edge (the IPython receiver-method pattern).
-        or (
-            features["symbolic_or_dangling_callee"]
-            and features["local_connectivity_candidate_count"] > 0
-            # A concrete, evidence-backed connectivity candidate means the
-            # call graph is not complete yet.  Propagation evidence does not
-            # override this: the candidate must be materialized with CCEC
-            # before CTPC is allowed to run.
-            and not features["complete_taint_path_found"]
-        )
         or features.get("source_rooted_connectivity_candidate", False)
         or features.get("path_relevant_symbolic_callee", False)
         or (not features["sink_hit"] and features["local_connectivity_candidate_count"] > 0)
