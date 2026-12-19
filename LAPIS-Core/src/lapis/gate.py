@@ -9,6 +9,8 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
+from .trace_validation import validate_finding_trace
+
 
 def load_json(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as handle:
@@ -504,6 +506,8 @@ def _decide_gate(
     evidence: dict[str, Any] | None = None,
 ) -> tuple[str, list[str]]:
     reasons: list[str] = []
+    if baseline.get("endpoint_rule_mismatch"):
+        return "endpoint_rule_mismatch", ["baseline finding does not contain the frozen source and sink endpoints"]
     if baseline["complete_taint_path_found"]:
         return "already_reported", ["baseline already produced a finding"]
     if not baseline["source_hit"]:
@@ -572,10 +576,21 @@ def build_evidence_gate_report(
     baseline_path = baseline_path.resolve()
     baseline = _baseline_status(load_json(baseline_path))
     baseline["partial_findings"] = False
+    dataset_file = _resolve_case_file(case_dir, case.get("dataset_dir"))
+    baseline_trace = None
+    if baseline["complete_taint_path_found"] and dataset_file and dataset_file.is_dir():
+        sarif_path = baseline_path.parent / "report.sarif"
+        if sarif_path.is_file():
+            baseline_trace = validate_finding_trace(
+                sarif_path, dataset_file,
+                expected_source=case.get("source"), expected_sink=case.get("sink"),
+            )
+            if not baseline_trace.get("accepted"):
+                baseline["complete_taint_path_found"] = False
+                baseline["endpoint_rule_mismatch"] = True
     evidence_file = evidence_path or _resolve_case_file(case_dir, "evidence/evidence_pack.json")
     evidence = load_json(evidence_file) if evidence_file and evidence_file.exists() else None
     cg_file = callgraph_path or _resolve_case_file(case_dir, case.get("callgraph"))
-    dataset_file = _resolve_case_file(case_dir, case.get("dataset_dir"))
     callgraph_summary = summarize_callgraph(cg_file)
     corridor = _callgraph_corridor(case, dataset_file, cg_file)
     frontier = _source_frontier(evidence, callgraph_summary)
@@ -624,6 +639,7 @@ def build_evidence_gate_report(
         "baseline_summary": str(baseline_path),
         "gate_status": status,
         "baseline_status": baseline,
+        "baseline_trace_validation": baseline_trace,
         "source_forward_frontier": frontier,
         "sink_backward_dependency": backward,
         "symbolic_callee": {

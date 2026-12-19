@@ -228,6 +228,18 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
                 "configured analysis anchors were not matched by the baseline",
             ]),
         )
+    if gate_status == "endpoint_rule_mismatch":
+        return _result(
+            "endpoint_rule_mismatch",
+            scores={"connectivity": 0, "propagation": 0},
+            features=features,
+            confirmed_gap_type="endpoint_rule_mismatch",
+            primary_gap=None,
+            secondary_gap=None,
+            next_step="repair_endpoint_rules",
+            needs_post_ccec_rediagnosis=False,
+            reason=list(gate.get("decision_reason") or ["baseline finding did not match frozen endpoints"]),
+        )
     if gate_status != "candidate_fn":
         return _result(
             "not_repair_candidate",
