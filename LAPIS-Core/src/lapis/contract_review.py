@@ -168,6 +168,8 @@ def review_contract(
     try:
         response = extract_json_object(raw)
         ordered_reviews, missing = _parse_reviews(response, edge_ids)
+        if missing:
+            raise ValueError("batch LLM-B response omitted edge reviews")
         summary = response.get("summary")
     except (ValueError, json.JSONDecodeError) as exc:
         # A malformed multi-edge response must not discard a valid contract or
