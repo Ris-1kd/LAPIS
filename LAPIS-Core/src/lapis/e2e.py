@@ -613,6 +613,27 @@ def _normalize_materialized_ccec_targets(
                         return score
 
                     ranked = sorted(suggested, key=target_score, reverse=True)
+                    factory_targets = {
+                        str(item.get("target_class") or "")
+                        for item in (structure.get("factory_resolved_targets") or [])
+                        if item.get("target_class")
+                    }
+                    if factory_targets:
+                        def target_owner(item: dict[str, Any]) -> str | None:
+                            target_item = item.get("target") or {}
+                            target_path = _source_file(str(target_item.get("file") or ""))
+                            line = int(target_item.get("line") or 0)
+                            if not target_path or not line:
+                                return None
+                            try:
+                                tree = ast.parse(target_path.read_text(encoding="utf-8", errors="ignore"))
+                            except (OSError, SyntaxError):
+                                return None
+                            owners = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef) and node.lineno <= line <= getattr(node, "end_lineno", line)]
+                            return min(owners, key=lambda node: getattr(node, "end_lineno", line) - node.lineno).name if owners else None
+                        constrained = [item for item in ranked if target_owner(item) in factory_targets]
+                        if constrained:
+                            ranked = constrained
                     best_score = target_score(ranked[0]) if ranked else 0
                     tied = [item for item in ranked if target_score(item) == best_score]
                     # A plain ``self.method`` with multiple external targets
