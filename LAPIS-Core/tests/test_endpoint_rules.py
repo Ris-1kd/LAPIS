@@ -10,6 +10,7 @@ from lapis.endpoint_rules import (
     _prompt_candidates,
     apply_frozen_rule_to_case,
     baseline_match_feedback,
+    baseline_repair_action,
     generate_endpoint_rules,
     index_endpoint_candidates,
 )
@@ -478,6 +479,12 @@ class EndpointRuleTests(unittest.TestCase):
         )
         self.assertEqual(static_feedback["status"], "rule_anchor_invalid")
         self.assertEqual(static_feedback["rule_anchor_invalid_roles"], ["sinks"])
+        self.assertEqual(baseline_repair_action(static_feedback), "regenerate_endpoint_rules")
+        self.assertEqual(
+            baseline_repair_action({"status": "runtime_endpoint_unreached_or_unmatched"}),
+            "diagnose_yasa_runtime",
+        )
+        self.assertEqual(baseline_repair_action(None), "continue")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             rule_path = root / "rules.json"

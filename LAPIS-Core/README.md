@@ -85,6 +85,8 @@ LLM-A 只接收评分最高的 Source–Sink pair 及其关联入口、Source �
 
 自动回退前会运行静态端点探针。探针将规则状态区分为 `rule_anchor_invalid` 与 `runtime_unreached_or_unmatched`：前者表示规则无法定位到 AST 节点，应重新识别端点；后者表示 AST 锚点存在但 YASA 尚未实际到达或匹配，应检查入口、符号解释、调用 corridor 和稳定性。
 
+批测会将该判断写入 case 的 `endpoint_baseline_action`：`regenerate_endpoint_rules` 仅用于静态锚点错误，`diagnose_yasa_runtime` 用于静态锚点有效但 runtime 未匹配，`continue` 表示三类端点均已命中。
+
 需要针对已知 CVE 配置规则时，可向规则生成命令提供独立 JSON 上下文：
 
 ```bash

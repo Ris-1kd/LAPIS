@@ -1080,6 +1080,18 @@ def baseline_match_feedback(
     }
 
 
+def baseline_repair_action(feedback: dict[str, Any] | None) -> str:
+    """Choose rule regeneration only when static endpoint anchors are invalid."""
+
+    if feedback is None:
+        return "continue"
+    if feedback.get("status") == "rule_anchor_invalid":
+        return "regenerate_endpoint_rules"
+    if feedback.get("status") == "runtime_endpoint_unreached_or_unmatched":
+        return "diagnose_yasa_runtime"
+    return "continue"
+
+
 def apply_frozen_rule_to_case(case: dict[str, Any], freeze: dict[str, Any], rule_path: Path, case_dir: Path) -> dict[str, Any]:
     """Bind one accepted frozen endpoint rule to an E2E case without manifest endpoints."""
 

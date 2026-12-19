@@ -2371,6 +2371,7 @@ def main() -> None:
                 )
                 baseline_summary = baseline_dir / "baseline" / "scan_summary.json"
                 endpoint_probe_report = probe_current_endpoint_rules(baseline_summary)
+                endpoint_feedback = None
                 if (
                     args.auto_endpoint_rules
                     and args.auto_endpoint_mode == "fallback"
@@ -2379,7 +2380,10 @@ def main() -> None:
                     endpoint_feedback = endpoint_rules.baseline_match_feedback(
                         _load_json(baseline_summary), endpoint_probe_report
                     )
-                    if endpoint_feedback is not None:
+                    endpoint_action = endpoint_rules.baseline_repair_action(endpoint_feedback)
+                    case["endpoint_baseline_action"] = endpoint_action
+                    case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    if endpoint_action == "regenerate_endpoint_rules":
                         applied = generate_and_apply_endpoint_rules(
                             endpoint_feedback,
                             baseline_dir / "baseline" / "callgraph.json",
@@ -2403,7 +2407,8 @@ def main() -> None:
                     endpoint_feedback = endpoint_rules.baseline_match_feedback(
                         _load_json(baseline_summary), endpoint_probe_report
                     )
-                    if endpoint_feedback is None:
+                    endpoint_action = endpoint_rules.baseline_repair_action(endpoint_feedback)
+                    if endpoint_action != "regenerate_endpoint_rules":
                         break
                     if not generate_and_apply_endpoint_rules(
                         endpoint_feedback,
@@ -2424,7 +2429,12 @@ def main() -> None:
                     endpoint_probe_report = probe_current_endpoint_rules(baseline_summary)
                 baseline_stability = None
                 stability_summaries = [baseline_summary] if baseline_summary.exists() else []
-                for replica in range(2, max(1, args.endpoint_baseline_replicas) + 1):
+                runtime_probe_required = (
+                    endpoint_rules.baseline_repair_action(endpoint_feedback if args.auto_endpoint_rules else None)
+                    == "diagnose_yasa_runtime"
+                )
+                replica_count = max(1, args.endpoint_baseline_replicas, 2 if runtime_probe_required else 1)
+                for replica in range(2, replica_count + 1):
                     label = f"baseline-stability-{replica}"
                     run_yasa_case(
                         tool_dir=args.tool_dir,
