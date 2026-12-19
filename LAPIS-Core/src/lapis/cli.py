@@ -1544,7 +1544,8 @@ def materialize_validation(response_path: Path, out_dir: Path) -> dict[str, Path
 def main() -> None:
     parser = argparse.ArgumentParser(description="LAPIS access-path gap prototype")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    from . import model_experiment, offline
+    from . import endpoint_rules, model_experiment, offline
+    endpoint_rules.register(subparsers)
     model_experiment.register(subparsers)
     offline.register(subparsers)
 
@@ -1990,6 +1991,9 @@ def main() -> None:
     feasibility_cmd.add_argument("--out", required=True, type=Path, help="Output feasibility report JSON")
 
     args = parser.parse_args()
+    if args.command == "generate-endpoint-rules":
+        endpoint_rules.run_command(args)
+        return
     if args.command in ("run-model-experiment", "review-frozen-examples"):
         model_experiment.run_command(args)
         return

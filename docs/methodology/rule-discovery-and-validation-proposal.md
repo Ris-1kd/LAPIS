@@ -351,6 +351,12 @@ LLM-B 的正反例判决只证明单条候选边是否有语义依据，不能�
 
 已经实现：
 
+- 项目级 Python AST 入口、参数 Source、调用返回 Source 和通用 Sink 候选索引；
+- 固定 CWE/Sink 知识和候选 ID 约束的 LLM-A 端点选择；
+- 文件、角色、威胁类型、常量参数和候选引用的确定性检查；
+- LLM-B 端点规则语义审查、有界反馈、规则指纹和冻结产物；
+- 冻结端点中间表示到基础 YASA 参数型规则的编译；
+- `generate-endpoint-rules` 独立命令行入口；
 - 正式 CCEC/CTPC 的 LLM-B 逐边正反例审查；
 - CCEC 消费后按 runtime feedback 转入 CTPC；
 - 全局 dangling call 不再单独触发 CCEC；
@@ -360,8 +366,8 @@ LLM-B 的正反例判决只证明单条候选边是否有语义依据，不能�
 
 尚需实现和验证：
 
-- 正式 benchmark 准备阶段的全项目端点候选索引；
-- LLM-A 端点规则生成、确定性编译和 LLM-B 反馈闭环；
+- 自动端点规则与正式 benchmark 准备、baseline 和失败反馈的集成；
+- 更多框架路由、CLI、回调、依赖注入和自定义包装 Sink 的候选提取；
 - receiver、constructor 和字段型 Sink 的 YASA 规则表达；
 - 更完整的跨过程正向/反向 def-use 切片；
 - 规则生成模块在冻结测试集上的独立 precision/recall；
