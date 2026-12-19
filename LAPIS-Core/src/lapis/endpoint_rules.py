@@ -143,6 +143,12 @@ def _assignment_targets(node: ast.Assign | ast.AnnAssign) -> list[ast.Name]:
 
 def _external_input_kind(expression: str) -> str | None:
     normalized = expression.replace(" ", "")
+    # Dataset constructors often receive externally supplied records through
+    # a DataFrame-like object and immediately materialize them with to_dict.
+    # Treat the resulting local records as a lifecycle source candidate; the
+    # frozen manifest still decides whether it may form a benchmark pair.
+    if ".to_dict(" in normalized or ".to_dict(".replace(" ", "") in normalized:
+        return "dataset_record_input"
     if any(marker.replace(" ", "") in normalized for marker in EXTERNAL_INPUT_MARKERS):
         if "sys.argv" in normalized:
             return "cli_argument"
