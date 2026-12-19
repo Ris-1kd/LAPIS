@@ -141,6 +141,8 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis audit-benchmark-suite \
 
 审计会分别统计端点规则冻结、baseline 端点命中、四类路由、LLM-B 审查、CCEC/CTPC 合同消费、同路径 trace 和闭环。它不读取 CVE oracle。冻结后可额外运行 `evaluate-frozen-suite` 检查端点和完整路径是否符合人工 oracle。
 
+审计中的 baseline 端点计数来自 preparation baseline；CCEC/CTPC 消费来自最终重分析报告，避免将合同尚未应用前的 baseline 误作为合同消费结果。
+
 端点识别的开发集和测试集应使用独立标注 CSV。每个 CSV 使用 `task,item_id,label`，task 为 `entrypoint`、`source` 或 `sink`，label 为 `positive`、`negative` 或 `unknown`：
 
 ```bash

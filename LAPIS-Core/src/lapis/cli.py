@@ -2384,6 +2384,7 @@ def main() -> None:
                     dump_cg=True,
                 )
                 baseline_summary = baseline_dir / "baseline" / "scan_summary.json"
+                baseline_report_path = baseline_dir / "baseline_full_cve_report.json"
                 endpoint_probe_report = probe_current_endpoint_rules(baseline_summary)
                 endpoint_feedback = None
                 if (
@@ -2414,6 +2415,7 @@ def main() -> None:
                                 dump_cg=True,
                             )
                             baseline_summary = baseline_dir / "baseline-auto-endpoint" / "scan_summary.json"
+                            baseline_report_path = baseline_dir / "baseline-auto-endpoint_full_cve_report.json"
                             endpoint_probe_report = probe_current_endpoint_rules(baseline_summary)
                 for retry in range(1, max(0, args.endpoint_baseline_retries) + 1):
                     if not args.auto_endpoint_rules or not baseline_summary.exists():
@@ -2440,6 +2442,7 @@ def main() -> None:
                         dump_cg=True,
                     )
                     baseline_summary = baseline_dir / f"baseline-endpoint-refined-{retry}" / "scan_summary.json"
+                    baseline_report_path = baseline_dir / f"baseline-endpoint-refined-{retry}_full_cve_report.json"
                     endpoint_probe_report = probe_current_endpoint_rules(baseline_summary)
                 baseline_stability = None
                 stability_summaries = [baseline_summary] if baseline_summary.exists() else []
@@ -2490,6 +2493,7 @@ def main() -> None:
                     timeout_seconds=args.timeout_seconds,
                     checker_ids=checker_id,
                     llm_config=llm_config,
+                    prepared_baseline_report=baseline_report_path if baseline_report_path.exists() else None,
                 )
                 suite_rows.append({
                     "case_id": case_id,

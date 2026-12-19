@@ -940,6 +940,7 @@ def run_end_to_end_case(
     checker_ids: str = "taint_flow_python_input_inner",
     llm_config: LLMConfig | None = None,
     max_attempts: int = 3,
+    prepared_baseline_report: Path | None = None,
 ) -> dict[str, Any]:
     """Run evidence-only inference. Hidden oracles are forbidden in this stage."""
 
@@ -956,18 +957,24 @@ def run_end_to_end_case(
     stages: list[dict[str, Any]] = []
     artifacts: dict[str, Any] = {}
 
-    baseline_run = run_yasa_case(
-        tool_dir=tool_dir,
-        case_path=inference_case_path,
-        out_dir=runs_dir,
-        uast_sdk_path=uast_sdk_path,
-        label="baseline",
-        timeout_seconds=timeout_seconds,
-        checker_ids=checker_ids,
-        dump_cg=True,
-    )
-    stages.append({"name": "baseline_rerun", "status": baseline_run["status"], "result": baseline_run["result"]})
-    artifacts["baseline_run"] = str(runs_dir / "baseline_full_cve_report.json")
+    if prepared_baseline_report is not None:
+        prepared = prepared_baseline_report.resolve()
+        baseline_run = load_json(prepared)
+        stages.append({"name": "baseline_prepared", "status": baseline_run["status"], "result": baseline_run["result"]})
+        artifacts["baseline_run"] = str(prepared)
+    else:
+        baseline_run = run_yasa_case(
+            tool_dir=tool_dir,
+            case_path=inference_case_path,
+            out_dir=runs_dir,
+            uast_sdk_path=uast_sdk_path,
+            label="baseline",
+            timeout_seconds=timeout_seconds,
+            checker_ids=checker_ids,
+            dump_cg=True,
+        )
+        stages.append({"name": "baseline_rerun", "status": baseline_run["status"], "result": baseline_run["result"]})
+        artifacts["baseline_run"] = str(runs_dir / "baseline_full_cve_report.json")
 
     baseline_summary = _summary_from_run(baseline_run)
     baseline_callgraph = _callgraph_from_run(baseline_run)

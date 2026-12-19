@@ -13,16 +13,24 @@ class SuiteAuditTests(unittest.TestCase):
             case_dir = root / "reports" / "case-1"
             case_dir.mkdir(parents=True)
             inference_case = root / "case.inference.json"
-            inference_case.write_text(json.dumps({"endpoint_rule_generation": {"status": "accepted"}}))
+            inference_case.write_text(json.dumps({
+                "endpoint_rule_generation": {"status": "accepted"},
+                "endpoint_baseline_action": "continue",
+                "endpoint_runtime_action": "diagnose_gap",
+            }))
             baseline = root / "baseline.json"
             baseline.write_text(json.dumps({
                 "summary": {"entryPointCount": 1, "markedSourceCount": 1, "matchedSinkCount": 1, "findingCount": 0},
                 "contract_consumption": {"ccec": {"materializedMatched": 1}, "ctpc": {"forcedFindings": 1}},
             }))
+            final = root / "final.json"
+            final.write_text(json.dumps({
+                "contract_consumption": {"ccec": {"materializedMatched": 1}, "ctpc": {"forcedFindings": 1}},
+            }))
             report = case_dir / "end_to_end_report.json"
             report.write_text(json.dumps({
                 "inference_case": str(inference_case),
-                "artifacts": {"baseline_run": str(baseline)},
+                "artifacts": {"baseline_run": str(baseline), "final_run": str(final)},
                 "inference_result": {
                     "predicted_gap_type": "mixed_case", "effective_gap_type": "mixed_case",
                     "executed_repair_order": ["ccec", "ctpc"], "final_result": "finding",
@@ -44,3 +52,4 @@ class SuiteAuditTests(unittest.TestCase):
         self.assertEqual(group["ctpc_consumed"], 1)
         self.assertEqual(group["trace_accepted"], 1)
         self.assertEqual(group["closure_accepted"], 1)
+        self.assertEqual(group["endpoint_runtime_actions"], {"diagnose_gap": 1})

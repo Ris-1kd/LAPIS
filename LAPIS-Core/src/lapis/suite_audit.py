@@ -46,16 +46,21 @@ def audit_benchmark_suite(suite_path: Path, out_path: Path) -> dict[str, Any]:
         artifacts = report.get("artifacts") or {}
         input_case = _read(Path(str(report.get("inference_case") or ""))) or {}
         baseline = _read(Path(str(artifacts.get("baseline_run") or ""))) or {}
+        final_run = _read(Path(str(artifacts.get("final_run") or ""))) or baseline
         counts = _baseline_counts(baseline)
-        ccec = (baseline.get("contract_consumption") or {}).get("ccec") or {}
-        ctpc = (baseline.get("contract_consumption") or {}).get("ctpc") or {}
+        ccec = (final_run.get("contract_consumption") or {}).get("ccec") or {}
+        ctpc = (final_run.get("contract_consumption") or {}).get("ctpc") or {}
         route = inference.get("executed_repair_order") or []
         generated = input_case.get("endpoint_rule_generation") or {}
+        runtime_action = input_case.get("endpoint_runtime_action")
         rows.append({
             "case_id": item.get("case_id"),
             "category": category,
             "status": "completed",
             "endpoint_rule_status": generated.get("status"),
+            "endpoint_baseline_action": input_case.get("endpoint_baseline_action"),
+            "endpoint_runtime_action": runtime_action,
+            "corridor_diagnosis_required": runtime_action == "diagnose_source_to_sink_corridor",
             "baseline_counts": counts,
             "baseline_endpoint_complete": (
                 all(counts.get(key, 0) > 0 for key in ("entryPointCount", "markedSourceCount", "matchedSinkCount"))
@@ -82,6 +87,9 @@ def audit_benchmark_suite(suite_path: Path, out_path: Path) -> dict[str, Any]:
             "completed": len(complete),
             "endpoint_rules_accepted": sum(row.get("endpoint_rule_status") == "accepted" for row in complete),
             "baseline_endpoint_complete": sum(row.get("baseline_endpoint_complete") is True for row in complete),
+            "endpoint_baseline_actions": dict(Counter(row.get("endpoint_baseline_action") for row in complete)),
+            "endpoint_runtime_actions": dict(Counter(row.get("endpoint_runtime_action") for row in complete)),
+            "corridor_diagnosis_required": sum(row.get("corridor_diagnosis_required") is True for row in complete),
             "predicted_gap_types": dict(Counter(row.get("predicted_gap_type") for row in complete)),
             "effective_gap_types": dict(Counter(row.get("effective_gap_type") for row in complete)),
             "ccec_review_accepted": sum(row.get("ccec_review") == "accepted" for row in complete),
