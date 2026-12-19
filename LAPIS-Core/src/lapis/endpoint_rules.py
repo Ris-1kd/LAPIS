@@ -68,6 +68,31 @@ def _call_name(node: ast.AST) -> str:
     return ""
 
 
+def _import_aliases(module: ast.Module) -> dict[str, str]:
+    """Map module-local import aliases to canonical qualified names."""
+
+    aliases: dict[str, str] = {}
+    for node in module.body:
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                aliases[item.asname or item.name.split(".", 1)[0]] = item.name
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for item in node.names:
+                if item.name != "*":
+                    aliases[item.asname or item.name] = f"{node.module}.{item.name}"
+    return aliases
+
+
+def _canonical_callee(callee: str, aliases: dict[str, str]) -> str:
+    """Resolve the first component of a call through local import aliases."""
+
+    first, separator, remainder = callee.partition(".")
+    target = aliases.get(first)
+    if target is None:
+        return callee
+    return f"{target}.{remainder}" if separator else target
+
+
 def _segment(text: str, node: ast.AST) -> str:
     return ast.get_source_segment(text, node) or ""
 
@@ -144,7 +169,11 @@ def _dependency_parameter_types(
 
 
 def _wrapper_summaries(
-    function: ast.FunctionDef | ast.AsyncFunctionDef, text: str, file_name: str, owner_class: str | None
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    text: str,
+    file_name: str,
+    owner_class: str | None,
+    aliases: dict[str, str],
 ) -> list[dict[str, Any]]:
     """Identify direct project wrappers that forward one parameter to a known Sink."""
 
@@ -155,7 +184,8 @@ def _wrapper_summaries(
     ]
     result = []
     for call in [node for node in ast.walk(function) if isinstance(node, ast.Call)]:
-        spec = _sink_spec(_call_name(call.func))
+        callee = _canonical_callee(_call_name(call.func), aliases)
+        spec = _sink_spec(callee)
         if spec is None:
             continue
         threat, sink_argument = spec
@@ -168,7 +198,7 @@ def _wrapper_summaries(
             "name": function.name, "file": file_name, "line": function.lineno,
             "owner_class": owner_class,
             "parameter": parameter, "parameter_index": parameters.index(parameter),
-            "threat_kind": threat, "inner_callee": _call_name(call.func),
+            "threat_kind": threat, "inner_callee": callee,
             "inner_line": call.lineno, "inner_evidence": _segment(text, call),
         })
     return result
@@ -328,6 +358,7 @@ def index_endpoint_candidates(
         except (OSError, SyntaxError, ValueError):
             continue
         registered_names = _registered_function_names(module)
+        aliases = _import_aliases(module)
         functions = [node for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
         factory_returns = {
             function.name: annotation
@@ -351,15 +382,15 @@ def index_endpoint_candidates(
             function_parameter_types[key].update(_dependency_parameter_types(function, factory_returns))
             simple_targets.setdefault(function.name, set()).add(key)
             function_records[key] = {
-                _call_name(call.func).rsplit(".", 1)[-1]
+                _canonical_callee(_call_name(call.func), aliases).rsplit(".", 1)[-1]
                 for call in ast.walk(function) if isinstance(call, ast.Call) and _call_name(call.func)
             }
             wrapper_definitions.extend(_wrapper_summaries(
-                function, text, relative, _enclosing_class_name(module, function.lineno)
+                function, text, relative, _enclosing_class_name(module, function.lineno), aliases
             ))
         sink_bearing_functions = set()
         for call in [node for node in ast.walk(module) if isinstance(node, ast.Call)]:
-            if _sink_spec(_call_name(call.func)) is None:
+            if _sink_spec(_canonical_callee(_call_name(call.func), aliases)) is None:
                 continue
             owner = _enclosing_function(module, call.lineno)
             if owner is not None:
@@ -419,7 +450,7 @@ def index_endpoint_candidates(
                         "entrypoint_id": entry_ids[0], "evidence": _segment(text, assignment),
                     })
         for call in [node for node in ast.walk(module) if isinstance(node, ast.Call)]:
-            callee = _call_name(call.func)
+            callee = _canonical_callee(_call_name(call.func), aliases)
             function = _enclosing_function(module, call.lineno)
             function_name = function.name if function else "<module>"
             wrapper_calls.append({

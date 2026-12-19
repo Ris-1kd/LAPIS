@@ -71,6 +71,8 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
 
 当 baseline 的入口、Source 或 Sink 命中为零时，自动规则修订会读取当前 YASA 调用图中有限数量的 symbolic callsite。`Depends(get_runner)`、`Provide(get_runner)` 和 `Inject(get_runner)` 形式的参数会使用同模块依赖工厂的返回类型，辅助选择 receiver 方法摘要。
 
+候选索引会归一化本地 import alias，例如 `import subprocess as sp` 的 `sp.run(command)` 会按 `subprocess.run(command)` 识别，`from os import system as shell` 的 `shell(command)` 会按 `os.system(command)` 识别。
+
 端点识别的开发集和测试集应使用独立标注 CSV。每个 CSV 使用 `task,item_id,label`，task 为 `entrypoint`、`source` 或 `sink`，label 为 `positive`、`negative` 或 `unknown`：
 
 ```bash

@@ -365,6 +365,7 @@ LLM-B 的正反例判决只证明单条候选边是否有语义依据，不能�
 - 基于函数参数类型标注的动态 receiver 消歧，从多个同名方法中选择与 receiver 类型匹配的包装 Sink；
 - baseline 调用图中的 bounded symbolic callsite 上下文，在规则命中失败后的修订轮提供给 LLM-A/LLM-B；
 - `Depends`、`Provide`、`Inject` 依赖工厂返回类型恢复，用于无直接参数标注的 receiver 消歧；
+- `import x as y`、`from x import y as z` 模块别名归一化，用于直接 Sink、包装 Sink 和调用图候选；
 - 正式 CCEC/CTPC 的 LLM-B 逐边正反例审查；
 - CCEC 消费后按 runtime feedback 转入 CTPC；
 - 全局 dangling call 不再单独触发 CCEC；
@@ -375,7 +376,7 @@ LLM-B 的正反例判决只证明单条候选边是否有语义依据，不能�
 尚需实现和验证：
 
 - 自动端点规则与正式 benchmark 准备、baseline 和失败反馈的集成；
-- 跨模块依赖注入、模块别名和无返回类型动态 receiver 的候选提取；
+- 跨模块依赖注入和无返回类型动态 receiver 的候选提取；
 - 更完整的赋值型字段 Sink 和框架特定字段语义；
 - 更完整的跨过程正向/反向 def-use 切片；
 - 规则生成模块在冻结测试集上的独立 precision/recall；

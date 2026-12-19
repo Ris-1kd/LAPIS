@@ -230,6 +230,31 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertEqual(wrapper["receiver_type"], "CommandRunner")
         self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
 
+    def test_import_aliases_resolve_direct_and_wrapper_sinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "app.py").write_text(
+                "import subprocess as sp\n"
+                "from os import system as shell\n\n"
+                "def wrapped(command):\n"
+                "    return shell(command)\n\n"
+                "@app.post('/run')\n"
+                "def run(command):\n"
+                "    sp.run(command)\n"
+                "    return wrapped(command)\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+
+        direct = {item["callee"] for item in index["sinks"] if not item.get("wrapper_sink")}
+        wrapper = next(
+            item for item in index["sinks"]
+            if item.get("wrapper_sink") and item["callee"] == "wrapped"
+        )
+        self.assertIn("subprocess.run", direct)
+        self.assertEqual(wrapper["callee"], "wrapped")
+        self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
+
     def test_callgraph_context_is_saved_with_candidates(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
