@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from lapis.endpoint_rules import (
     _compile_yasa_rules,
+    _prompt_candidates,
     apply_frozen_rule_to_case,
     baseline_match_feedback,
     generate_endpoint_rules,
@@ -15,6 +16,19 @@ from lapis.endpoint_rules import (
 
 
 class EndpointRuleTests(unittest.TestCase):
+    def test_prompt_contains_only_pairs_and_referenced_endpoints(self):
+        index = {
+            "pairs": [{"id": "p1", "entrypoint_id": "e1", "source_id": "s1", "sink_id": "k1"}],
+            "entrypoints": [{"id": "e1"}, {"id": "e2"}],
+            "sources": [{"id": "s1"}, {"id": "s2"}],
+            "sinks": [{"id": "k1"}, {"id": "k2"}],
+            "callgraph_context": {"available": True, "symbolic_calls": []},
+        }
+        prompt = _prompt_candidates(index)
+        self.assertEqual([item["id"] for item in prompt["entrypoints"]], ["e1"])
+        self.assertEqual([item["id"] for item in prompt["sources"]], ["s1"])
+        self.assertEqual([item["id"] for item in prompt["sinks"]], ["k1"])
+
     def test_indexes_and_freezes_reviewed_endpoint_rule(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

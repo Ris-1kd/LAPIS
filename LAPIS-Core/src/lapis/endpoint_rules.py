@@ -770,6 +770,24 @@ def _candidate_maps(index: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {item["id"]: item for key in ("entrypoints", "sources", "sinks") for item in index.get(key, [])}
 
 
+def _prompt_candidates(index: dict[str, Any], max_pairs: int = 80) -> dict[str, Any]:
+    """Send LLM-A only the highest-scoring deterministic pairs and their endpoints."""
+
+    pairs = list(index.get("pairs") or [])[:max_pairs]
+    used = {
+        identifier
+        for pair in pairs
+        for identifier in (pair["entrypoint_id"], pair["source_id"], pair["sink_id"])
+    }
+    return {
+        "pairs": pairs,
+        "entrypoints": [item for item in index.get("entrypoints", []) if item["id"] in used],
+        "sources": [item for item in index.get("sources", []) if item["id"] in used],
+        "sinks": [item for item in index.get("sinks", []) if item["id"] in used],
+        "callgraph_context": index.get("callgraph_context", {"available": False, "symbolic_calls": []}),
+    }
+
+
 def _validate_rules(response: dict[str, Any], index: dict[str, Any]) -> list[dict[str, Any]]:
     rules = response.get("rules")
     if not isinstance(rules, list):
@@ -889,7 +907,7 @@ def generate_endpoint_rules(
     accepted_rules: list[dict[str, Any]] | None = None
     for attempt in range(1, max_attempts + 1):
         prompt = GENERATOR_PROMPT + "\n\n" + json.dumps({
-            "knowledge": knowledge, "candidates": index,
+            "knowledge": knowledge, "candidates": _prompt_candidates(index),
             "previous_review": feedback,
             "previous_rules": previous_rules or [],
             "selection_constraint": "return exactly one best-supported rule" if single_rule else "return all supported rules",

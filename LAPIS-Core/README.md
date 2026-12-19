@@ -77,6 +77,8 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
 
 索引会排除 benchmark 中的 `poc/`、`test/` 和 `tests/` 目录，避免目标答案或测试标注进入规则生成上下文。大型项目使用每文件源码行缓存和预计算函数范围，避免按每个调用重复扫描整个 AST。
 
+LLM-A 只接收评分最高的 Source–Sink pair 及其关联入口、Source 和 Sink 候选。完整候选索引写入 `candidates.json`，用于冻结、评价和失败复核。
+
 重复 baseline 可用于区分规则未命中、数据集变更和符号解释不稳定：
 
 ```bash
