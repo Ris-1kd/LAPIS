@@ -117,6 +117,32 @@ def _annotation_name(annotation: ast.AST | None) -> str | None:
     return None
 
 
+def _dependency_factory_name(default: ast.AST | None) -> str | None:
+    if not isinstance(default, ast.Call):
+        return None
+    marker = _call_name(default.func).rsplit(".", 1)[-1]
+    if marker not in {"Depends", "Provide", "Inject"} or not default.args:
+        return None
+    return _call_name(default.args[0]).rsplit(".", 1)[-1] or None
+
+
+def _dependency_parameter_types(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    factory_returns: dict[str, str],
+) -> dict[str, str]:
+    positional = [*function.args.posonlyargs, *function.args.args]
+    defaults = [None] * (len(positional) - len(function.args.defaults)) + list(function.args.defaults)
+    result = {}
+    for argument, default in zip(positional, defaults):
+        if argument.arg in {"self", "cls"}:
+            continue
+        dependency = _dependency_factory_name(default)
+        resolved = _annotation_name(argument.annotation) or (factory_returns.get(dependency) if dependency else None)
+        if resolved:
+            result[argument.arg] = resolved
+    return result
+
+
 def _wrapper_summaries(
     function: ast.FunctionDef | ast.AsyncFunctionDef, text: str, file_name: str, owner_class: str | None
 ) -> list[dict[str, Any]]:
@@ -243,7 +269,45 @@ def _build_endpoint_pairs(candidates: dict[str, Any], graph: dict[str, set[str]]
     return sorted(pairs, key=lambda item: (-item["score"], item["id"]))[:300]
 
 
-def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[str, Any]:
+def _callgraph_context(dataset_dir: Path, callgraph_path: Path | None) -> dict[str, Any]:
+    """Extract bounded dynamic-dispatch evidence from a YASA call graph."""
+
+    if callgraph_path is None or not callgraph_path.is_file():
+        return {"available": False, "symbolic_calls": []}
+    try:
+        graph = json.loads(callgraph_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"available": False, "symbolic_calls": []}
+    nodes = graph.get("nodes") or {}
+    edges = graph.get("edges") or {}
+    rows = []
+    for edge in edges.values():
+        if not isinstance(edge, dict):
+            continue
+        target = nodes.get(edge.get("targetNodeId")) or {}
+        if target.get("funcDef"):
+            continue
+        callsite = edge.get("callSite") or {}
+        location = callsite.get("loc") or {}
+        start = location.get("start") or {}
+        sourcefile = str(location.get("sourcefile") or "").replace("\\", "/")
+        try:
+            relative = Path(sourcefile).resolve().relative_to(dataset_dir.resolve()).as_posix()
+        except (ValueError, OSError):
+            relative = sourcefile.lstrip("/")
+        rows.append({
+            "file": relative, "line": int(start.get("line") or 0),
+            "source_node": str(edge.get("sourceNodeId") or ""),
+            "symbolic_target": str(edge.get("targetNodeId") or ""),
+            "callsite": callsite.get("text") or callsite.get("name") or "",
+        })
+    rows.sort(key=lambda item: (item["file"], item["line"], item["symbolic_target"]))
+    return {"available": True, "symbolic_calls": rows[:100]}
+
+
+def index_endpoint_candidates(
+    dataset_dir: Path, max_files: int = 2000, callgraph_path: Path | None = None
+) -> dict[str, Any]:
     """Build deterministic entrypoint, source, and sink candidates from Python ASTs."""
 
     dataset = dataset_dir.resolve()
@@ -265,6 +329,11 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
             continue
         registered_names = _registered_function_names(module)
         functions = [node for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        factory_returns = {
+            function.name: annotation
+            for function in functions
+            if (annotation := _annotation_name(function.returns)) is not None
+        }
         for function in functions:
             key = _function_key(relative, function.name)
             function_parameters[key] = [
@@ -279,6 +348,7 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
                 if argument.arg not in {"self", "cls"}
                 if (annotation := _annotation_name(argument.annotation)) is not None
             }
+            function_parameter_types[key].update(_dependency_parameter_types(function, factory_returns))
             simple_targets.setdefault(function.name, set()).add(key)
             function_records[key] = {
                 _call_name(call.func).rsplit(".", 1)[-1]
@@ -496,7 +566,7 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
     return {
         "schema_version": "lapis.endpoint_candidates.v1",
         "dataset_dir": str(dataset), "files_indexed": len(files), **candidates,
-        "pairs": pairs,
+        "pairs": pairs, "callgraph_context": _callgraph_context(dataset, callgraph_path),
     }
 
 
@@ -609,12 +679,13 @@ def generate_endpoint_rules(
     initial_feedback: dict[str, Any] | None = None,
     previous_rules: list[dict[str, Any]] | None = None,
     single_rule: bool = False,
+    callgraph_path: Path | None = None,
 ) -> Path:
     """Generate, independently review, freeze, and compile endpoint rules."""
 
     out = out_dir.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    index = index_endpoint_candidates(dataset_dir, max_files=max_files)
+    index = index_endpoint_candidates(dataset_dir, max_files=max_files, callgraph_path=callgraph_path)
     knowledge = bundle()
     (out / "candidates.json").write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     feedback: dict[str, Any] | None = initial_feedback

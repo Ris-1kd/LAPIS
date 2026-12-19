@@ -2333,6 +2333,7 @@ def main() -> None:
                         initial_feedback=endpoint_feedback,
                         previous_rules=(endpoint_freeze or {}).get("rules") or [],
                         single_rule=True,
+                        callgraph_path=baseline_dir / "baseline" / "callgraph.json",
                     )
                     endpoint_freeze = _load_json(endpoint_freeze_path)
                     case = endpoint_rules.apply_frozen_rule_to_case(

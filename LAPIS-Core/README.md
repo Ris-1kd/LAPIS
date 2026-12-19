@@ -69,6 +69,8 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
 
 候选索引覆盖直接危险调用和三层以内项目包装函数。若项目函数将自身参数直接或经项目包装转发给 `os.system`、`subprocess.run`、`open`、`httpx.get`、`pickle.loads` 等候选 Sink，调用该项目函数的位置也会成为 Sink 候选。参数类型标注可用于消歧同名 receiver 方法，例如 `runner: CommandRunner` 对应 `CommandRunner.execute`。跨模块动态分派和无类型依赖注入仍需要后续调用图与 CCEC 分析。
 
+当 baseline 的入口、Source 或 Sink 命中为零时，自动规则修订会读取当前 YASA 调用图中有限数量的 symbolic callsite。`Depends(get_runner)`、`Provide(get_runner)` 和 `Inject(get_runner)` 形式的参数会使用同模块依赖工厂的返回类型，辅助选择 receiver 方法摘要。
+
 端点识别的开发集和测试集应使用独立标注 CSV。每个 CSV 使用 `task,item_id,label`，task 为 `entrypoint`、`source` 或 `sink`，label 为 `positive`、`negative` 或 `unknown`：
 
 ```bash

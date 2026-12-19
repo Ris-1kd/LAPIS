@@ -207,6 +207,46 @@ class EndpointRuleTests(unittest.TestCase):
         self.assertEqual(wrapper["wrapper_sink"]["receiver_type"], "CommandRunner")
         self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
 
+    def test_dependency_factory_return_type_disambiguates_receiver(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "app.py").write_text(
+                "class CommandRunner:\n"
+                "    def execute(self, command):\n"
+                "        return os.system(command)\n\n"
+                "class QueryRunner:\n"
+                "    def execute(self, query):\n"
+                "        return database.execute(query)\n\n"
+                "def get_runner() -> CommandRunner:\n"
+                "    return CommandRunner()\n\n"
+                "@app.post('/run')\n"
+                "def run(user_command, runner = Depends(get_runner)):\n"
+                "    return runner.execute(user_command)\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+
+        wrapper = next(item for item in index["sinks"] if item.get("wrapper_sink"))
+        self.assertEqual(wrapper["receiver_type"], "CommandRunner")
+        self.assertEqual(wrapper["wrapper_sink"]["inner_callee"], "os.system")
+
+    def test_callgraph_context_is_saved_with_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dataset = root / "dataset"
+            dataset.mkdir()
+            source = dataset / "app.py"
+            source.write_text("def run(value):\n    return sink(value)\n", encoding="utf-8")
+            graph = root / "callgraph.json"
+            graph.write_text(json.dumps({
+                "nodes": {"source": {"funcDef": {}}, "target": {"fullName": "dynamic.run"}},
+                "edges": {"edge": {"sourceNodeId": "source", "targetNodeId": "target", "callSite": {"loc": {"sourcefile": str(source), "start": {"line": 2}}}}},
+            }))
+            index = index_endpoint_candidates(dataset, callgraph_path=graph)
+
+        self.assertTrue(index["callgraph_context"]["available"])
+        self.assertEqual(index["callgraph_context"]["symbolic_calls"][0]["file"], "app.py")
+
     def test_baseline_feedback_and_case_binding(self):
         feedback = baseline_match_feedback({
             "entryPointCount": 1, "markedSourceCount": 0, "matchedSinkCount": 2,
