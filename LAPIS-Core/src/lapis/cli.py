@@ -1348,6 +1348,16 @@ def _dataset_line(dataset_dir: Path, relative_file: str, line: int, label: str) 
     return {"label": label, "file": relative_file, "line": line, "code": code}
 
 
+def _sink_owner_class(module: ast.Module, line: int) -> str | None:
+    owners = [
+        node for node in ast.walk(module)
+        if isinstance(node, ast.ClassDef) and node.lineno <= line <= getattr(node, "end_lineno", line)
+    ]
+    if not owners:
+        return None
+    return min(owners, key=lambda node: getattr(node, "end_lineno", line) - node.lineno).name
+
+
 def build_evidence(
     case_path: Path,
     out_path: Path,
@@ -1372,7 +1382,7 @@ def build_evidence(
     if sink_path:
         try:
             sink_module, _ = _parse_python(sink_path)
-            sink_owner = _enclosing_class_name(sink_module, int(case["sink"].get("line") or 0))
+            sink_owner = _sink_owner_class(sink_module, int(case["sink"].get("line") or 0))
         except (OSError, SyntaxError, UnicodeError):
             pass
     structure["factory_resolved_targets"] = [
