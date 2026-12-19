@@ -1093,7 +1093,7 @@ def baseline_repair_action(feedback: dict[str, Any] | None) -> str:
 
 
 def apply_frozen_rule_to_case(case: dict[str, Any], freeze: dict[str, Any], rule_path: Path, case_dir: Path) -> dict[str, Any]:
-    """Bind one accepted frozen endpoint rule to an E2E case without manifest endpoints."""
+    """Bind a rule while preserving frozen manifest endpoints for evaluation."""
 
     rules = freeze.get("rules") or []
     if freeze.get("status") != "accepted" or len(rules) != 1:
@@ -1102,16 +1102,29 @@ def apply_frozen_rule_to_case(case: dict[str, Any], freeze: dict[str, Any], rule
     source, sink, entry = selected["source"], selected["sink"], selected["entrypoint"]
     updated = dict(case)
     updated["rule_file"] = Path(os.path.relpath(rule_path.resolve(), case_dir.resolve())).as_posix()
-    updated["source"] = {
+    # Generated endpoints are analysis configuration, not replacement ground
+    # truth. Overwriting case.source/sink made a wrong rule self-validating:
+    # trace validation compared a finding to LLM-generated endpoints instead
+    # of the benchmark's frozen manifest endpoints.
+    updated["generated_endpoints"] = {
+        "source": {
         "file": source["file"], "line": source["line"],
         "symbol": source.get("symbol") or source.get("callee") or source["position"],
         "function": source["function"], "expr": source.get("evidence") or "",
-    }
-    updated["sink"] = {
+        },
+        "sink": {
         "file": sink["file"], "line": sink["line"], "callee": sink["callee"],
         "argument": sink["argument"], "function": sink["function"], "expr": sink["evidence"],
         "position": sink["position"],
+        },
     }
+    # Ad-hoc endpoint-generation cases have no frozen manifest anchors; keep
+    # their legacy behavior while benchmark-promoted cases retain their source
+    # and sink for trace evaluation.
+    if not updated.get("source"):
+        updated["source"] = dict(updated["generated_endpoints"]["source"])
+    if not updated.get("sink"):
+        updated["sink"] = dict(updated["generated_endpoints"]["sink"])
     updated["analysis_scope"] = {
         "source_files": [source["file"]], "sink_files": [sink["file"]],
         "functions_of_interest": [entry["function"], source["function"], sink["function"]],
