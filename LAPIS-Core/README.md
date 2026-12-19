@@ -40,6 +40,33 @@ chain,item05,mismatch
 - 失败归因支持批次 benchmark_suite_report.json 和复测 summary.json，按原目录读取单例报告。signals 只汇总明确未通过案例的可重叠信号，cases 保留通过案例的中间状态。端点不一致不代表人工标注一定错误。
 - 消融输出同名 Markdown 表格和 SVG 图。A 为 predictions，B 为 second。只比较双方明确判定且真值已知的样本。gained 和 lost 分别统计由错转对、由对转错。结合 excluded 和各组 coverage 判断选择偏差。
 
+## 自动端点规则实验
+
+生成并冻结项目级入口、Source 和 Sink 规则：
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis generate-endpoint-rules \
+  --dataset /path/to/python/project \
+  --out-dir results/endpoint-rules \
+  --generator-model deepseek-chat \
+  --reviewer-model deepseek-chat
+```
+
+正式 benchmark 可使用自动端点规则替换 manifest 规则，并在入口、Source 或 Sink 命中为零时进行一次反馈修订：
+
+```bash
+PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-suite \
+  --benchmarks-root LAPIS-Experiments/benchmarks \
+  --category propagation_gap \
+  --out-dir LAPIS-Experiments/reports/auto-endpoints \
+  --tool-dir LAPIS-Tool \
+  --uast-sdk-path external-tools/YASA-Engine-upstream/uast4py-linux-amd64 \
+  --llm-auto --auto-endpoint-rules \
+  --endpoint-baseline-retries 1
+```
+
+自动生成阶段不读取 manifest 端点或目标 CVE oracle。生成规则可能对应项目中另一条语义合理的漏洞路径，因此必须冻结后再运行 `evaluate-frozen-suite`。最终 finding 不能代替端点链匹配评价。
+
 Planned modules:
 
 ```text

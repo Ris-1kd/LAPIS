@@ -5,7 +5,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from lapis.endpoint_rules import generate_endpoint_rules, index_endpoint_candidates
+from lapis.endpoint_rules import (
+    _compile_yasa_rules,
+    apply_frozen_rule_to_case,
+    baseline_match_feedback,
+    generate_endpoint_rules,
+    index_endpoint_candidates,
+)
 
 
 class EndpointRuleTests(unittest.TestCase):
@@ -76,6 +82,57 @@ class EndpointRuleTests(unittest.TestCase):
             index = index_endpoint_candidates(dataset)
 
         self.assertTrue(index["sinks"][0]["argument_is_constant"])
+
+    def test_registration_call_and_receiver_sink_are_indexed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dataset = Path(tmp)
+            (dataset / "app.py").write_text(
+                "def read_file(path):\n"
+                "    return Path(path).open()\n\n"
+                "app.add_url_rule('/read', view_func=read_file)\n",
+                encoding="utf-8",
+            )
+            index = index_endpoint_candidates(dataset)
+
+        self.assertEqual(index["entrypoints"][0]["function"], "read_file")
+        self.assertTrue(index["entrypoints"][0]["registered_by_call"])
+        self.assertEqual(index["sinks"][0]["position"], "receiver.constructor.arg0")
+        self.assertTrue(index["sinks"][0]["include_receiver"])
+        compiled = _compile_yasa_rules([{
+            "rule_id": "receiver-rule", "threat_kind": "path_traversal",
+            "entrypoint": index["entrypoints"][0], "source": index["sources"][0],
+            "sink": index["sinks"][0],
+        }])
+        sink_rule = compiled[0]["sinks"]["FuncCallTaintSink"][0]
+        self.assertTrue(sink_rule["includeReceiver"])
+        self.assertEqual(sink_rule["args"], [])
+
+    def test_baseline_feedback_and_case_binding(self):
+        feedback = baseline_match_feedback({
+            "entryPointCount": 1, "markedSourceCount": 0, "matchedSinkCount": 2,
+        })
+        self.assertEqual(feedback["missing_roles"], ["sources"])
+        self.assertIsNone(baseline_match_feedback({
+            "entryPointCount": 1, "markedSourceCount": 1, "matchedSinkCount": 1,
+        }))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rule_path = root / "rules.json"
+            rule_path.write_text("[]", encoding="utf-8")
+            freeze = {
+                "status": "accepted",
+                "rules": [{
+                    "rule_id": "rule-1", "threat_kind": "path_traversal",
+                    "entrypoint": {"file": "api.py", "line": 1, "function": "download"},
+                    "source": {"file": "api.py", "line": 1, "function": "download", "symbol": "path", "position": "parameter.path", "evidence": "path"},
+                    "sink": {"file": "api.py", "line": 2, "function": "download", "callee": "open", "argument": "path", "position": "argument.arg0", "evidence": "open(path)"},
+                }],
+            }
+            case = apply_frozen_rule_to_case({"dataset_dir": "dataset"}, freeze, rule_path, root)
+
+        self.assertEqual(case["source"]["symbol"], "path")
+        self.assertEqual(case["sink"]["callee"], "open")
+        self.assertEqual(case["analysis_scope"]["scope_source"], "oracle_blind_endpoint_generation")
 
 
 if __name__ == "__main__":

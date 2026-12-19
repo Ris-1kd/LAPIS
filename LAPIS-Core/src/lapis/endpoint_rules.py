@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,11 @@ SOURCE_CALLS = {
 }
 
 ENTRY_DECORATORS = {"route", "get", "post", "put", "delete", "patch", "command", "task", "callback"}
+ENTRY_REGISTRATIONS = {
+    "add_url_rule", "path", "re_path", "register", "register_handler",
+    "add_handler", "subscribe", "on", "set_defaults",
+}
+ENTRY_KEYWORDS = {"view_func", "view", "handler", "callback", "func", "endpoint"}
 
 GENERATOR_PROMPT = """You are LLM-A. Select endpoint rules only from the supplied candidate IDs.
 Use the generic vulnerability and framework background. Do not infer target CVE facts.
@@ -78,6 +84,23 @@ def _sink_spec(callee: str) -> tuple[str, int] | None:
     return None
 
 
+def _registered_function_names(module: ast.Module) -> set[str]:
+    """Collect callback names from common framework registration calls."""
+
+    names = set()
+    for call in [node for node in ast.walk(module) if isinstance(node, ast.Call)]:
+        callee = _call_name(call.func).rsplit(".", 1)[-1]
+        if callee not in ENTRY_REGISTRATIONS:
+            continue
+        for keyword in call.keywords:
+            if keyword.arg in ENTRY_KEYWORDS and isinstance(keyword.value, (ast.Name, ast.Attribute)):
+                names.add(_call_name(keyword.value).rsplit(".", 1)[-1])
+        for argument in call.args:
+            if isinstance(argument, (ast.Name, ast.Attribute)):
+                names.add(_call_name(argument).rsplit(".", 1)[-1])
+    return names
+
+
 def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[str, Any]:
     """Build deterministic entrypoint, source, and sink candidates from Python ASTs."""
 
@@ -91,12 +114,22 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
             module = ast.parse(text)
         except (OSError, SyntaxError, ValueError):
             continue
+        registered_names = _registered_function_names(module)
+        sink_bearing_functions = set()
+        for call in [node for node in ast.walk(module) if isinstance(node, ast.Call)]:
+            if _sink_spec(_call_name(call.func)) is None:
+                continue
+            owner = _enclosing_function(module, call.lineno)
+            if owner is not None:
+                sink_bearing_functions.add(owner.name)
         entry_functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
         for function in [node for node in ast.walk(module) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]:
             decorators = [_call_name(item).rsplit(".", 1)[-1] for item in function.decorator_list]
             registered = any(name in ENTRY_DECORATORS for name in decorators)
             conventional = function.name in {"main", "cli", "handle", "handler", "run"}
-            if not (registered or conventional):
+            registered_by_call = function.name in registered_names
+            security_api = not function.name.startswith("_") and function.name in sink_bearing_functions
+            if not (registered or registered_by_call or conventional or security_api):
                 continue
             evidence = _segment(text, function.decorator_list[0]) if function.decorator_list else f"def {function.name}"
             entry_id = _candidate_id("entry", relative, function.lineno, function.name)
@@ -104,7 +137,12 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
                 "id": entry_id, "file": relative, "line": function.lineno,
                 "end_line": getattr(function, "end_lineno", function.lineno),
                 "function": function.name, "async": isinstance(function, ast.AsyncFunctionDef),
-                "registration_evidence": evidence, "decorators": decorators,
+                "registration_evidence": (
+                    "public function containing a security-sensitive call" if security_api
+                    else evidence if not registered_by_call else "framework registration call"
+                ),
+                "decorators": decorators, "registered_by_call": registered_by_call,
+                "security_api": security_api,
             })
             entry_functions.append(function)
             for argument in [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]:
@@ -132,14 +170,28 @@ def index_endpoint_candidates(dataset_dir: Path, max_files: int = 2000) -> dict[
             if spec is None:
                 continue
             threat, argument_index = spec
-            if argument_index >= len(call.args):
+            position = f"argument.arg{argument_index}"
+            match_callee = callee
+            include_receiver = False
+            if argument_index < len(call.args):
+                argument = call.args[argument_index]
+            elif (
+                isinstance(call.func, ast.Attribute)
+                and isinstance(call.func.value, ast.Call)
+                and call.func.value.args
+                and call.func.attr in {"open", "read_text", "read_bytes", "write_text", "write_bytes"}
+            ):
+                argument = call.func.value.args[0]
+                position = "receiver.constructor.arg0"
+                include_receiver = True
+            else:
                 continue
-            argument = call.args[argument_index]
             candidates["sinks"].append({
-                "id": _candidate_id("sink", relative, call.lineno, f"argument.arg{argument_index}"),
+                "id": _candidate_id("sink", relative, call.lineno, position),
                 "file": relative, "line": call.lineno, "function": function_name,
                 "callee": callee, "threat_kind": threat,
-                "position": f"argument.arg{argument_index}", "argument_index": argument_index,
+                "position": position, "argument_index": argument_index,
+                "include_receiver": include_receiver, "match_callee": match_callee,
                 "argument": _segment(text, argument), "evidence": _segment(text, call),
                 "argument_is_constant": isinstance(argument, ast.Constant),
             })
@@ -233,6 +285,7 @@ def _compile_yasa_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "sources": sources,
             "sinks": {"FuncCallTaintSink": [{
                 "fsig": sink["callee"], "args": [str(sink["argument_index"])],
+                **({"includeReceiver": True, "args": []} if sink.get("include_receiver") else {}),
                 "scopeFile": "/" + sink["file"], "scopeFunc": sink["function"],
                 "locStart": sink["line"], "locEnd": sink["line"],
                 "attribute": f"oracle-blind {rule['threat_kind']} sink",
@@ -249,6 +302,9 @@ def generate_endpoint_rules(
     reviewer_config: LLMConfig,
     max_attempts: int = 3,
     max_files: int = 2000,
+    initial_feedback: dict[str, Any] | None = None,
+    previous_rules: list[dict[str, Any]] | None = None,
+    single_rule: bool = False,
 ) -> Path:
     """Generate, independently review, freeze, and compile endpoint rules."""
 
@@ -257,17 +313,21 @@ def generate_endpoint_rules(
     index = index_endpoint_candidates(dataset_dir, max_files=max_files)
     knowledge = bundle()
     (out / "candidates.json").write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    feedback: dict[str, Any] | None = None
+    feedback: dict[str, Any] | None = initial_feedback
     previous_fingerprint = None
     accepted_rules: list[dict[str, Any]] | None = None
     for attempt in range(1, max_attempts + 1):
         prompt = GENERATOR_PROMPT + "\n\n" + json.dumps({
             "knowledge": knowledge, "candidates": index,
             "previous_review": feedback,
+            "previous_rules": previous_rules or [],
+            "selection_constraint": "return exactly one best-supported rule" if single_rule else "return all supported rules",
         }, ensure_ascii=False)
         raw = chat_text(prompt, generator_config)
         response = extract_json_object(raw)
         rules = _validate_rules(response, index)
+        if single_rule and len(rules) != 1:
+            raise ValueError("benchmark endpoint generation requires exactly one rule")
         fingerprint = hashlib.sha256(json.dumps(rules, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         write_llm_artifacts(out / f"rules.attempt-{attempt}.json", {"rules": rules, "fingerprint": fingerprint}, raw)
         if fingerprint == previous_fingerprint:
@@ -292,6 +352,7 @@ def generate_endpoint_rules(
         "knowledge_sha256": knowledge["sha256"],
         "rules": accepted_rules or [],
         "final_review": feedback,
+        "runtime_feedback": initial_feedback,
     }
     freeze_path = out / "frozen_rules.json"
     freeze_path.write_text(json.dumps(freeze, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -302,6 +363,61 @@ def generate_endpoint_rules(
             encoding="utf-8",
         )
     return freeze_path
+
+
+def baseline_match_feedback(summary: dict[str, Any]) -> dict[str, Any] | None:
+    """Create bounded endpoint revision feedback from YASA baseline counters."""
+
+    counts = {
+        "entrypoints": int(summary.get("entryPointCount", 0) or 0),
+        "sources": int(summary.get("markedSourceCount", 0) or 0),
+        "sinks": int(summary.get("matchedSinkCount", 0) or 0),
+    }
+    missing = [name for name, count in counts.items() if count == 0]
+    if not missing:
+        return None
+    return {
+        "status": "baseline_endpoint_mismatch",
+        "counts": counts,
+        "missing_roles": missing,
+        "revision_constraints": [
+            "Preserve endpoint items whose role has a nonzero match count.",
+            "For zero-count roles, select a candidate with exact staged path, function, and supported position.",
+            "Do not use target CVE information or candidates outside the supplied index.",
+        ],
+    }
+
+
+def apply_frozen_rule_to_case(case: dict[str, Any], freeze: dict[str, Any], rule_path: Path, case_dir: Path) -> dict[str, Any]:
+    """Bind one accepted frozen endpoint rule to an E2E case without manifest endpoints."""
+
+    rules = freeze.get("rules") or []
+    if freeze.get("status") != "accepted" or len(rules) != 1:
+        raise ValueError("accepted single frozen endpoint rule required")
+    selected = rules[0]
+    source, sink, entry = selected["source"], selected["sink"], selected["entrypoint"]
+    updated = dict(case)
+    updated["rule_file"] = Path(os.path.relpath(rule_path.resolve(), case_dir.resolve())).as_posix()
+    updated["source"] = {
+        "file": source["file"], "line": source["line"],
+        "symbol": source.get("symbol") or source.get("callee") or source["position"],
+        "function": source["function"], "expr": source.get("evidence") or "",
+    }
+    updated["sink"] = {
+        "file": sink["file"], "line": sink["line"], "callee": sink["callee"],
+        "argument": sink["argument"], "function": sink["function"], "expr": sink["evidence"],
+        "position": sink["position"],
+    }
+    updated["analysis_scope"] = {
+        "source_files": [source["file"]], "sink_files": [sink["file"]],
+        "functions_of_interest": [entry["function"], source["function"], sink["function"]],
+        "manifest_entrypoint": entry["function"], "scope_source": "oracle_blind_endpoint_generation",
+    }
+    updated["endpoint_rule_generation"] = {
+        "status": "accepted", "rule_id": selected["rule_id"],
+        "threat_kind": selected["threat_kind"], "oracle_accessed": False,
+    }
+    return updated
 
 
 def register(subparsers: Any) -> None:

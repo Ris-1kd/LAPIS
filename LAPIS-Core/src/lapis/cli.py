@@ -1738,6 +1738,13 @@ def main() -> None:
         help="Skip cases with an existing end_to_end_report.json in out-dir",
     )
     benchmark_suite_cmd.add_argument("--llm-auto", action="store_true")
+    benchmark_suite_cmd.add_argument(
+        "--auto-endpoint-rules", action="store_true",
+        help="Generate oracle-blind endpoint rules before the preparation baseline",
+    )
+    benchmark_suite_cmd.add_argument("--endpoint-rule-attempts", default=3, type=int)
+    benchmark_suite_cmd.add_argument("--endpoint-max-files", default=2000, type=int)
+    benchmark_suite_cmd.add_argument("--endpoint-baseline-retries", default=1, type=int)
     _add_llm_args(benchmark_suite_cmd, max_tokens=16000)
 
     llm_smoke_cmd = subparsers.add_parser(
@@ -2246,6 +2253,8 @@ def main() -> None:
         print(f"wrote={wrapper_path}")
     elif args.command == "run-benchmark-suite":
         llm_config = _llm_config_from_args(args) if args.llm_auto else None
+        if args.auto_endpoint_rules and llm_config is None:
+            parser.error("--auto-endpoint-rules requires --llm-auto")
         suite_rows = []
         # The benchmark tree contains one _TEMPLATE_CASE per repair family.
         # Templates are authoring aids, not runnable datasets and must not
@@ -2270,6 +2279,26 @@ def main() -> None:
             try:
                 case_path, checker_id = promote_benchmark_manifest(benchmark, case_dir)
                 case = _load_json(case_path)
+                endpoint_freeze = None
+                endpoint_round = 0
+                if args.auto_endpoint_rules:
+                    endpoint_round = 1
+                    endpoint_dir = args.out_dir.resolve() / "endpoint-rules" / case_id / f"round-{endpoint_round}"
+                    endpoint_freeze_path = endpoint_rules.generate_endpoint_rules(
+                        (case_path.parent / str(case["dataset_dir"])).resolve(),
+                        endpoint_dir,
+                        llm_config,
+                        llm_config,
+                        max_attempts=max(1, args.endpoint_rule_attempts),
+                        max_files=max(1, args.endpoint_max_files),
+                        single_rule=True,
+                    )
+                    endpoint_freeze = _load_json(endpoint_freeze_path)
+                    case = endpoint_rules.apply_frozen_rule_to_case(
+                        case, endpoint_freeze, endpoint_dir / "yasa-rules.json", case_path.parent
+                    )
+                    case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    checker_id = "taint_flow_python_input"
                 baseline_dir = args.out_dir.resolve() / "runs" / case_id / "preparation"
                 baseline = run_yasa_case(
                     tool_dir=args.tool_dir,
@@ -2282,6 +2311,41 @@ def main() -> None:
                     dump_cg=True,
                 )
                 baseline_summary = baseline_dir / "baseline" / "scan_summary.json"
+                for retry in range(1, max(0, args.endpoint_baseline_retries) + 1):
+                    if not args.auto_endpoint_rules or not baseline_summary.exists():
+                        break
+                    endpoint_feedback = endpoint_rules.baseline_match_feedback(_load_json(baseline_summary))
+                    if endpoint_feedback is None:
+                        break
+                    endpoint_round += 1
+                    endpoint_dir = args.out_dir.resolve() / "endpoint-rules" / case_id / f"round-{endpoint_round}"
+                    endpoint_freeze_path = endpoint_rules.generate_endpoint_rules(
+                        (case_path.parent / str(case["dataset_dir"])).resolve(),
+                        endpoint_dir,
+                        llm_config,
+                        llm_config,
+                        max_attempts=max(1, args.endpoint_rule_attempts),
+                        max_files=max(1, args.endpoint_max_files),
+                        initial_feedback=endpoint_feedback,
+                        previous_rules=(endpoint_freeze or {}).get("rules") or [],
+                        single_rule=True,
+                    )
+                    endpoint_freeze = _load_json(endpoint_freeze_path)
+                    case = endpoint_rules.apply_frozen_rule_to_case(
+                        case, endpoint_freeze, endpoint_dir / "yasa-rules.json", case_path.parent
+                    )
+                    case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    baseline = run_yasa_case(
+                        tool_dir=args.tool_dir,
+                        case_path=case_path,
+                        out_dir=baseline_dir,
+                        uast_sdk_path=args.uast_sdk_path,
+                        label=f"baseline-endpoint-refined-{retry}",
+                        timeout_seconds=args.timeout_seconds,
+                        checker_ids=checker_id,
+                        dump_cg=True,
+                    )
+                    baseline_summary = baseline_dir / f"baseline-endpoint-refined-{retry}" / "scan_summary.json"
                 if baseline_summary.exists():
                     case["baseline_summary"] = _relative_case_path(baseline_summary, case_path.parent)
                     case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
