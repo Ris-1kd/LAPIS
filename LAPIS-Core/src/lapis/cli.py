@@ -489,6 +489,28 @@ def _connectivity_candidates_from_scoped(
                         }
                     )
             if sink_defs:
+                # For ``self.method`` dispatch, prefer an override whose
+                # module is actually imported by the caller and whose class
+                # inherits the caller's owner. This is static factory/registry
+                # evidence, not a same-name guess.
+                if callee.startswith("self.") and call.get("owner_class"):
+                    owner = str(call.get("owner_class"))
+                    imported = {
+                        Path(str(item.get("module") or "")).name
+                        for item in (scoped.get("imports") or [])
+                        if str(item.get("file") or "") == str(call.get("file") or "")
+                    }
+                    class_by_name = {str(item.get("name") or ""): item for item in (scoped.get("classes") or [])}
+                    compatible = []
+                    for definition in sink_defs:
+                        child = str(definition.get("owner_class") or "")
+                        cls = class_by_name.get(child) or {}
+                        base_names = {str(base).rsplit(".", 1)[-1] for base in (cls.get("bases") or [])}
+                        module = Path(str(definition.get("file") or "")).stem
+                        if owner in base_names and module in imported:
+                            compatible.append(definition)
+                    if len(compatible) == 1:
+                        sink_defs = compatible
                 candidates.append(
                     {
                         "kind": "receiver_method_call_to_sink_reaching_definition",
