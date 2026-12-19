@@ -880,17 +880,21 @@ def _review_rules(
         raise ValueError("LLM-B response must contain reviews")
     expected = {rule["rule_id"] for rule in rules}
     by_id = {}
+    invalid_reviews = []
     for review in reviews:
         if not isinstance(review, dict) or review.get("rule_id") not in expected or review.get("rule_id") in by_id:
-            raise ValueError("invalid endpoint-rule review ID")
+            invalid_reviews.append(review)
+            continue
         if review.get("verdict") not in {"supported", "contradicted", "unknown"}:
-            raise ValueError("invalid endpoint-rule review verdict")
+            invalid_reviews.append(review)
+            continue
         if not isinstance(review.get("evidence_refs"), list) or not isinstance(review.get("revision_constraints"), list):
-            raise ValueError("incomplete endpoint-rule review")
+            invalid_reviews.append(review)
+            continue
         by_id[review["rule_id"]] = review
     missing = sorted(expected - by_id.keys())
-    status = "accepted" if not missing and all(item.get("verdict") == "supported" for item in by_id.values()) else "needs_revision"
-    return {"status": status, "reviews": [by_id[key] for key in sorted(by_id)], "missing_rule_ids": missing, "raw": raw}
+    status = "accepted" if not missing and not invalid_reviews and all(item.get("verdict") == "supported" for item in by_id.values()) else "needs_revision"
+    return {"status": status, "reviews": [by_id[key] for key in sorted(by_id)], "missing_rule_ids": missing, "invalid_reviews": invalid_reviews, "raw": raw}
 
 
 def _select_cve_pair(
