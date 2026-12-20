@@ -1503,7 +1503,16 @@ def _manifest_case_file(value: str, source_dir: Path, benchmark_dir: Path | None
     # benchmarks (for example source=pymysql/... and poc=poc/...). Resolve
     # those paths without pretending they are part of the package snapshot.
     if benchmark_dir is not None:
-        poc_relative = Path(*path.parts[1:]) if path.parts and path.parts[0] == poc_dir else path
+        poc_parts = Path(poc_dir).parts
+        path_parts = path.parts
+        if path_parts[: len(poc_parts)] == poc_parts:
+            poc_relative = Path(*path_parts[len(poc_parts) :])
+        elif path_parts and path_parts[0] == Path(poc_dir).name:
+            # Some manifests keep PoCs under a nested directory such as
+            # dataset/poc while recording the anchor as poc/<file>.
+            poc_relative = Path(*path_parts[1:])
+        else:
+            poc_relative = path
         poc_path = benchmark_dir / poc_dir / poc_relative
         if poc_path.exists():
             return str(Path(poc_dir) / poc_relative)
@@ -2456,7 +2465,7 @@ def main() -> None:
         case = _load_json(case_path)
         case["baseline_summary"] = _relative_case_path(baseline_summary, case_path.parent)
         case_path.write_text(json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        if baseline.get("result") != "finding":
+        if baseline.get("result") != "finding" and baseline_summary.is_file():
             build_evidence(case_path, args.case_dir / "evidence" / "evidence_pack.json")
         llm_config = _llm_config_from_args(args) if args.llm_auto else None
         report = run_end_to_end_case(

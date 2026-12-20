@@ -35,8 +35,8 @@ def candidate_gate(*, source=True, sink=True, candidate=False, rooted=False, pro
 
 
 class PipelineCategoryTests(unittest.TestCase):
-    def test_unrooted_call_candidate_does_not_block_propagation_ctpc(self):
-        self.assertTrue(_ctpc_static_gate({
+    def test_ctpc_static_gate_requires_proven_complete_corridor(self):
+        self.assertFalse(_ctpc_static_gate({
             "predicted_gap_type": "propagation_gap",
             "evidence_features": {
                 "source_hit": True, "sink_hit": True, "call_context_reachable": True,
@@ -45,20 +45,34 @@ class PipelineCategoryTests(unittest.TestCase):
                 "path_relevant_symbolic_callee": False,
             },
         }))
+        self.assertTrue(_ctpc_static_gate({
+            "predicted_gap_type": "propagation_gap",
+            "evidence_features": {
+                "source_hit": True, "sink_hit": True,
+                "callgraph_path_proven": True,
+                "callgraph_complete_for_taint_path": True,
+            },
+        }))
         self.assertFalse(_ctpc_static_gate({
             "predicted_gap_type": "propagation_gap",
             "evidence_features": {
                 "source_hit": True, "sink_hit": True, "call_context_reachable": True,
+                "callgraph_path_proven": False,
                 "source_rooted_connectivity_candidate": True,
             },
         }))
 
-    def test_four_category_diagnosis(self):
+    def test_baseline_finding_and_proven_propagation_categories(self):
         cases = {
             "no_gap_control": candidate_gate(reported=True),
-            "connectivity_gap": candidate_gate(candidate=True, rooted=True),
-            "propagation_gap": candidate_gate(propagation=True),
-            "mixed_case": candidate_gate(candidate=True, rooted=True, propagation=True),
+            "propagation_gap": {
+                **candidate_gate(propagation=True),
+                "callgraph_corridor": {
+                    "available": True, "anchors_resolved": True, "path_exists": True,
+                    "source_node_count": 1, "sink_node_count": 1,
+                    "source_frontier_dangling_count": 0,
+                },
+            },
         }
         for expected, gate in cases.items():
             with self.subTest(expected=expected):

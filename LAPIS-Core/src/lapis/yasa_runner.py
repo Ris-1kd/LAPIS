@@ -895,7 +895,11 @@ def _build_yasa_command(
     command = [
         "timeout",
         f"{timeout_seconds}s",
-        "npx",
+        # Loading tsx through Node avoids the tsx CLI's temporary IPC socket.
+        # The CLI socket cannot be created in some restricted runners, while
+        # Node's native --import hook loads the same TypeScript entrypoint.
+        "node",
+        "--import",
         "tsx",
         "src/main.ts",
         "--sourcePath",

@@ -705,12 +705,26 @@ def _extract_dynamic_factory_evidence(
     for file_path in sorted(dataset_dir.rglob("*.py")):
         try:
             file_text = file_path.read_text(encoding="utf-8")
+            if attribute_name not in file_text:
+                continue
             file_module = ast.parse(file_text)
         except (SyntaxError, UnicodeDecodeError):
             continue
         rel = str(file_path.relative_to(dataset_dir))
+        # Most call expressions cannot mention the observed dynamic attribute.
+        # Filter by source lines before extracting AST segments: get_source_segment
+        # splits the full module text on every invocation, which is costly for
+        # large repositories with thousands of call nodes.
+        attribute_lines = {
+            index
+            for index, source_line in enumerate(file_text.splitlines())
+            if attribute_name in source_line
+        }
         for call in ast.walk(file_module):
             if not isinstance(call, ast.Call):
+                continue
+            end_lineno = getattr(call, "end_lineno", call.lineno)
+            if not any(index in attribute_lines for index in range(call.lineno - 1, end_lineno)):
                 continue
             call_expr = _source_segment(file_text, call)
             if attribute_name not in call_expr:

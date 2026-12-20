@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -76,6 +78,165 @@ def _path_relevant_symbolic_callee(gate: dict[str, Any]) -> bool:
     return False
 
 
+def _source_function(case_path: str, source: dict[str, Any]) -> str | None:
+    """Return the enclosing function for the configured source anchor."""
+
+    try:
+        case = load_json(Path(case_path))
+        dataset_dir = Path(str(case.get("dataset_dir") or "."))
+        source_file = Path(str(source.get("file") or ""))
+        if source_file.is_absolute():
+            source_file = source_file.relative_to(dataset_dir)
+        source_path = dataset_dir / source_file
+        module = ast.parse(source_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, SyntaxError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+    line = int(source.get("line") or 0)
+    functions = [
+        node for node in ast.walk(module)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.lineno <= line <= (getattr(node, "end_lineno", node.lineno) or node.lineno)
+    ]
+    if not functions:
+        return None
+    return min(
+        functions,
+        key=lambda node: (getattr(node, "end_lineno", node.lineno) or node.lineno) - node.lineno,
+    ).name
+
+
+def _candidate_is_source_rooted(gate: dict[str, Any], candidate: dict[str, Any]) -> bool:
+    """Find a source-linked sink candidate inside an explicitly open corridor.
+
+    Same-name definitions in a source function are not enough. The corridor
+    must report an unresolved anchor/path or source-frontier dangling edges,
+    and the callsite must consume a source-derived value (directly or through
+    a factory result used by a later source-derived call).
+    """
+
+    case_path = str(gate.get("case") or "")
+    if not case_path:
+        return False
+    try:
+        case = load_json(Path(case_path))
+    except (OSError, json.JSONDecodeError):
+        return False
+    corridor = gate.get("callgraph_corridor") or {}
+    if not corridor.get("available"):
+        return False
+    corridor_open = bool(
+        not corridor.get("anchors_resolved")
+        or corridor.get("path_exists") is False
+        or int(corridor.get("source_frontier_dangling_count", 0) or 0) > 0
+        or int(corridor.get("sink_node_count", 0) or 0) == 0
+    )
+    if not corridor_open:
+        return False
+    source = case.get("source") or {}
+    source_file = str(source.get("file") or "").lstrip("/")
+    callsite = candidate.get("boundary_callsite") or candidate.get("frontier_callsite") or {}
+    candidate_file = str(callsite.get("file") or "").lstrip("/")
+    if source_file.startswith("source/"):
+        source_file = source_file[len("source/") :]
+    if candidate_file.startswith("source/"):
+        candidate_file = candidate_file[len("source/") :]
+    if not source_file or candidate_file != source_file:
+        return False
+    function_name = _source_function(case_path, source)
+    if not function_name or callsite.get("function") != function_name:
+        return False
+    sink_reaching = any(
+        isinstance(definition, dict) and bool(definition.get("sink_path"))
+        for definition in (candidate.get("sink_reaching_definitions") or [])
+    )
+    if not sink_reaching:
+        return False
+
+    source_names = {str(source.get("symbol") or "")}
+    frontier = gate.get("source_forward_frontier") or {}
+    source_names.update(str(name) for name in (frontier.get("reached") or []))
+    source_names.discard("")
+
+    def referenced_names(values: Any) -> set[str]:
+        if isinstance(values, str):
+            return set(re.findall(r"\b[A-Za-z_]\w*\b", values))
+        if isinstance(values, list):
+            result: set[str] = set()
+            for value in values:
+                result.update(referenced_names(value))
+            return result
+        return set()
+
+    candidate_args = (callsite.get("args") or [])
+    if source_names.intersection(referenced_names(candidate_args)):
+        return True
+
+    # Dynamic factories often create a callback-bearing object before the
+    # source value is supplied. Accept that relation only when the factory's
+    # result is later called with a source-derived value in the same function.
+    try:
+        case_data = load_json(Path(case_path))
+        dataset_dir = Path(str(case_data.get("dataset_dir") or "."))
+        source_path = dataset_dir / source_file
+        module = ast.parse(source_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, SyntaxError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    enclosing = [
+        node for node in ast.walk(module)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == function_name
+        and node.lineno <= int(source.get("line") or 0)
+        <= (getattr(node, "end_lineno", node.lineno) or node.lineno)
+    ]
+    if not enclosing:
+        return False
+    function = min(
+        enclosing,
+        key=lambda node: (getattr(node, "end_lineno", node.lineno) or node.lineno) - node.lineno,
+    )
+    call_line = int(callsite.get("line") or 0)
+    calls = [
+        node for node in ast.walk(function)
+        if isinstance(node, ast.Call) and node.lineno == call_line
+    ]
+    if not calls:
+        return False
+    parents: dict[ast.AST, ast.AST] = {
+        child: parent for parent in ast.walk(function) for child in ast.iter_child_nodes(parent)
+    }
+    assigned_names: set[str] = set()
+    for call in calls:
+        parent = parents.get(call)
+        while parent is not None and parent is not function:
+            if isinstance(parent, ast.Assign) and parent.value is call:
+                assigned_names.update(
+                    node.id for target in parent.targets for node in ast.walk(target)
+                    if isinstance(node, ast.Name)
+                )
+                break
+            if isinstance(parent, ast.NamedExpr) and parent.value is call:
+                assigned_names.add(parent.target.id) if isinstance(parent.target, ast.Name) else None
+                break
+            parent = parents.get(parent)
+    if not assigned_names:
+        return False
+    for later_call in (node for node in ast.walk(function) if isinstance(node, ast.Call) and node.lineno > call_line):
+        func_names = {
+            node.id for node in ast.walk(later_call.func) if isinstance(node, ast.Name)
+        }
+        arg_names = {
+            node.id for arg in later_call.args for node in ast.walk(arg) if isinstance(node, ast.Name)
+        }
+        arg_names.update(
+            node.id for keyword in later_call.keywords for node in ast.walk(keyword.value)
+            if isinstance(node, ast.Name)
+        )
+        if assigned_names.intersection(func_names) and source_names.intersection(arg_names):
+            return True
+    return False
+
+
 def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     baseline = gate.get("baseline_status") or {}
     local = gate.get("local_structure_evidence") or {}
@@ -96,27 +257,41 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     corridor = gate.get("callgraph_corridor") or {}
     corridor_anchored = bool(corridor.get("available") and corridor.get("anchors_resolved"))
     corridor_path = corridor.get("path_exists") if corridor_anchored else None
+    corridor_path_proven = bool(
+        corridor_anchored
+        and corridor_path is True
+        and int(corridor.get("source_node_count", 0) or 0) > 0
+        and int(corridor.get("sink_node_count", 0) or 0) > 0
+        and int(corridor.get("source_frontier_dangling_count", 0) or 0) == 0
+    )
     corridor_break = bool(
         corridor_anchored
         and corridor_path is False
         and int(corridor.get("source_frontier_dangling_count", 0) or 0) > 0
     )
     source_rooted_connectivity = any(
-        isinstance(item, dict)
-        and (
-            item.get("kind") == "callgraph_symbolic_to_concrete_definition"
-            or (item.get("baseline_reachability") or {}).get("caller_reachable") is True
-        )
+        isinstance(item, dict) and _candidate_is_source_rooted(gate, item)
         for item in candidates
     )
     call_context_reachable = bool(corridor_path) if corridor_anchored else bool(
         baseline.get("call_context_reachable", baseline.get("call_context_related"))
     )
+    explicit_corridor_open = bool(
+        corridor.get("available") and not corridor_path_proven
+    )
+    baseline_path_supported = bool(
+        not corridor.get("available")
+        and baseline.get("source_hit")
+        and baseline.get("sink_hit")
+        and baseline.get("call_context_reachable", baseline.get("call_context_related"))
+        and not source_rooted_connectivity
+        and not path_relevant_symbolic
+    )
+    callgraph_path_supported = bool(corridor_path_proven or baseline_path_supported)
     callgraph_complete = bool(
         baseline.get("source_hit")
         and baseline.get("sink_hit")
-        and call_context_reachable
-        and not candidates
+        and callgraph_path_supported
         and not path_relevant_symbolic
         and not source_rooted_connectivity
     )
@@ -133,6 +308,13 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         "path_relevant_symbolic_callee": path_relevant_symbolic,
         "corridor_anchored": corridor_anchored,
         "corridor_path_exists": corridor_path,
+        "callgraph_path_proven": callgraph_path_supported,
+        "callgraph_path_support_basis": (
+            "anchored_corridor" if corridor_path_proven
+            else "baseline_context_without_source_rooted_gap" if baseline_path_supported
+            else "unproven"
+        ),
+        "explicit_corridor_open": explicit_corridor_open,
         "source_frontier_dangling": corridor_break,
         "callgraph_complete_for_taint_path": callgraph_complete,
         "forward_frontier_available": bool(frontier.get("available")),
@@ -148,12 +330,11 @@ def _score_evidence(features: dict[str, Any]) -> tuple[dict[str, int], list[str]
     connectivity = 0
     propagation = 0
     reasons: list[str] = []
-    candidate_count = int(features["local_connectivity_candidate_count"])
-    if candidate_count and not features["sink_hit"]:
+    if features.get("source_rooted_connectivity_candidate") and not features["sink_hit"]:
         connectivity += 4
-        reasons.append(f"{candidate_count} local call-edge candidate(s) were derived from scoped AST evidence")
+        reasons.append("a source-rooted call-edge candidate reaches a concrete sink-side definition")
     if (
-        candidate_count
+        features.get("source_rooted_connectivity_candidate")
         and features["source_hit"]
         and features["sink_hit"]
         and not features["complete_taint_path_found"]
@@ -163,16 +344,19 @@ def _score_evidence(features: dict[str, Any]) -> tuple[dict[str, int], list[str]
         )
     ):
         connectivity += 3
-        reasons.append(f"{candidate_count} local call-edge candidate(s) remain on an unresolved call context")
+        reasons.append("a source-rooted call-edge candidate remains on an unresolved call context")
     if features.get("source_rooted_connectivity_candidate"):
         connectivity += 3
-        reasons.append("a source-rooted symbolic callgraph edge has a concrete sink-reaching target definition")
-    if not features["sink_hit"] and features["symbolic_or_dangling_callee"]:
+        reasons.append("a source-rooted callsite has a concrete sink-reaching definition on an open corridor")
+    if features.get("source_frontier_dangling"):
         connectivity += 3
-        reasons.append("the final sink was not reached and the baseline call graph has a symbolic/dangling callee")
-    if not features["sink_hit"] and features["forward_frontier_available"]:
+        reasons.append("the anchored source frontier ends at a dangling callgraph edge")
+    if not features["sink_hit"] and features.get("source_rooted_connectivity_candidate"):
+        connectivity += 3
+        reasons.append("the final sink was not reached beyond a source-rooted unresolved call")
+    if not features["sink_hit"] and features.get("source_rooted_connectivity_candidate") and features["forward_frontier_available"]:
         connectivity += 1
-        reasons.append("the source-forward slice stops before the configured final sink")
+        reasons.append("the source-forward slice stops before the configured sink at a source-rooted candidate")
 
     propagation_kinds = features["propagation_structure_kinds"]
     if features["source_hit"] and features["sink_hit"] and propagation_kinds:
@@ -261,12 +445,11 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
         (
             features["symbolic_or_dangling_callee"]
             and not features["call_context_reachable"]
-            and features["local_connectivity_candidate_count"] > 0
+            and features.get("source_rooted_connectivity_candidate")
         )
         or features.get("source_rooted_connectivity_candidate", False)
         or features.get("path_relevant_symbolic_callee", False)
         or features.get("source_frontier_dangling", False)
-        or (not features["sink_hit"] and features["local_connectivity_candidate_count"] > 0)
     )
     # Generic forward/backward slices alone do not establish a second
     # propagation gap: every candidate_fn has those slices. Require an
@@ -291,6 +474,21 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             ],
         )
     if hard_connectivity and propagation and features["propagation_structure_kinds"]:
+        if not features.get("callgraph_path_proven"):
+            return _result(
+                "connectivity_gap",
+                scores=scores,
+                features=features,
+                confirmed_gap_type="connectivity_gap",
+                primary_gap="connectivity_gap",
+                secondary_gap=None,
+                next_step="run_ccec",
+                needs_post_ccec_rediagnosis=True,
+                rediagnosis_after="post_ccec_rerun",
+                reason=reasons + [
+                    "local propagation structures do not establish a propagation gap before the source-to-sink callgraph corridor is proven",
+                ],
+            )
         return _result(
             "mixed_case",
             scores=scores,
@@ -322,6 +520,20 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             ],
         )
     if propagation and not hard_connectivity:
+        if not features.get("callgraph_complete_for_taint_path"):
+            return _result(
+                "inconclusive",
+                scores=scores,
+                features=features,
+                confirmed_gap_type=None,
+                primary_gap=None,
+                secondary_gap=None,
+                next_step="defer",
+                needs_post_ccec_rediagnosis=False,
+                reason=reasons + [
+                    "CTPC is blocked because a complete source-to-sink callgraph corridor has not been proven",
+                ],
+            )
         return _result(
             "propagation_gap",
             scores=scores,
@@ -332,6 +544,20 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             next_step="run_ctpc",
             needs_post_ccec_rediagnosis=False,
             reason=reasons + ["Source and sink are reachable; unresolved evidence is limited to taint propagation"],
+        )
+    if not features["sink_hit"] and not hard_connectivity:
+        return _result(
+            "inconclusive",
+            scores=scores,
+            features=features,
+            confirmed_gap_type=None,
+            primary_gap=None,
+            secondary_gap=None,
+            next_step="defer",
+            needs_post_ccec_rediagnosis=False,
+            reason=reasons + [
+                "the sink was not observed, and there is no source-rooted call-edge candidate to distinguish connectivity from endpoint configuration",
+            ],
         )
     if connectivity:
         return _result(

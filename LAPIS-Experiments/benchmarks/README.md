@@ -106,6 +106,9 @@ is not the complete 100-dataset inventory.
 | `mixed_case` | `cve-2026-24486-python-multipart` | CCEC then CTPC | Candidates must be inferred from baseline facts. |
 | `mixed_case` | `cve-2025-55156-pyload` | CCEC then CTPC | CCEC exposes the receiver method body; CTPC closes tuple/generator/string propagation. |
 | `no_gap_control` | `cve-2023-4033-mlflow` | no repair | Correct-detection control; baseline YASA already reports the sink. |
+| `no_gap_control` | `cve-2025-67644-langgraph` | no repair | Baseline finding and expected source/sink trace both validate. |
+| `no_gap_control` | `cve-2026-44023-docling-core` | no repair | Baseline reports two findings; both traces match the expected endpoints. |
+| `no_gap_control` | `cve-2026-55403-datamodel-code-generator` | no repair | Baseline finding and expected source/sink trace both validate. |
 
 ## Upload Checklist
 

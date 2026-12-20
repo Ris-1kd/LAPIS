@@ -1,0 +1,544 @@
+{
+  "schema_version": "lapis.propagation_classification_recheck.v1",
+  "created_date": "2026-12-20",
+  "expected_category": "propagation_gap",
+  "case_count": 30,
+  "prediction_counts": {
+    "insufficient_baseline_evidence": 3,
+    "propagation_gap": 20,
+    "no_gap_control": 3,
+    "inconclusive": 2,
+    "unavailable": 2
+  },
+  "cases": [
+    {
+      "case_id": "cve-2024-36039-pymysql",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "insufficient_baseline_evidence",
+      "next_step": "repair_analysis_configuration",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false,
+      "reason": [
+        "configured source anchor exists but baseline did not mark it",
+        "source or entrypoint matching must be repaired before gap classification"
+      ]
+    },
+    {
+      "case_id": "cve-2025-1753-llama-index",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "insufficient_baseline_evidence",
+      "next_step": "repair_analysis_configuration",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false,
+      "reason": [
+        "configured source anchor exists but baseline did not mark it",
+        "source or entrypoint matching must be repaired before gap classification"
+      ]
+    },
+    {
+      "case_id": "cve-2025-51480-onnx",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2025-54381-bentoml",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "insufficient_baseline_evidence",
+      "next_step": "repair_analysis_configuration",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false,
+      "reason": [
+        "configured source anchor exists but baseline did not mark it",
+        "source or entrypoint matching must be repaired before gap classification"
+      ]
+    },
+    {
+      "case_id": "cve-2025-66040-spotipy",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 3
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2025-67511-cai",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2025-67644-langgraph",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "no_gap_control",
+      "next_step": "stop",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "baseline already produced a taint finding"
+      ]
+    },
+    {
+      "case_id": "cve-2025-67720-pyrofork",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2025-68477-langflow",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments, dict_comprehensions",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2025-6853-langchain-chatchat",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-23949-jaraco-context",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 3
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-24489-gakido",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-25580-pydantic-ai-slim",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "inconclusive",
+      "next_step": "defer",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false,
+      "reason": [
+        "the sink was not observed, and there is no source-rooted call-edge candidate to distinguish connectivity from endpoint configuration"
+      ]
+    },
+    {
+      "case_id": "cve-2026-33057-mesop",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 3
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-33155-deepdiff",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-39306-praisonai",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": null,
+      "next_step": "unavailable",
+      "reason": "no initial_evidence_gate.json (suite run errored before gate)"
+    },
+    {
+      "case_id": "cve-2026-41140-poetry",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 3
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-44023-docling-core",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "no_gap_control",
+      "next_step": "stop",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "baseline already produced a taint finding"
+      ]
+    },
+    {
+      "case_id": "cve-2026-44340-praisonai",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": null,
+      "next_step": "unavailable",
+      "reason": "no initial_evidence_gate.json (suite run errored before gate)"
+    },
+    {
+      "case_id": "cve-2026-4506-mindsql",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-45370-python-utcp",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-46345-compliance-trestle",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-46439-compliance-trestle",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-46606-glances",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-47708-stata-mcp",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-47731-ait-core",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-52830-fast-mcp-telegram",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    },
+    {
+      "case_id": "cve-2026-54785-gemini-bridge",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "inconclusive",
+      "next_step": "defer",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false,
+      "reason": [
+        "the sink was not observed, and there is no source-rooted call-edge candidate to distinguish connectivity from endpoint configuration"
+      ]
+    },
+    {
+      "case_id": "cve-2026-55403-datamodel-code-generator",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "no_gap_control",
+      "next_step": "stop",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "baseline already produced a taint finding"
+      ]
+    },
+    {
+      "case_id": "cve-2026-57516-ray",
+      "benchmark_category": "propagation_gap",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": true,
+      "callgraph_path_support_basis": "baseline_context_without_source_rooted_gap",
+      "callgraph_complete_for_taint_path": true,
+      "reason": [
+        "source and sink are observed with local propagation structures: assignments",
+        "forward and backward slices exist but no complete taint path was reported",
+        "Source and sink are reachable; unresolved evidence is limited to taint propagation"
+      ]
+    }
+  ]
+}

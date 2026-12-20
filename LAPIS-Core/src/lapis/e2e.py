@@ -1063,18 +1063,15 @@ def _runtime_requires_ctpc(
 
 
 def _ctpc_static_gate(diagnosis: dict[str, Any]) -> bool:
-    """Allow CTPC when the only remaining call candidates are not path-rooted."""
+    """Allow CTPC only after a complete source-to-sink callgraph path is proven."""
 
     features = diagnosis.get("evidence_features") or {}
-    if features.get("callgraph_complete_for_taint_path"):
-        return True
     return bool(
         diagnosis.get("predicted_gap_type") == "propagation_gap"
         and features.get("source_hit")
         and features.get("sink_hit")
-        and features.get("call_context_reachable")
-        and not features.get("source_rooted_connectivity_candidate")
-        and not features.get("path_relevant_symbolic_callee")
+        and features.get("callgraph_path_proven")
+        and features.get("callgraph_complete_for_taint_path")
     )
 
 

@@ -1,0 +1,259 @@
+{
+  "schema_version": "lapis.classification_recheck.v1",
+  "created_date": "2026-12-20",
+  "evidence_gate_count": 19,
+  "prediction_counts": {
+    "connectivity_gap": 13,
+    "inconclusive": 5,
+    "insufficient_baseline_evidence": 1
+  },
+  "cases": [
+    {
+      "case_id": "cve-2021-4472-openstack-mistral",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 9,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2023-24816-ipython",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 3,
+        "propagation": 3
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2023-43804-urllib3",
+      "predicted_gap_type": "inconclusive",
+      "next_step": "defer",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2023-5752-pip",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 11,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2024-27758-rpyc",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 3,
+        "propagation": 3
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2024-51751-gradio",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 3,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2024-55587-python-libarchive",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 3,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2025-27520-bentoml",
+      "predicted_gap_type": "insufficient_baseline_evidence",
+      "next_step": "repair_analysis_configuration",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2025-3108-llama-index",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 3
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2025-47273-setuptools",
+      "predicted_gap_type": "inconclusive",
+      "next_step": "defer",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2025-47782-motioneye",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 3,
+        "propagation": 3
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2025-62373-pipecat",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2026-24123-bentoml",
+      "predicted_gap_type": "inconclusive",
+      "next_step": "defer",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2026-27794-langgraph",
+      "predicted_gap_type": "inconclusive",
+      "next_step": "defer",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2026-31978-motioneye",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 3,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2026-42031-ckan",
+      "predicted_gap_type": "inconclusive",
+      "next_step": "defer",
+      "evidence_scores": {
+        "connectivity": 0,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": false,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2026-43901-wireshark-mcp",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 11,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2026-44520-docling-graph",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 11,
+        "propagation": 0
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    },
+    {
+      "case_id": "cve-2026-55488-motioneye",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
+      "evidence_scores": {
+        "connectivity": 3,
+        "propagation": 7
+      },
+      "source_rooted_connectivity_candidate": true,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "callgraph_complete_for_taint_path": false
+    }
+  ]
+}

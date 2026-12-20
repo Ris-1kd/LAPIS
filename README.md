@@ -36,15 +36,16 @@ See [docs/README.md](docs/README.md) for the organized LAPIS research
 documentation index.
 
 See [paper-experiments/README.md](paper-experiments/README.md) for paper
-experiment table templates. The benchmark inventory is now fixed at 100 real
+experiment table templates. The benchmark inventory currently contains 100 real
 datasets; the paper tables remain `TBD` until the reproducible batch aggregation
 is completed.
 
 ## Current experiment status
 
-The current benchmark snapshot contains 100 real datasets: 19
-`connectivity_gap`, 34 `propagation_gap`, 23 `mixed_case`, and 24
-`no_gap_control`. There are also 12 promoted `case.json` entries for small-case
+The current benchmark snapshot contains 100 real datasets: 20
+`connectivity_gap`, 27 `propagation_gap`, 22 `mixed_case`, and 31
+`no_gap_control`. The three category `_TEMPLATE_CASE` directories are templates,
+not benchmark datasets. There are also 12 promoted `case.json` entries for small-case
 smoke tests; these are experiment entry points and must not be added to the
 benchmark count.
 

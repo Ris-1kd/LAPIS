@@ -1,0 +1,169 @@
+{
+  "schema_version": "lapis.benchmark_blind_suite.v1",
+  "oracle_accessed": false,
+  "benchmark_root": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks",
+  "case_count": 20,
+  "closure_accepted_count": 8,
+  "cases": [
+    {
+      "case_id": "cve-2021-4472-openstack-mistral",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2021-4472-openstack-mistral/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2023-24816-ipython",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2023-24816-ipython/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2023-43804-urllib3",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2023-43804-urllib3/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2023-5752-pip",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2023-5752-pip/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2024-27758-rpyc",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2024-27758-rpyc/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2024-51751-gradio",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2024-51751-gradio/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2024-55587-python-libarchive",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2024-55587-python-libarchive/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-27520-bentoml",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2025-27520-bentoml/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-3108-llama-index",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2025-3108-llama-index/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-47273-setuptools",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2025-47273-setuptools/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-47782-motioneye",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2025-47782-motioneye/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-62373-pipecat",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2025-62373-pipecat/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-24123-bentoml",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2026-24123-bentoml/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-27794-langgraph",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2026-27794-langgraph/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-31978-motioneye",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2026-31978-motioneye/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-42031-ckan",
+      "category": "connectivity_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "clean retry post-CCEC YASA scan exceeded the 180 second timeout; no scan_summary.json"
+    },
+    {
+      "case_id": "cve-2026-42351-pygeoapi",
+      "category": "connectivity_gap",
+      "final_result": "error",
+      "closure_accepted": false,
+      "error": "clean retry baseline YASA scan exceeded the 180 second timeout; no scan_summary.json"
+    },
+    {
+      "case_id": "cve-2026-43901-wireshark-mcp",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2026-43901-wireshark-mcp/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-44520-docling-graph",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "no_finding",
+      "closure_accepted": false,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2026-44520-docling-graph/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-55488-motioneye",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2026-55488-motioneye/end_to_end_report.json"
+    }
+  ],
+  "completed_case_count": 18,
+  "error_count": 2
+}
