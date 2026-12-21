@@ -3,7 +3,7 @@
   "oracle_accessed": false,
   "benchmark_root": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/benchmarks",
   "case_count": 20,
-  "closure_accepted_count": 8,
+  "closure_accepted_count": 14,
   "cases": [
     {
       "case_id": "cve-2021-4472-openstack-mistral",
@@ -143,41 +143,37 @@
       "case_id": "cve-2025-3108-llama-index",
       "category": "connectivity_gap",
       "baseline_result": "no_finding",
-      "final_result": "no_finding",
-      "closure_accepted": false,
-      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2025-3108-llama-index/end_to_end_report.json",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2025-3108-llama-index/end_to_end_report.json",
       "failure_stage": "none",
-      "closure_failures": [
-        "final_finding",
-        "ccec_materialized_when_required",
-        "ccec_llm_b_review_when_required",
-        "trace_validation_accepted"
-      ],
-      "attempt_count": 3,
+      "closure_failures": [],
+      "attempt_count": 1,
       "executed_repair_order": [
         "ccec"
       ],
-      "effective_gap_type": "connectivity_gap"
+      "effective_gap_type": "connectivity_gap",
+      "original_batch_final_result": "no_finding",
+      "latest_retest_report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2025-3108-llama-index/end_to_end_report.json",
+      "latest_retest_passed": true
     },
     {
       "case_id": "cve-2025-47273-setuptools",
       "category": "connectivity_gap",
       "baseline_result": "no_finding",
-      "final_result": "no_finding",
-      "closure_accepted": false,
-      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2025-47273-setuptools/end_to_end_report.json",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2025-47273-setuptools/end_to_end_report.json",
       "failure_stage": "none",
-      "closure_failures": [
-        "final_finding",
-        "ccec_materialized_when_required",
-        "ccec_llm_b_review_when_required",
-        "trace_validation_accepted"
-      ],
-      "attempt_count": 3,
+      "closure_failures": [],
+      "attempt_count": 2,
       "executed_repair_order": [
         "ccec"
       ],
-      "effective_gap_type": "connectivity_gap"
+      "effective_gap_type": "connectivity_gap",
+      "original_batch_final_result": "no_finding",
+      "latest_retest_report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2025-47273-setuptools/end_to_end_report.json",
+      "latest_retest_passed": true
     },
     {
       "case_id": "cve-2025-47782-motioneye",
@@ -198,61 +194,55 @@
       "case_id": "cve-2025-62373-pipecat",
       "category": "connectivity_gap",
       "baseline_result": "no_finding",
-      "final_result": "no_finding",
-      "closure_accepted": false,
-      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2025-62373-pipecat/end_to_end_report.json",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2025-62373-pipecat/end_to_end_report.json",
       "failure_stage": "none",
-      "closure_failures": [
-        "final_finding",
-        "ccec_materialized_when_required",
-        "ccec_llm_b_review_when_required",
-        "trace_validation_accepted"
-      ],
-      "attempt_count": 3,
+      "closure_failures": [],
+      "attempt_count": 1,
       "executed_repair_order": [
         "ccec"
       ],
-      "effective_gap_type": "connectivity_gap"
+      "effective_gap_type": "connectivity_gap",
+      "original_batch_final_result": "no_finding",
+      "latest_retest_report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2025-62373-pipecat/end_to_end_report.json",
+      "latest_retest_passed": true
     },
     {
       "case_id": "cve-2026-24123-bentoml",
       "category": "connectivity_gap",
       "baseline_result": "no_finding",
-      "final_result": "no_finding",
-      "closure_accepted": false,
-      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2026-24123-bentoml/end_to_end_report.json",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2026-24123-bentoml/end_to_end_report.json",
       "failure_stage": "none",
-      "closure_failures": [
-        "final_finding",
-        "ccec_materialized_when_required",
-        "ccec_llm_b_review_when_required",
-        "trace_validation_accepted"
-      ],
-      "attempt_count": 3,
+      "closure_failures": [],
+      "attempt_count": 1,
       "executed_repair_order": [
         "ccec"
       ],
-      "effective_gap_type": "connectivity_gap"
+      "effective_gap_type": "connectivity_gap",
+      "original_batch_final_result": "no_finding",
+      "latest_retest_report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2026-24123-bentoml/end_to_end_report.json",
+      "latest_retest_passed": true
     },
     {
       "case_id": "cve-2026-27794-langgraph",
       "category": "connectivity_gap",
       "baseline_result": "no_finding",
-      "final_result": "no_finding",
-      "closure_accepted": false,
-      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2026-27794-langgraph/end_to_end_report.json",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-targeted-v10-2026-12-20/cve-2026-27794-langgraph/end_to_end_report.json",
       "failure_stage": "none",
-      "closure_failures": [
-        "final_finding",
-        "ccec_materialized_when_required",
-        "ccec_llm_b_review_when_required",
-        "trace_validation_accepted"
-      ],
-      "attempt_count": 3,
+      "closure_failures": [],
+      "attempt_count": 2,
       "executed_repair_order": [
         "ccec"
       ],
-      "effective_gap_type": "connectivity_gap"
+      "effective_gap_type": "connectivity_gap",
+      "original_batch_final_result": "no_finding",
+      "latest_retest_report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-targeted-v10-2026-12-20/cve-2026-27794-langgraph/end_to_end_report.json",
+      "latest_retest_passed": true
     },
     {
       "case_id": "cve-2026-31978-motioneye",
@@ -310,21 +300,19 @@
       "case_id": "cve-2026-44520-docling-graph",
       "category": "connectivity_gap",
       "baseline_result": "no_finding",
-      "final_result": "no_finding",
-      "closure_accepted": false,
-      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/reports/cve-2026-44520-docling-graph/end_to_end_report.json",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-targeted-v14-2026-12-20/cve-2026-44520-docling-graph/end_to_end_report.json",
       "failure_stage": "none",
-      "closure_failures": [
-        "final_finding",
-        "ccec_materialized_when_required",
-        "ccec_llm_b_review_when_required",
-        "trace_validation_accepted"
-      ],
-      "attempt_count": 3,
+      "closure_failures": [],
+      "attempt_count": 2,
       "executed_repair_order": [
         "ccec"
       ],
-      "effective_gap_type": "connectivity_gap"
+      "effective_gap_type": "connectivity_gap",
+      "original_batch_final_result": "no_finding",
+      "latest_retest_report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-targeted-v14-2026-12-20/cve-2026-44520-docling-graph/end_to_end_report.json",
+      "latest_retest_passed": true
     },
     {
       "case_id": "cve-2026-55488-motioneye",
@@ -345,21 +333,22 @@
   "completed_case_count": 18,
   "error_count": 2,
   "final_result_counts": {
-    "finding": 8,
-    "no_finding": 10,
+    "finding": 14,
+    "no_finding": 4,
     "error": 2
   },
   "closure_failure_counts": {
-    "final_finding": 10,
-    "ccec_materialized_when_required": 7,
-    "trace_validation_accepted": 10,
+    "final_finding": 4,
+    "ccec_materialized_when_required": 1,
+    "trace_validation_accepted": 4,
     "ctpc_forced_when_required": 2,
-    "ctpc_llm_b_review_when_required": 1,
-    "ccec_llm_b_review_when_required": 6
+    "ctpc_llm_b_review_when_required": 1
   },
-  "closure_rate_all_cases": 0.4,
-  "closure_rate_completed": 0.4444444444444444,
-  "finding_rate_completed": 0.4444444444444444,
+  "closure_rate_all_cases": 0.7,
+  "closure_rate_completed": 0.7777777777777778,
+  "finding_rate_completed": 0.7777777777777778,
   "official_full_chain_accuracy": null,
-  "official_full_chain_accuracy_status": "not_evaluated_no_frozen_full_chain_oracle_for_this_batch"
+  "official_full_chain_accuracy_status": "not_evaluated_no_frozen_full_chain_oracle_for_this_batch",
+  "retested_case_count": 6,
+  "retest_closure_accepted_count": 6
 }

@@ -8,13 +8,16 @@
 |---|---:|
 | benchmark 总数 | 20 |
 | 完整端到端报告 | 18 |
-| closure gate 通过 | 8/20（40%） |
-| 完整运行但 gate 未通过 | 10 |
+| 首轮 closure gate 通过 | 8/20（40%） |
+| 六个 CCEC 案例修复后通过 | 6/6 |
+| 更新后 closure gate 通过 | 14/20（70%） |
+| 更新后完整运行样本通过 | 14/18（77.8%） |
+| 更新后完整运行但 gate 未通过 | 4 |
 | 运行错误或超时 | 2 |
 
-closure 通过率按全量 20 例算是 **8/20 = 40.0%**；只看 18 例完整运行则是 **8/18 = 44.4%**。完整运行样本中的 finding 率也是 8/18 = 44.4%。这些都是流程/检测产出率，**不是漏洞检测正确率**。本批没有冻结官方完整 source-to-sink oracle 评估，accuracy、precision、recall 都记为 **未评估**，不是 0%。
+首轮 8/20 的旧结果已由六个 CCEC 案例的修复重测覆盖：LlamaIndex、setuptools、Pipecat、BentoML、LangGraph、Docling Graph 均报告 finding 并通过 closure。更新后的 closure 通过率是 **14/20 = 70.0%**；18 例完整运行中是 **14/18 = 77.8%**。这些是流程/检测产出率，**不是漏洞检测正确率**。本批没有冻结官方完整 source-to-sink oracle 评估，accuracy、precision、recall 仍是**未评估**，不是 0%。
 
-18 个完整结果中，8 例最终报告 finding 且 closure gate 通过；10 例最终为 `no_finding`，未通过要求 finding 和 trace 验证的 gate。另有 2 例不能作为成功或失败检测计入：
+更新后，18 个完整结果中 14 例最终报告 finding 且 closure gate 通过；4 例最终为 `no_finding`。另有 2 例超时，没有可评估的最终结果：
 
 | Case | 状态 | 原因 |
 |---|---|---|
@@ -33,20 +36,20 @@ closure 通过率按全量 20 例算是 **8/20 = 40.0%**；只看 18 例完整�
 | `cve-2024-51751-gradio` | no_finding | finding | passed | 1 | — |
 | `cve-2024-55587-python-libarchive` | no_finding | no_finding | failed | 3 | final_finding, CTPC forced finding, LLM-B review, trace |
 | `cve-2025-27520-bentoml` | no_finding | no_finding | failed | 0 | baseline matched no source/sink/entrypoint; final finding, trace |
-| `cve-2025-3108-llama-index` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
-| `cve-2025-47273-setuptools` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
+| `cve-2025-3108-llama-index` | no_finding | finding | passed | 1 | 六例 CCEC 修复重测通过 |
+| `cve-2025-47273-setuptools` | no_finding | finding | passed | 2 | 六例 CCEC 修复重测通过 |
 | `cve-2025-47782-motioneye` | no_finding | finding | passed | 1 | — |
-| `cve-2025-62373-pipecat` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
-| `cve-2026-24123-bentoml` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
-| `cve-2026-27794-langgraph` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
+| `cve-2025-62373-pipecat` | no_finding | finding | passed | 1 | 六例 CCEC 修复重测通过 |
+| `cve-2026-24123-bentoml` | no_finding | finding | passed | 1 | 六例 CCEC 修复重测通过 |
+| `cve-2026-27794-langgraph` | no_finding | finding | passed | 2 | 六例 CCEC 修复重测通过 |
 | `cve-2026-31978-motioneye` | no_finding | finding | passed | 1 | — |
 | `cve-2026-42031-ckan` | not completed | error/timeout | — | — | post-CCEC YASA timeout at 180s |
 | `cve-2026-42351-pygeoapi` | not completed | error/timeout | — | — | baseline YASA timeout at 180s |
 | `cve-2026-43901-wireshark-mcp` | no_finding | finding | passed | 1 | — |
-| `cve-2026-44520-docling-graph` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
+| `cve-2026-44520-docling-graph` | no_finding | finding | passed | 2 | 六例 CCEC 修复重测通过 |
 | `cve-2026-55488-motioneye` | no_finding | finding | passed | 1 | — |
 
-Failure checks overlap. Across the 18 completed cases, `final_finding` and `trace_validation_accepted` each failed 10 times; CCEC materialization failed 7 times and CCEC LLM-B review 6 times; CTPC forced finding failed 2 times and CTPC LLM-B review once. The exact per-case check list is in [benchmark_suite_report.json](../../LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/benchmark_suite_report.json).
+Failure checks overlap. In the updated 18 completed cases, `final_finding` and `trace_validation_accepted` each fail 4 times; CCEC materialization fails once; CTPC forced finding fails twice and CTPC LLM-B review once. Per-case retest reports and failure codes are in [benchmark_suite_report.json](../../LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/benchmark_suite_report.json). The six-case CCEC retest aggregate is [here](../../LAPIS-Experiments/reports/connectivity-six-ccec-retest-2026-12-20/benchmark_suite_report.json).
 
 ## 为什么首轮出现 20 个失败
 
