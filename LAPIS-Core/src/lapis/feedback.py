@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import hashlib
+import re
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +59,45 @@ def _jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _source_related_filename_keyword(evidence: dict[str, Any]) -> dict[str, Any] | None:
+    """Return a concrete constructor keyword observation only when it carries Source."""
+
+    source = evidence.get("source") or {}
+    forward = evidence.get("source_forward_slice") or {}
+    source_names = {str(source.get("symbol") or "")}
+    source_names.update(str(name) for name in (forward.get("reached") or []))
+    source_names.discard("")
+    calls = ((evidence.get("local_structure_evidence") or {}).get("scoped_function_evidence") or {}).get("calls") or []
+    for item in calls:
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("expr") or "")
+        if not code:
+            continue
+        try:
+            tree = ast.parse(code, mode="eval")
+        except SyntaxError:
+            try:
+                tree = ast.parse(code)
+            except SyntaxError:
+                continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            for keyword in node.keywords:
+                if keyword.arg not in {"file_name", "filename"}:
+                    continue
+                names = {child.id for child in ast.walk(keyword.value) if isinstance(child, ast.Name)}
+                if source_names.intersection(names):
+                    return {
+                        "file": item.get("file"),
+                        "line": item.get("line"),
+                        "code": code,
+                        "keyword": keyword.arg,
+                    }
+    return None
+
+
 def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> list[dict[str, Any]]:
     """Derive pattern obligations from generic static structures, not an oracle."""
 
@@ -93,7 +134,37 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
         or (item.get("function") in {source.get("function"), sink.get("function")})
     ]
     if "percent_mapping_key" in top_kinds or relevant_percent or (not has_endpoint_scope and percent_ops and dict_comprehensions):
-        obligations.append({"pattern": "percent_mapping_key", "reason": "mapping-based percent formatting occurs on the dependency slice"})
+        source_names = {str(source.get("symbol") or "")}
+        source_names.update(str(name) for name in ((evidence.get("source_forward_slice") or {}).get("reached") or []))
+        source_names.discard("")
+        source_mapping_vars = {
+            str(item.get("lhs") or "")
+            for item in (structure.get("dict_literals") or [])
+            if source_names.intersection(str(key) for key in (item.get("keys") or []))
+        }
+        operation = relevant_percent[0] if relevant_percent else next(
+            (item for item in percent_ops if item.get("kind") == "percent_mapping_key"),
+            None,
+        )
+        if operation:
+            expression = str(operation.get("expr") or "")
+            mapping_vars = sorted(
+                name for name in source_mapping_vars
+                if name and re.search(rf"\b{re.escape(name)}\b", expression)
+            )
+            obligations.append({
+                "pattern": "percent_mapping_key",
+                "reason": "source-derived mapping key is consumed by this observed percent-format operation",
+                "evidence": {
+                    "file": operation.get("file"),
+                    "line": operation.get("line"),
+                    "code": expression,
+                    "targets": operation.get("targets") or [],
+                    "mapping_variables": mapping_vars,
+                },
+            })
+        else:
+            obligations.append({"pattern": "percent_mapping_key", "reason": "mapping-based percent formatting occurs on the dependency slice"})
     # Filesystem sinks need the complete access-path bridge, even when the
     # source-side slice is opaque to the lightweight AST extractor.  These
     # obligations are derived from the declared sink and backward slice only;
@@ -105,10 +176,13 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
     if "open(" in sink_expr or any("open(" in str(item.get("expr") or "") for item in observations):
         obligations.append({"pattern": "filesystem_path_assignment", "reason": "sink backward slice assigns the filesystem path"})
         obligations.append({"pattern": "filesystem_sink_argument", "reason": "declared sink consumes the filesystem path argument"})
-    source = evidence.get("source") or {}
-    if source.get("symbol") or source.get("expr"):
-        if "open(" in sink_expr or observations:
-            obligations.append({"pattern": "constructor_keyword_capture", "reason": "source value must be preserved across the observed constructor/access path"})
+    constructor_capture = _source_related_filename_keyword(evidence)
+    if constructor_capture:
+        obligations.append({
+            "pattern": "constructor_keyword_capture",
+            "reason": "source-derived filename is passed through the observed filename constructor keyword",
+            "evidence": constructor_capture,
+        })
     # Preserve order and uniqueness.
     seen: set[str] = set()
     return [item for item in obligations if not (item["pattern"] in seen or seen.add(item["pattern"]))]
