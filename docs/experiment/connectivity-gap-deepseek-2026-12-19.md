@@ -39,6 +39,6 @@ LangGraph 和 CKAN 的静态 CCEC 证据分析也暴露出 Python 3.8 的性能�
 
 针对 RPyC 和 python-libarchive 的误路由，分类器增加了 source-rooted 候选检查，并收紧 CTPC 门槛。CTPC 需要完整锚定的 source-to-sink corridor；若 corridor 未提供，则要求 baseline 两端命中、上下文相关，且没有 source-rooted 缺边候选或 path-relevant symbolic callee。显式 corridor 未锚定或仍有 source-frontier dangling edge 时，不用 baseline 上下文标记覆盖该断点。
 
-用原始盲测 evidence gate 重新运行分类器后，RPyC 和 python-libarchive 均改判为 `connectivity_gap`，下一步为 CCEC；这与事后读取 manifest 得到的预期分支一致。19 个有 gate 产物的案例中，13 个分到 `connectivity_gap`，5 个暂缓，BentoML（CVE-2025-27520）因 baseline 没命中 source、sink 和 entrypoint，仍标为 `insufficient_baseline_evidence`；PyGeoAPI 超时前没有生成 gate，未参与这次重分类。重分类只使用盲测 evidence 和 case source 锚点，没有读取 manifest 标签来决定路由。逐例输出见 [classification-recheck-2026-12-20.json](../../LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/classification-recheck-2026-12-20.json)。
+用原始盲测 evidence gate 重新运行分类器后，RPyC 和 python-libarchive 均改判为 `connectivity_gap`，下一步为 CCEC；这与事后读取 manifest 得到的预期分支一致。19 个有 gate 产物的案例中，16 个分到 `connectivity_gap`，urllib3 和 CKAN 两例因缺少足够的 source-rooted 路径证据而暂缓，BentoML（CVE-2025-27520）因 baseline 没命中 source、sink 和 entrypoint，标为 `insufficient_baseline_evidence`；PyGeoAPI 超时前没有生成 gate，未参与这次重分类。重分类只使用盲测 evidence 和 case source 锚点，没有读取 manifest 标签来决定路由。逐例输出见 [classification-recheck-2026-12-20.json](../../LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/classification-recheck-2026-12-20.json)。
 
 分类单测 14 项通过；这验证了新门槛行为，不代替全类别 held-out 集合上的误分率评估。

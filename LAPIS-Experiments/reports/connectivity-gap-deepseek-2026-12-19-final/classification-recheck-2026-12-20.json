@@ -3,8 +3,8 @@
   "created_date": "2026-12-20",
   "evidence_gate_count": 19,
   "prediction_counts": {
-    "connectivity_gap": 13,
-    "inconclusive": 5,
+    "connectivity_gap": 16,
+    "inconclusive": 2,
     "insufficient_baseline_evidence": 1
   },
   "cases": [
@@ -127,13 +127,13 @@
     },
     {
       "case_id": "cve-2025-47273-setuptools",
-      "predicted_gap_type": "inconclusive",
-      "next_step": "defer",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
       "evidence_scores": {
-        "connectivity": 0,
+        "connectivity": 11,
         "propagation": 0
       },
-      "source_rooted_connectivity_candidate": false,
+      "source_rooted_connectivity_candidate": true,
       "callgraph_path_proven": false,
       "callgraph_path_support_basis": "unproven",
       "callgraph_complete_for_taint_path": false
@@ -166,26 +166,26 @@
     },
     {
       "case_id": "cve-2026-24123-bentoml",
-      "predicted_gap_type": "inconclusive",
-      "next_step": "defer",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
       "evidence_scores": {
-        "connectivity": 0,
+        "connectivity": 11,
         "propagation": 0
       },
-      "source_rooted_connectivity_candidate": false,
+      "source_rooted_connectivity_candidate": true,
       "callgraph_path_proven": false,
       "callgraph_path_support_basis": "unproven",
       "callgraph_complete_for_taint_path": false
     },
     {
       "case_id": "cve-2026-27794-langgraph",
-      "predicted_gap_type": "inconclusive",
-      "next_step": "defer",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec",
       "evidence_scores": {
-        "connectivity": 0,
+        "connectivity": 11,
         "propagation": 0
       },
-      "source_rooted_connectivity_candidate": false,
+      "source_rooted_connectivity_candidate": true,
       "callgraph_path_proven": false,
       "callgraph_path_support_basis": "unproven",
       "callgraph_complete_for_taint_path": false

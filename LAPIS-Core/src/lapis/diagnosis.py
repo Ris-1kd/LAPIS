@@ -141,10 +141,7 @@ def _candidate_is_source_rooted(gate: dict[str, Any], candidate: dict[str, Any])
         source_file = source_file[len("source/") :]
     if candidate_file.startswith("source/"):
         candidate_file = candidate_file[len("source/") :]
-    if not source_file or candidate_file != source_file:
-        return False
-    function_name = _source_function(case_path, source)
-    if not function_name or callsite.get("function") != function_name:
+    if not source_file:
         return False
     sink_reaching = any(
         isinstance(definition, dict) and bool(definition.get("sink_path"))
@@ -158,6 +155,54 @@ def _candidate_is_source_rooted(gate: dict[str, Any], candidate: dict[str, Any])
     source_names.update(str(name) for name in (frontier.get("reached") or []))
     source_names.discard("")
 
+    dataset_dir = Path(str(case.get("dataset_dir") or "."))
+    source_path = dataset_dir / source_file
+    try:
+        source_module = ast.parse(source_path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return False
+
+    source_line = int(source.get("line") or 0)
+    enclosing = [
+        node for node in ast.walk(source_module)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.lineno <= source_line <= (getattr(node, "end_lineno", node.lineno) or node.lineno)
+    ]
+    source_function = min(
+        enclosing,
+        key=lambda node: (getattr(node, "end_lineno", node.lineno) or node.lineno) - node.lineno,
+    ) if enclosing else None
+
+    def names(node: ast.AST | None) -> set[str]:
+        return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)} if node else set()
+
+    # Propagate the source symbol through local assignments and loop targets
+    # inside its enclosing function. This ties helper calls across files to
+    # the source value without using benchmark labels or same-name guesses.
+    if source_function is not None:
+        changed = True
+        while changed:
+            changed = False
+            for node in ast.walk(source_function):
+                if isinstance(node, ast.Assign):
+                    value_names = names(node.value)
+                    if node.lineno == source_line or source_names.intersection(value_names):
+                        targets = {name for target in node.targets for name in names(target)}
+                        if not targets.issubset(source_names):
+                            source_names.update(targets)
+                            changed = True
+                elif isinstance(node, ast.AnnAssign):
+                    if node.value is not None and (node.lineno == source_line or source_names.intersection(names(node.value))):
+                        targets = names(node.target)
+                        if not targets.issubset(source_names):
+                            source_names.update(targets)
+                            changed = True
+                elif isinstance(node, (ast.For, ast.AsyncFor)) and source_names.intersection(names(node.iter)):
+                    targets = names(node.target)
+                    if not targets.issubset(source_names):
+                        source_names.update(targets)
+                        changed = True
+
     def referenced_names(values: Any) -> set[str]:
         if isinstance(values, str):
             return set(re.findall(r"\b[A-Za-z_]\w*\b", values))
@@ -168,33 +213,16 @@ def _candidate_is_source_rooted(gate: dict[str, Any], candidate: dict[str, Any])
             return result
         return set()
 
-    candidate_args = (callsite.get("args") or [])
+    candidate_args = [callsite.get("args") or [], str(callsite.get("expr") or "")]
     if source_names.intersection(referenced_names(candidate_args)):
         return True
 
     # Dynamic factories often create a callback-bearing object before the
     # source value is supplied. Accept that relation only when the factory's
     # result is later called with a source-derived value in the same function.
-    try:
-        case_data = load_json(Path(case_path))
-        dataset_dir = Path(str(case_data.get("dataset_dir") or "."))
-        source_path = dataset_dir / source_file
-        module = ast.parse(source_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, SyntaxError, UnicodeDecodeError, json.JSONDecodeError):
+    if source_function is None or candidate_file != source_file or callsite.get("function") != source_function.name:
         return False
-    enclosing = [
-        node for node in ast.walk(module)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name == function_name
-        and node.lineno <= int(source.get("line") or 0)
-        <= (getattr(node, "end_lineno", node.lineno) or node.lineno)
-    ]
-    if not enclosing:
-        return False
-    function = min(
-        enclosing,
-        key=lambda node: (getattr(node, "end_lineno", node.lineno) or node.lineno) - node.lineno,
-    )
+    function = source_function
     call_line = int(callsite.get("line") or 0)
     calls = [
         node for node in ast.walk(function)

@@ -19,8 +19,9 @@ Use supported only when both examples and the cited program evidence support the
 For CCEC, supported additionally requires that the edge is on the supplied Source-to-Sink
 callgraph corridor and that adding it advances that corridor; a same-name function elsewhere
 in the project is not sufficient.
-When program evidence contains factory_resolved_targets, a dynamic receiver edge is supported
-only if its target class/function matches that resolved target. A mismatching target is
+When program evidence contains factory_resolved_targets or inherited_receiver_bindings, a
+dynamic receiver edge is supported only if its target class/function matches evidence for that
+callsite and its guard states the same receiver condition. A mismatching target or guard is
 contradicted; an unresolved receiver is unknown.
 Use contradicted when supplied evidence gives a concrete counterexample. Use unknown when evidence
 is insufficient. Do not repair the contract and do not use CVE knowledge.
