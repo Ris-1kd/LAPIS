@@ -12,7 +12,7 @@
 | 完整运行但 gate 未通过 | 10 |
 | 运行错误或超时 | 2 |
 
-这里的 40% 是**流程闭环通过率，不是漏洞检测正确率**。本次没有运行隐藏 oracle 评估；要报告正确率，还需要对冻结结果与独立漏洞 oracle 做比较。
+closure 通过率按全量 20 例算是 **8/20 = 40.0%**；只看 18 例完整运行则是 **8/18 = 44.4%**。完整运行样本中的 finding 率也是 8/18 = 44.4%。这些都是流程/检测产出率，**不是漏洞检测正确率**。本批没有冻结官方完整 source-to-sink oracle 评估，accuracy、precision、recall 都记为 **未评估**，不是 0%。
 
 18 个完整结果中，8 例最终报告 finding 且 closure gate 通过；10 例最终为 `no_finding`，未通过要求 finding 和 trace 验证的 gate。另有 2 例不能作为成功或失败检测计入：
 
@@ -20,6 +20,33 @@
 |---|---|---|
 | `cve-2026-42031-ckan` | 超时 | 干净目录复跑后，post-CCEC YASA 扫描超过 180 秒，未生成 `scan_summary.json`。YASA 已完成约 166 秒预处理并进入分析阶段。 |
 | `cve-2026-42351-pygeoapi` | 超时 | 干净目录复跑时 baseline YASA 扫描超过 180 秒，没有生成 `scan_summary.json`。此前 `--resume` 还遇到旧 baseline 产物保护；干净重跑确认根因是扫描超时。 |
+
+## 20 例逐例结果
+
+| Case | Baseline | Final | Closure | Attempts | 主要 gate 失败项 |
+|---|---|---|---:|---:|---|
+| `cve-2021-4472-openstack-mistral` | no_finding | finding | passed | 2 | — |
+| `cve-2023-24816-ipython` | no_finding | finding | passed | 1 | — |
+| `cve-2023-43804-urllib3` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, trace |
+| `cve-2023-5752-pip` | no_finding | finding | passed | 1 | — |
+| `cve-2024-27758-rpyc` | no_finding | no_finding | failed | 3 | final_finding, CTPC forced finding, trace |
+| `cve-2024-51751-gradio` | no_finding | finding | passed | 1 | — |
+| `cve-2024-55587-python-libarchive` | no_finding | no_finding | failed | 3 | final_finding, CTPC forced finding, LLM-B review, trace |
+| `cve-2025-27520-bentoml` | no_finding | no_finding | failed | 0 | baseline matched no source/sink/entrypoint; final finding, trace |
+| `cve-2025-3108-llama-index` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
+| `cve-2025-47273-setuptools` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
+| `cve-2025-47782-motioneye` | no_finding | finding | passed | 1 | — |
+| `cve-2025-62373-pipecat` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
+| `cve-2026-24123-bentoml` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
+| `cve-2026-27794-langgraph` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
+| `cve-2026-31978-motioneye` | no_finding | finding | passed | 1 | — |
+| `cve-2026-42031-ckan` | not completed | error/timeout | — | — | post-CCEC YASA timeout at 180s |
+| `cve-2026-42351-pygeoapi` | not completed | error/timeout | — | — | baseline YASA timeout at 180s |
+| `cve-2026-43901-wireshark-mcp` | no_finding | finding | passed | 1 | — |
+| `cve-2026-44520-docling-graph` | no_finding | no_finding | failed | 3 | final_finding, CCEC materialization, LLM-B review, trace |
+| `cve-2026-55488-motioneye` | no_finding | finding | passed | 1 | — |
+
+Failure checks overlap. Across the 18 completed cases, `final_finding` and `trace_validation_accepted` each failed 10 times; CCEC materialization failed 7 times and CCEC LLM-B review 6 times; CTPC forced finding failed 2 times and CTPC LLM-B review once. The exact per-case check list is in [benchmark_suite_report.json](../../LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/benchmark_suite_report.json).
 
 ## 为什么首轮出现 20 个失败
 
@@ -41,4 +68,4 @@ LangGraph 和 CKAN 的静态 CCEC 证据分析也暴露出 Python 3.8 的性能�
 
 用原始盲测 evidence gate 重新运行分类器后，RPyC 和 python-libarchive 均改判为 `connectivity_gap`，下一步为 CCEC；这与事后读取 manifest 得到的预期分支一致。19 个有 gate 产物的案例中，16 个分到 `connectivity_gap`，urllib3 和 CKAN 两例因缺少足够的 source-rooted 路径证据而暂缓，BentoML（CVE-2025-27520）因 baseline 没命中 source、sink 和 entrypoint，标为 `insufficient_baseline_evidence`；PyGeoAPI 超时前没有生成 gate，未参与这次重分类。重分类只使用盲测 evidence 和 case source 锚点，没有读取 manifest 标签来决定路由。逐例输出见 [classification-recheck-2026-12-20.json](../../LAPIS-Experiments/reports/connectivity-gap-deepseek-2026-12-19-final/classification-recheck-2026-12-20.json)。
 
-分类单测 14 项通过；这验证了新门槛行为，不代替全类别 held-out 集合上的误分率评估。
+分类/CCEC targeted 单测 22 项通过；这验证了门槛和契约解析行为，不代替全类别 held-out 集合上的误分率评估。
