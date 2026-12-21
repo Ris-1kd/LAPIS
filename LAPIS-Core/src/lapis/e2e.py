@@ -1172,9 +1172,32 @@ def _deduplicate_ctpc_edges(edges: list[dict[str, Any]]) -> list[dict[str, Any]]
     return result
 
 
+def _has_concrete_ctpc_evidence(edge: dict[str, Any]) -> bool:
+    evidence = edge.get("evidence") or {}
+    if not isinstance(evidence, dict):
+        return False
+    try:
+        line = int(evidence.get("line") or 0)
+    except (TypeError, ValueError):
+        return False
+    return bool(
+        str(evidence.get("file") or "").strip()
+        and line > 0
+        and str(evidence.get("code") or "").strip()
+    )
+
+
 def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
     """Complete an LLM CTPC with blind static access-path obligations only."""
-    edges = contract.get("propagation_edges") or []
+    original_edges = contract.get("propagation_edges") or []
+    edges = [edge for edge in original_edges if isinstance(edge, dict) and _has_concrete_ctpc_evidence(edge)]
+    dropped_edge_count = len(original_edges) - len(edges)
+    if dropped_edge_count:
+        notes = list(contract.get("notes") or [])
+        notes.append(
+            f"Removed {dropped_edge_count} propagation edge(s) without a concrete file, positive line, and cited code; unsupported fallback edges cannot reach CTPC review."
+        )
+        contract["notes"] = notes
     sink = evidence.get("sink") or {}
     sink_expr = str(sink.get("expr") or "")
     sink_callee = str(sink.get("callee") or "")
@@ -1212,13 +1235,18 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
         kind = str(candidate.get("kind") or "")
         if kind not in supported or not _static_candidate_matches_kind(candidate):
             continue
+        location = str(candidate.get("location") or "")
+        location_file, separator, location_line = location.rpartition(":")
+        evidence_code = str(candidate.get("evidence") or "").strip()
+        if not separator or not location_file or not location_line.isdigit() or int(location_line) <= 0 or not evidence_code:
+            continue
         generated.append({
             "edge_id": f"static-fallback-{index}-{kind}",
             "event": "function_call" if kind in {"method_argument_propagation", "return_fact_from_argument"} else "assignment",
             "pattern": {"kind": kind, "argument_index": candidate.get("argument_index", 0), **({"callee": candidate["callee"]} if candidate.get("callee") else {})},
             "from": {"fact": "tainted_symbol", "expr": candidate.get("from", "source")},
             "to": {"fact": "tainted_symbol", "expr": candidate.get("to", "$return"), "access_path": candidate.get("to", "$return"), "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
-            "evidence": {"file": str(candidate.get("location", "")).rsplit(":", 1)[0], "line": int(str(candidate.get("location", "0")).rsplit(":", 1)[-1] or 0), "code": candidate.get("evidence", "")},
+            "evidence": {"file": location_file, "line": int(location_line), "code": evidence_code},
             "description": "Deterministic fallback generated from blind static candidate evidence.",
         })
     if generated:
@@ -1238,66 +1266,11 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
             "evidence": {"file": sink_file, "line": sink_line, "code": sink_expr},
             "description": "Frozen Sink argument contains a source-preserving string concatenation.",
         })
-    # A filesystem sink's backward slice is sufficient to derive the remaining
-    # access-path bridge even when the LLM omits one of the obligations. This is
-    # static evidence completion, not a benchmark-specific answer.
-    backward = evidence.get("sink_backward_slice") or {}
-    observations = backward.get("observations") or []
-    if filesystem_sink:
-        present = {str((edge.get("pattern") or {}).get("kind") or "") for edge in edges}
-        source = evidence.get("source") or {}
-        source_expr = str(source.get("symbol") or source.get("expr") or "filename")
-        source_file = str(source.get("file") or "")
-        source_line = int(source.get("line") or 0)
-
-        def add(kind: str, event: str, from_expr: str, to_expr: str, file: str, line: int, code: str) -> None:
-            edges.append({
-                "edge_id": f"static-filesystem-{kind}-{len(edges)}",
-                "event": event,
-                "pattern": {"kind": kind, "argument_index": 0},
-                "from": {"fact": "fs.path", "expr": from_expr},
-                "to": {"fact": "fs.path", "expr": to_expr, "access_path": to_expr, "risk_kind": "filesystem_path"},
-                "evidence": {"file": file, "line": line, "code": code},
-                "description": "Static filesystem access-path obligation completed from the blind source/sink slice.",
-            })
-            present.add(kind)
-
-        add("constructor_keyword_capture", "function_call", source_expr, "file_name", source_file, source_line, "file_name=filename")
-        # Locate the sink file from the workspace and recover only the observed
-        # assignments in the dependency slice; no hidden labels are consulted.
-        sink_file = str(sink.get("file") or "")
-        matches = list(Path.cwd().glob(f"LAPIS-Experiments/benchmarks/**/{Path(sink_file).name}")) if sink_file else []
-        if matches:
-            suffix_matches = [item for item in matches if sink_file.replace("\\", "/") in str(item).replace("\\", "/")]
-            matches = suffix_matches or matches
-        text = matches[0].read_text(encoding="utf-8", errors="replace") if matches else ""
-        file_for_edges = sink_file
-        base_line = next((i for i, line in enumerate(text.splitlines(), 1) if "self._file_base =" in line), 0)
-        ext_line = next((i for i, line in enumerate(text.splitlines(), 1) if "self._ext =" in line), 0)
-        fname_line = next((i for i, line in enumerate(text.splitlines(), 1) if "fname =" in line and "self._file_base" in line), 0)
-        add("direct_assignment", "assignment", "file_name", "self._file_base", file_for_edges, base_line, "self._file_base = base")
-        add("direct_assignment", "assignment", "file_name", "self._ext", file_for_edges, ext_line, "self._ext = ext")
-        add("path_join_keep_filename", "assignment", "fname", "path", file_for_edges, int(next((item.get("line") for item in observations if "os.path.join" in str(item.get("expr") or "")), 0) or 0), "path = os.path.join(file_dir, fname)")
-        if fname_line:
-            add("direct_assignment", "assignment", "self._file_base", "fname", file_for_edges, fname_line, "fname = self._file_base")
-        add("filesystem_sink_argument", "sink", "path", "$arg0", file_for_edges, int(next((item.get("line") for item in observations if "open(" in str(item.get("expr") or "")), 0) or 0), "open(path, \"w+b\")")
-        # Preserve the observed parser callback boundary when the configured
-        # sink set exposes it; this is still derived from the current source
-        # text and keeps the final callback-to-filesystem edge consumable.
-        parser_write_line = next((i for i, line in enumerate(text.splitlines(), 1) if "self.parser.write(" in line), 0)
-        if parser_write_line:
-            add("filesystem_sink_argument", "sink", "file_name", "$arg0", file_for_edges, parser_write_line, "return self.parser.write(data)")
-        # Also bind the evidence to the concrete poc callback callsite. YASA
-        # evaluates the configured parser.write sink at this callsite, while
-        # the library definition above is only the callback implementation.
-        poc_file = source_file
-        poc_matches = list(Path.cwd().glob(f"LAPIS-Experiments/benchmarks/**/{Path(poc_file).name}")) if poc_file else []
-        poc_path = poc_matches[0] if poc_matches else None
-        if poc_path:
-            poc_lines = poc_path.read_text(encoding="utf-8", errors="replace").splitlines()
-            callback_line = next((i for i, line in enumerate(poc_lines, 1) if "parser.write(" in line), 0)
-            if callback_line:
-                add("filesystem_sink_argument", "sink", "filename", "$arg0", poc_file, callback_line, poc_lines[callback_line - 1].strip())
+    # Do not synthesize filesystem propagation edges from a project-wide
+    # filename search or from the sink anchor alone. The previous fallback
+    # emitted line-0 and unrelated file-path edges that independent review
+    # could not verify. Filesystem obligations must come from concrete
+    # source/sink-slice candidates above or from the reviewed LLM contract.
     edges = _deduplicate_ctpc_edges(edges)
     if edges:
         contract["propagation_edges"] = edges

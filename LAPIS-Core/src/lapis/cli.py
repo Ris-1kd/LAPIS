@@ -250,6 +250,22 @@ def _find_function(module: ast.Module, name: str) -> ast.FunctionDef | ast.Async
     return None
 
 
+def _enclosing_function_at_line(
+    module: ast.Module, line: int
+) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    functions = [
+        node for node in ast.walk(module)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.lineno <= line <= (getattr(node, "end_lineno", node.lineno) or node.lineno)
+    ]
+    if not functions:
+        return None
+    return min(
+        functions,
+        key=lambda node: (getattr(node, "end_lineno", node.lineno) or node.lineno) - node.lineno,
+    )
+
+
 def _names_in(node: ast.AST) -> set[str]:
     return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
 
@@ -330,12 +346,10 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
 def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[str, Any]) -> dict[str, Any]:
     path = dataset_dir / sink_anchor["file"]
     module, text = _parse_python(path)
-    function_names = [sink_anchor["function"]] if sink_anchor.get("function") else []
-    if not function_names:
-        function_names = [
-            node.name for node in ast.walk(module)
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        ]
+    sink_line = int(sink_anchor.get("line") or 0)
+    sink_function = _enclosing_function_at_line(module, sink_line)
+    if sink_function is None and sink_anchor.get("function"):
+        sink_function = _find_function(module, str(sink_anchor["function"]))
     observations: list[dict[str, Any]] = []
     sink_argument = str(sink_anchor.get("argument") or sink_anchor.get("symbol") or "")
     sink_callee = str(sink_anchor.get("callee") or "")
@@ -343,14 +357,25 @@ def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[
     if not sink_expression:
         sink_expression = f"{sink_callee}({sink_argument})" if sink_callee else sink_argument
     dependency_chain = [sink_expression, sink_argument]
+    if sink_line > 0:
+        observations.append(
+            {
+                "kind": "sink_callsite_anchor",
+                "function": sink_function.name if sink_function is not None else sink_anchor.get("function"),
+                "file": _safe_dataset_relative(path, dataset_dir, case_dir),
+                "line": sink_line,
+                "callee": sink_callee,
+                "argument": sink_argument,
+                "expr": sink_expression,
+                "anchor_source": "case_sink_metadata",
+            }
+        )
     sink_terms = {sink_argument, sink_callee}
     sink_terms = {term for term in sink_terms if term}
 
-    for function_name in function_names:
-        func = _find_function(module, function_name)
-        if not func:
-            continue
-        for node in ast.walk(func):
+    if sink_function is not None:
+        function_name = sink_function.name
+        for node in ast.walk(sink_function):
             if isinstance(node, ast.Assign):
                 expr = _segment(text, node)
                 names = _names_in(node)

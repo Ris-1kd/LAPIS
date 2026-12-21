@@ -106,6 +106,47 @@ def _source_function(case_path: str, source: dict[str, Any]) -> str | None:
     ).name
 
 
+def _candidate_binds_source_to_sink_parameter(
+    candidate: dict[str, Any], source_names: set[str]
+) -> bool:
+    """Require a source-derived actual argument to bind a sink-relevant formal.
+
+    A callsite that passes a tainted value somewhere into a sink-containing
+    function is not enough to prove that the call edge belongs to the
+    source-to-sink path.  Bind actual arguments to the target definition and
+    keep the candidate only when that formal appears in the recorded sink path.
+    """
+
+    callsite = candidate.get("boundary_callsite") or candidate.get("frontier_callsite") or {}
+    actuals = callsite.get("args") or []
+    if not isinstance(actuals, list) or not actuals:
+        return False
+    for definition in candidate.get("sink_reaching_definitions") or []:
+        if not isinstance(definition, dict):
+            continue
+        formals = [str(value).strip() for value in (definition.get("args") or [])]
+        offset = 1 if formals and formals[0] in {"self", "cls"} else 0
+        sink_parts = [str(value) for value in (definition.get("sink_path") or [])]
+        for sink_call in definition.get("sink_calls") or []:
+            if not isinstance(sink_call, dict):
+                continue
+            sink_parts.append(str(sink_call.get("expr") or ""))
+            sink_parts.extend(str(value) for value in (sink_call.get("args") or []))
+        sink_names = {
+            name
+            for name in re.findall(r"\b[A-Za-z_]\w*\b", "\n".join(sink_parts))
+        }
+        for index, actual in enumerate(actuals):
+            formal_index = index + offset
+            if formal_index >= len(formals):
+                continue
+            formal = formals[formal_index]
+            actual_names = set(re.findall(r"\b[A-Za-z_]\w*\b", str(actual)))
+            if formal in sink_names and source_names.intersection(actual_names):
+                return True
+    return False
+
+
 def _candidate_is_source_rooted(gate: dict[str, Any], candidate: dict[str, Any]) -> bool:
     """Find a source-linked sink candidate inside an explicitly open corridor.
 
@@ -215,7 +256,8 @@ def _candidate_is_source_rooted(gate: dict[str, Any], candidate: dict[str, Any])
 
     candidate_args = [callsite.get("args") or [], str(callsite.get("expr") or "")]
     if source_names.intersection(referenced_names(candidate_args)):
-        return True
+        if _candidate_binds_source_to_sink_parameter(candidate, source_names):
+            return True
 
     # Dynamic factories often create a callback-bearing object before the
     # source value is supplied. Accept that relation only when the factory's
@@ -281,25 +323,37 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         "access_paths",
     }
     candidates = _strong_connectivity_candidates(gate)
-    path_relevant_symbolic = _path_relevant_symbolic_callee(gate)
     corridor = gate.get("callgraph_corridor") or {}
     corridor_anchored = bool(corridor.get("available") and corridor.get("anchors_resolved"))
     corridor_path = corridor.get("path_exists") if corridor_anchored else None
+    source_rooted_connectivity = any(
+        isinstance(item, dict) and _candidate_is_source_rooted(gate, item)
+        for item in candidates
+    )
+    # A same-name symbolic callee in the broad sink slice is not enough to
+    # block CTPC. Only treat it as path-relevant after the exact candidate is
+    # source-rooted and its actual argument binds to a sink-relevant formal.
+    path_relevant_symbolic = bool(
+        source_rooted_connectivity and _path_relevant_symbolic_callee(gate)
+    )
+    # The corridor builder also reports dangling calls reachable from the
+    # source function.  Those can be unrelated calls in the same function or
+    # in transitively reachable functions.  A real source-to-sink path is not
+    # invalidated by such unrelated dangling edges, and a dangling-edge count
+    # without a source-rooted, sink-relevant candidate must not force CCEC.
     corridor_path_proven = bool(
         corridor_anchored
         and corridor_path is True
         and int(corridor.get("source_node_count", 0) or 0) > 0
         and int(corridor.get("sink_node_count", 0) or 0) > 0
-        and int(corridor.get("source_frontier_dangling_count", 0) or 0) == 0
+        and not source_rooted_connectivity
+        and not path_relevant_symbolic
     )
     corridor_break = bool(
         corridor_anchored
         and corridor_path is False
         and int(corridor.get("source_frontier_dangling_count", 0) or 0) > 0
-    )
-    source_rooted_connectivity = any(
-        isinstance(item, dict) and _candidate_is_source_rooted(gate, item)
-        for item in candidates
+        and source_rooted_connectivity
     )
     call_context_reachable = bool(corridor_path) if corridor_anchored else bool(
         baseline.get("call_context_reachable", baseline.get("call_context_related"))
@@ -358,11 +412,20 @@ def _score_evidence(features: dict[str, Any]) -> tuple[dict[str, int], list[str]
     connectivity = 0
     propagation = 0
     reasons: list[str] = []
-    if features.get("source_rooted_connectivity_candidate") and not features["sink_hit"]:
+    specific_open_corridor = bool(
+        not features.get("callgraph_path_proven")
+        and (
+            features.get("source_rooted_connectivity_candidate")
+            or features.get("path_relevant_symbolic_callee")
+            or features.get("source_frontier_dangling")
+        )
+    )
+    if specific_open_corridor and features.get("source_rooted_connectivity_candidate") and not features["sink_hit"]:
         connectivity += 4
         reasons.append("a source-rooted call-edge candidate reaches a concrete sink-side definition")
     if (
-        features.get("source_rooted_connectivity_candidate")
+        specific_open_corridor
+        and features.get("source_rooted_connectivity_candidate")
         and features["source_hit"]
         and features["sink_hit"]
         and not features["complete_taint_path_found"]
@@ -373,16 +436,16 @@ def _score_evidence(features: dict[str, Any]) -> tuple[dict[str, int], list[str]
     ):
         connectivity += 3
         reasons.append("a source-rooted call-edge candidate remains on an unresolved call context")
-    if features.get("source_rooted_connectivity_candidate"):
+    if specific_open_corridor and features.get("source_rooted_connectivity_candidate"):
         connectivity += 3
         reasons.append("a source-rooted callsite has a concrete sink-reaching definition on an open corridor")
     if features.get("source_frontier_dangling"):
         connectivity += 3
         reasons.append("the anchored source frontier ends at a dangling callgraph edge")
-    if not features["sink_hit"] and features.get("source_rooted_connectivity_candidate"):
+    if not features["sink_hit"] and specific_open_corridor and features.get("source_rooted_connectivity_candidate"):
         connectivity += 3
         reasons.append("the final sink was not reached beyond a source-rooted unresolved call")
-    if not features["sink_hit"] and features.get("source_rooted_connectivity_candidate") and features["forward_frontier_available"]:
+    if not features["sink_hit"] and specific_open_corridor and features.get("source_rooted_connectivity_candidate") and features["forward_frontier_available"]:
         connectivity += 1
         reasons.append("the source-forward slice stops before the configured sink at a source-rooted candidate")
 
@@ -475,8 +538,15 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             and not features["call_context_reachable"]
             and features.get("source_rooted_connectivity_candidate")
         )
-        or features.get("source_rooted_connectivity_candidate", False)
-        or features.get("path_relevant_symbolic_callee", False)
+        or (
+            features.get("source_rooted_connectivity_candidate", False)
+            and not features.get("callgraph_path_proven")
+        )
+        or (
+            features.get("path_relevant_symbolic_callee", False)
+            and features.get("source_frontier_dangling", False)
+            and not features.get("callgraph_path_proven")
+        )
         or features.get("source_frontier_dangling", False)
     )
     # Generic forward/backward slices alone do not establish a second

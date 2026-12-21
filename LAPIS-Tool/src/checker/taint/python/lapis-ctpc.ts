@@ -8,6 +8,7 @@ type CtpcDecision = {
   matched: boolean
   action: 'none' | 'force' | 'suppress'
   reason: string
+  sourceFile?: string
   sourceLine?: number
   finalSink?: string
   sinkAttribute?: string
@@ -18,6 +19,7 @@ type AccessPathFact = {
   symbol: string
   accessPath: string
   riskKind?: string
+  sourceFile?: string
   sourceLine?: number
   evidence: string
 }
@@ -267,6 +269,23 @@ function sourceFactForExpression(facts: FileFacts, text: string): AccessPathFact
   ].find((fact) => factMatchesText(fact, text))
 }
 
+function sourceOriginFactForSink(
+  facts: FileFacts,
+  sinkArgument: string,
+  sinkNode: any
+): AccessPathFact | undefined {
+  const fact = sourceFactForExpression(facts, sinkArgument)
+  const sourceFile = String(fact?.sourceFile || '').replace(/\\/g, '/')
+  const sinkFile = String(sinkNode?.loc?.sourcefile || '').replace(/\\/g, '/')
+  const sourceLine = Number(fact?.sourceLine || 0)
+  const sinkLine = Number(lineOf(sinkNode) || 0)
+  if (!fact || !sourceFile || !Number.isInteger(sourceLine) || sourceLine <= 0) return undefined
+  // A CTPC sink-site rule can itself create a fact at the sink line. That is
+  // evidence for the boundary, not proof that a source-derived value arrived.
+  if (sourceFile === sinkFile && sourceLine === sinkLine) return undefined
+  return fact
+}
+
 function genericPropagationRules(event: string): any[] {
   const ctpc = loadCtpc()
   if (ctpc?.schema_version !== 'ctpc.v2') return []
@@ -349,9 +368,11 @@ function evaluatePythonVirtualFinalSinkBoundary(node: any, configuredSinkRules: 
     appendDiagnostics(decision, node, { fsig: finalSink || '<virtual-final-sink>' })
     return decision
   }
-  const sqlFacts = globalFactValues('sqlStructureVars')
-  const genericRiskFacts = globalFactValues('genericFacts').filter((fact) => !!fact.riskKind)
-  const riskFacts = [...sqlFacts, ...genericRiskFacts]
+  const argIndex = Number.isInteger(virtualBoundaryRule.pattern?.argument_index)
+    ? Number(virtualBoundaryRule.pattern.argument_index)
+    : 0
+  const sinkArgument = call.args[argIndex] || call.args[0] || ''
+  const sourceFact = sourceOriginFactForSink(facts, sinkArgument, node)
   let decision: CtpcDecision
   if (facts.killGuards.length > 0) {
     decision = {
@@ -359,20 +380,17 @@ function evaluatePythonVirtualFinalSinkBoundary(node: any, configuredSinkRules: 
       matched: true,
       action: 'suppress',
       reason: 'ctpc kill condition matched',
+      sourceFile: facts.killGuards[0].sourceFile,
       sourceLine: facts.killGuards[0].sourceLine,
     }
-  } else if (riskFacts.length > 0 || evidenceMatchesNode(virtualBoundaryRule, node)) {
-    const fact = riskFacts[0] || {
-      symbol: String(virtualBoundaryRule.from?.expr || virtualBoundaryRule.to?.expr || finalSink),
-      riskKind: String(virtualBoundaryRule.to?.risk_kind || 'ctpc_evidence'),
-      sourceLine: Number(virtualBoundaryRule.evidence?.line || node?.loc?.start?.line || 0),
-    }
+  } else if (sourceFact) {
     decision = {
       enabled: true,
       matched: true,
       action: 'force',
-      reason: `ctpc access-path propagation reached ${fact.riskKind || 'risk'} value ${fact.symbol}`,
-      sourceLine: fact.sourceLine,
+      reason: `ctpc access-path propagation reached ${sourceFact.riskKind || 'risk'} value ${sourceFact.symbol}`,
+      sourceFile: sourceFact.sourceFile,
+      sourceLine: sourceFact.sourceLine,
       finalSink,
       sinkAttribute: `LAPIS CTPC virtual sink: ${finalSink}`,
     }
@@ -381,7 +399,7 @@ function evaluatePythonVirtualFinalSinkBoundary(node: any, configuredSinkRules: 
       enabled: true,
       matched: true,
       action: 'suppress',
-      reason: 'ctpc virtual final sink boundary has no validated access-path facts',
+      reason: 'ctpc virtual final sink boundary has no source-derived fact at the sink argument',
     }
   }
   appendDiagnostics(decision, node, configuredFinalSink)
@@ -433,6 +451,7 @@ function factFromCallReturnSummary(facts: FileFacts, callText: string, node: any
       symbol: '$return',
       accessPath: summary.to?.access_path || '$return',
       riskKind: summary.to?.risk_kind || sourceFact.riskKind || riskKind(),
+      sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence,
     }
@@ -455,6 +474,7 @@ function recordAssignment(analyzer: any, scope: any, node: any, state: any, info
     addFact(facts.taintedSymbols, target, {
       symbol: target,
       accessPath: target,
+      sourceFile: node?.loc?.sourcefile,
       sourceLine: lineOf(node),
       evidence,
     })
@@ -574,6 +594,7 @@ function recordIdentifier(analyzer: any, scope: any, node: any, state: any, info
     symbol: name,
     accessPath: name,
     riskKind: riskKind(),
+    sourceFile: node?.loc?.sourcefile,
     sourceLine: lineOf(node),
     evidence,
   }
@@ -609,6 +630,7 @@ function recordGenericAssignment(
             symbol: target,
             accessPath: target,
             riskKind: ruleRiskKind(rule),
+            sourceFile: node?.loc?.sourcefile,
             sourceLine: lineOf(node),
             evidence,
           }
@@ -632,6 +654,7 @@ function recordGenericAssignment(
       symbol: key,
       accessPath: rule.to?.access_path || key,
       riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
+      sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence,
     }
@@ -656,6 +679,7 @@ function syncPriorGuardFacts(file: string | undefined, facts: FileFacts, upToLin
         symbol: sourceSymbol,
         accessPath: sourceSymbol,
         riskKind: 'SQL_STRUCTURE',
+        sourceFile: file,
         sourceLine: lineNo,
         evidence: line.trim(),
       })
@@ -679,6 +703,7 @@ function recordDictLiteralKey(
       symbol: target,
       accessPath: `${target}.keys()[*]`,
       riskKind: riskKind(),
+      sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence,
     })
@@ -701,6 +726,7 @@ function recordDictLiteralValue(
       symbol: target,
       accessPath: `${target}.values()[*]`,
       riskKind: sourceFact.riskKind || riskKind('GENERIC_RISK'),
+      sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence,
     }
@@ -728,6 +754,7 @@ function recordDictComprehensionKeyPreserved(
       symbol: target,
       accessPath: `${target}.keys()[*]`,
       riskKind: sourceFact.riskKind,
+      sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence,
     })
@@ -758,6 +785,7 @@ function recordPercentFormatResult(
     symbol: target,
     accessPath: target,
     riskKind: riskKind(),
+    sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
     sourceLine: sourceFact.sourceLine || lineOf(node),
     evidence,
   })
@@ -779,6 +807,7 @@ function recordBinaryOperation(analyzer: any, scope: any, node: any, state: any,
       symbol: expression,
       accessPath: expression,
       riskKind: sourceFact.riskKind,
+      sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence: expression,
     }
@@ -836,6 +865,7 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
         symbol: call.callee,
         accessPath: rule.to?.access_path || `${call.callee}.arg0`,
         riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
+        sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
         sourceLine: sourceFact.sourceLine || lineOf(node),
         evidence: callText,
       }
@@ -861,6 +891,7 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
       symbol: key,
       accessPath: rule.to?.access_path || key,
       riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
+      sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence: callText,
     }
@@ -885,6 +916,7 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
       symbol: key,
       accessPath: rule.to?.access_path || key,
       riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
+      sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
       sourceLine: sourceFact.sourceLine || lineOf(node),
       evidence: callText,
     }
@@ -910,6 +942,7 @@ function recordIfCondition(analyzer: any, scope: any, node: any, state: any, inf
       symbol: sourceSymbol,
       accessPath: sourceSymbol,
       riskKind: 'SQL_STRUCTURE',
+      sourceFile: node?.loc?.sourcefile,
       sourceLine: lineOf(node),
       evidence: text,
     })
@@ -921,9 +954,7 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
     return { enabled: false, matched: false, action: 'none', reason: 'ctpc disabled' }
   }
   const facts = factsFor(node?.loc?.sourcefile)
-  const sqlFacts = globalFactValues('sqlStructureVars')
-  const genericRiskFacts = globalFactValues('genericFacts').filter((fact) => !!fact.riskKind)
-  const riskFacts = [...sqlFacts, ...genericRiskFacts]
+  const call = callExpressionParts(pretty(node))
   const currentSinkRules = rulesForCurrentSink(node, rule)
   // A CTPC sink contract with evidence is scoped to that exact callsite.
   // Do not let the same fsig elsewhere in the project consume or suppress
@@ -936,27 +967,13 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
     return { enabled: true, matched: false, action: 'none', reason: 'ctpc sink evidence does not match this callsite' }
   }
   const virtualBoundaryRule = currentSinkRules.find((item: any) => item.pattern?.virtual_final_sink)
-  const call = callExpressionParts(pretty(node))
   const configuredArg = rule?.args?.[0]
   const argIndex = Number(configuredArg ?? 0)
   const receiver = call?.callee?.includes('.') ? call.callee.split('.').slice(0, -1).join('.') : ''
   const sinkArgText = configuredArg === 'receiver'
     ? receiver
     : call?.args?.[Number.isFinite(argIndex) ? argIndex : 0] || call?.args?.[0] || ''
-  const sinkArgRiskFact = sourceFactForExpression(facts, sinkArgText)
-  // Filesystem path facts may be accumulated in the source/boundary file
-  // while YASA evaluates the final open() node in a different execution
-  // context. If the CTPC explicitly contains filesystem access-path rules,
-  // the global risk facts are valid evidence for the configured filesystem
-  // sink; do not discard them merely because the local frame lacks `path`.
-  const filesystemContract = allGenericRules().some((item: any) =>
-    ['constructor_keyword_capture', 'path_join_keep_filename', 'filesystem_path_assignment', 'filesystem_sink_argument']
-      .includes(String(item.pattern?.kind || ''))
-  )
-  const filesystemSink = ['open', 'os.path.join'].includes(String(rule?.fsig || ''))
-  const filesystemEvidenceBoundary = allGenericRules().some((item: any) =>
-    String(item.pattern?.kind || '') === 'filesystem_sink_argument' && evidenceMatchesNode(item, node)
-  )
+  const sinkArgRiskFact = sourceOriginFactForSink(facts, sinkArgText, node)
   let decision: CtpcDecision
   if (facts.killGuards.length > 0) {
     decision = {
@@ -966,8 +983,7 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
       reason: 'ctpc kill condition matched',
       sourceLine: facts.killGuards[0].sourceLine,
     }
-  } else if (sinkArgRiskFact || (filesystemContract && filesystemSink && riskFacts.length > 0) || filesystemEvidenceBoundary || (virtualBoundaryRule && (riskFacts.length > 0 || evidenceMatchesNode(virtualBoundaryRule, node)))) {
-    const fact = sinkArgRiskFact || riskFacts[0]
+  } else if (sinkArgRiskFact) {
     const finalSink = currentSinkRules.find((item: any) => item.pattern?.virtual_final_sink)?.pattern?.virtual_final_sink
       || currentSinkRules.find((item: any) => item.to?.expr)?.to?.expr
       || rule?.fsig
@@ -975,8 +991,9 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
       enabled: true,
       matched: true,
       action: 'force',
-      reason: `ctpc access-path propagation reached ${fact.riskKind || 'risk'} value ${fact.symbol}`,
-      sourceLine: fact.sourceLine,
+      reason: `ctpc access-path propagation reached ${sinkArgRiskFact.riskKind || 'risk'} value ${sinkArgRiskFact.symbol}`,
+      sourceFile: sinkArgRiskFact.sourceFile,
+      sourceLine: sinkArgRiskFact.sourceLine,
       finalSink,
       sinkAttribute: finalSink && finalSink !== rule?.fsig ? `LAPIS CTPC virtual sink: ${finalSink}` : undefined,
     }

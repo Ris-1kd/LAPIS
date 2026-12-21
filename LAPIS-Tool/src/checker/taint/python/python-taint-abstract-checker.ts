@@ -395,7 +395,7 @@ class PythonTaintAbstractChecker extends TaintChecker {
     }
     const syntheticArg = buildSyntheticCcecArg(node, [
       {
-        file: node?.loc?.sourcefile,
+        file: decision.sourceFile || node?.loc?.sourcefile,
         line: decision.sourceLine || node?.loc?.start?.line,
         node,
         tag: 'SOURCE: ',
@@ -649,7 +649,7 @@ class PythonTaintAbstractChecker extends TaintChecker {
       if (receiverSink && !effectiveArgs.some((arg: any) => arg?.taint)) {
         const syntheticTraces = ctpcTraces.length > 0 ? ctpcTraces : [
           {
-            file: node?.loc?.sourcefile,
+            file: ctpcDecision.sourceFile || node?.loc?.sourcefile,
             line: ctpcDecision.sourceLine || node?.loc?.start?.line,
             node,
             tag: 'SOURCE: ',
@@ -681,7 +681,7 @@ class PythonTaintAbstractChecker extends TaintChecker {
         } else if (!arg.taint.hasTraces()) {
           arg.taint.setAllTraces([
             {
-              file: node?.loc?.sourcefile,
+              file: ctpcDecision.sourceFile || node?.loc?.sourcefile,
               line: ctpcDecision.sourceLine || node?.loc?.start?.line,
               node,
               tag: 'SOURCE: ',
