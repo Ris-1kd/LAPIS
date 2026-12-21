@@ -10,6 +10,7 @@ type CtpcDecision = {
   reason: string
   sourceFile?: string
   sourceLine?: number
+  sourceSymbol?: string
   finalSink?: string
   sinkAttribute?: string
 }
@@ -391,6 +392,7 @@ function evaluatePythonVirtualFinalSinkBoundary(node: any, configuredSinkRules: 
       reason: `ctpc access-path propagation reached ${sourceFact.riskKind || 'risk'} value ${sourceFact.symbol}`,
       sourceFile: sourceFact.sourceFile,
       sourceLine: sourceFact.sourceLine,
+      sourceSymbol: sourceFact.symbol,
       finalSink,
       sinkAttribute: `LAPIS CTPC virtual sink: ${finalSink}`,
     }
@@ -994,6 +996,7 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
       reason: `ctpc access-path propagation reached ${sinkArgRiskFact.riskKind || 'risk'} value ${sinkArgRiskFact.symbol}`,
       sourceFile: sinkArgRiskFact.sourceFile,
       sourceLine: sinkArgRiskFact.sourceLine,
+      sourceSymbol: sinkArgRiskFact.symbol,
       finalSink,
       sinkAttribute: finalSink && finalSink !== rule?.fsig ? `LAPIS CTPC virtual sink: ${finalSink}` : undefined,
     }

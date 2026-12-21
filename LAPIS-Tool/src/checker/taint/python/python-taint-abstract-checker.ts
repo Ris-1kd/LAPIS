@@ -224,8 +224,17 @@ function orderCtpcCcecTrace(sourceFactTraces: any[], ctpcTraces: any[], ccecTrac
   ]
 }
 
-function buildCtpcSinkFindingTraces(node: any, sourceConfig: any): any[] {
-  const sourceFactTraces = buildSourceFactTraces(sourceConfig)
+function buildCtpcSinkFindingTraces(node: any, sourceConfig: any, decision?: any): any[] {
+  const sourceFile = String(decision?.sourceFile || '')
+  const sourceLine = Number(decision?.sourceLine || 0)
+  const sourceFactTraces = sourceFile && Number.isInteger(sourceLine) && sourceLine > 0
+    ? [{
+        file: sourceFile,
+        line: sourceLine,
+        tag: 'SOURCE: ',
+        affectedNodeName: `LAPIS CTPC source-origin fact ${decision?.sourceSymbol || 'tainted value'} reached the validated sink argument`,
+      }]
+    : buildSourceFactTraces(sourceConfig)
   const ctpcTraces = LapisCtpc.buildTraceFactsForSink(node)
   return [
     ...sourceFactTraces,
@@ -639,7 +648,7 @@ class PythonTaintAbstractChecker extends TaintChecker {
       }
     }
     if (ctpcDecision.enabled && ctpcDecision.action === 'force') {
-      const ctpcTraces = buildCtpcSinkFindingTraces(node, this.checkerRuleConfigContent.sources)
+      const ctpcTraces = buildCtpcSinkFindingTraces(node, this.checkerRuleConfigContent.sources, ctpcDecision)
       // Receiver sinks (for example ``tf.extractall``) have no ordinary
       // tainted argument to tag: the tainted value is the receiver object
       // itself. Materialize a synthetic taint argument from the validated

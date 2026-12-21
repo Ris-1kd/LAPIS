@@ -1252,9 +1252,22 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
     if generated:
         edges.extend(generated)
     # A final sink argument such as ``"title " + title`` is a concrete
-    # access-path bridge, not a generic string heuristic.  Add it only when
-    # the frozen Sink expression itself contains Python concatenation.
-    if "+" in sink_expr:
+    # access-path bridge, not a generic string heuristic. Inspect the argument
+    # expression itself: searching the whole sink statement for ``+`` also
+    # misclassified string literals such as the file mode ``"r+b"``.
+    sink_argument_expr = str(sink.get("argument") or "")
+    try:
+        sink_argument_ast = ast.parse(sink_argument_expr, mode="eval") if sink_argument_expr else None
+    except SyntaxError:
+        sink_argument_ast = None
+    has_sink_argument_concat = bool(
+        sink_argument_ast
+        and any(
+            isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)
+            for node in ast.walk(sink_argument_ast)
+        )
+    )
+    if has_sink_argument_concat:
         sink_file = str(sink.get("file") or "")
         sink_line = int(sink.get("line") or 0)
         edges.append({
@@ -1262,8 +1275,8 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
             "event": "binary_operation",
             "pattern": {"kind": "string_concat"},
             "from": {"fact": "tainted_symbol", "expr": "concat_operand"},
-            "to": {"fact": "tainted_symbol", "expr": str(sink.get("argument") or sink_expr), "access_path": str(sink.get("argument") or sink_expr), "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
-            "evidence": {"file": sink_file, "line": sink_line, "code": sink_expr},
+            "to": {"fact": "tainted_symbol", "expr": sink_argument_expr, "access_path": sink_argument_expr, "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+            "evidence": {"file": sink_file, "line": sink_line, "code": sink_argument_expr},
             "description": "Frozen Sink argument contains a source-preserving string concatenation.",
         })
     # Do not synthesize filesystem propagation edges from a project-wide
