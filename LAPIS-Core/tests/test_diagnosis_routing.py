@@ -3,7 +3,8 @@ import tempfile
 from pathlib import Path
 from unittest import TestCase
 
-from lapis.diagnosis import diagnose_gap
+from lapis.diagnosis import build_gap_diagnosis_report, diagnose_gap
+from lapis.e2e import _ctpc_static_gate
 from lapis.gate import _decide_gate
 
 
@@ -60,7 +61,11 @@ class DiagnosisRoutingTests(TestCase):
             }
 
             diagnosis = diagnose_gap(gate)
+            gate["callgraph_corridor"].update(anchors_resolved=True, path_exists=False, sink_node_count=1)
+            disconnected = diagnose_gap(gate)
 
+        self.assertEqual(disconnected["next_step"], "run_ccec")
+        self.assertTrue(disconnected["needs_post_ccec_rediagnosis"])
         self.assertEqual(diagnosis["predicted_gap_type"], "connectivity_gap")
         self.assertEqual(diagnosis["next_step"], "run_ccec")
         self.assertTrue(diagnosis["evidence_features"]["source_rooted_connectivity_candidate"])
@@ -166,7 +171,9 @@ class DiagnosisRoutingTests(TestCase):
 
         diagnosis = diagnose_gap(gate)
 
-        self.assertEqual(diagnosis["predicted_gap_type"], "inconclusive")
+        self.assertEqual(diagnosis["predicted_gap_type"], "propagation_gap")
+        self.assertEqual(diagnosis["confidence"], "low")
+        self.assertIsNone(diagnosis["confirmed_gap_type"])
         self.assertEqual(diagnosis["next_step"], "defer")
         self.assertEqual(diagnosis["evidence_scores"], {"connectivity": 0, "propagation": 7})
 
@@ -191,7 +198,7 @@ class DiagnosisRoutingTests(TestCase):
         self.assertEqual(diagnosis["next_step"], "run_ctpc")
         self.assertTrue(diagnosis["evidence_features"]["callgraph_complete_for_taint_path"])
 
-    def test_source_anchored_dangling_corridor_requires_ccec_before_sink_slice(self) -> None:
+    def test_disconnected_corridor_without_a_local_candidate_only_predicts_connectivity(self) -> None:
         gate = {
             "gate_status": "candidate_fn",
             "baseline_status": {
@@ -213,8 +220,10 @@ class DiagnosisRoutingTests(TestCase):
         diagnosis = diagnose_gap(gate)
 
         self.assertEqual(diagnosis["predicted_gap_type"], "connectivity_gap")
-        self.assertEqual(diagnosis["next_step"], "run_ccec")
-        self.assertTrue(diagnosis["needs_post_ccec_rediagnosis"])
+        self.assertEqual(diagnosis["confidence"], "low")
+        self.assertEqual(diagnosis["next_step"], "defer")
+        self.assertIsNone(diagnosis["confirmed_gap_type"])
+        self.assertFalse(diagnosis["needs_post_ccec_rediagnosis"])
 
     def test_unrooted_candidate_does_not_force_ccec_before_ctpc(self) -> None:
         gate = {
@@ -295,4 +304,32 @@ class DiagnosisRoutingTests(TestCase):
             diagnoses.append(diagnose_gap(gate))
 
         self.assertTrue(all(item == diagnoses[0] for item in diagnoses[1:]))
-        self.assertEqual(diagnoses[0]["predicted_gap_type"], "inconclusive")
+        self.assertEqual(diagnoses[0]["predicted_gap_type"], "connectivity_gap")
+        self.assertEqual(diagnoses[0]["next_step"], "defer")
+        self.assertEqual(diagnoses[0]["confidence"], "low")
+
+    def test_weak_evidence_keeps_the_repair_plan_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            gate = Path(tmp) / "gate.json"
+            out = Path(tmp) / "diagnosis.json"
+            for reachable, kind, alternative in [
+                (True, "propagation_gap", "connectivity_gap"),
+                (False, "connectivity_gap", "propagation_gap"),
+            ]:
+                with self.subTest(reachable=reachable):
+                    gate.write_text(json.dumps({
+                        "gate_status": "candidate_fn",
+                        "baseline_status": {"source_hit": True, "sink_hit": True,
+                                            "call_context_reachable": reachable},
+                    }))
+                    report = build_gap_diagnosis_report(gate, out)
+                    d = report["diagnosis"]
+                    self.assertEqual(d["predicted_gap_type"], kind)
+                    self.assertEqual(d["confidence"], "low")
+                    self.assertEqual(d["alternative"], alternative)
+                    self.assertTrue(d["classification_reason"])
+                    self.assertIsNone(d["confirmed_gap_type"])
+                    self.assertEqual(d["next_step"], "defer")
+                    self.assertEqual(report["selected_repair_order"], [])
+                    self.assertEqual(report["repair_order"], [])
+                    self.assertFalse(_ctpc_static_gate(d))

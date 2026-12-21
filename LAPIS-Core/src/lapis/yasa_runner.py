@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from .entrypoint_binding import restore_report_paths, verified_entrypoint_source
 from .validator import REQUIRED_SAMPLES
 
 
@@ -1082,19 +1083,25 @@ def run_yasa_case(
     if report_dir.exists():
         shutil.rmtree(report_dir)
     report_dir.mkdir(parents=True, exist_ok=True)
-    command = _build_yasa_command(
-        tool_dir,
-        source_path,
-        report_dir,
-        rule_file,
-        uast_sdk_path,
-        timeout_seconds,
-        ctpc_file,
-        ccec_file,
-        checker_ids,
-        dump_cg,
-    )
-    run = _run_command(command, tool_dir)
+
+    def probe(directory: Path, output: Path) -> dict[str, Any]:
+        output.mkdir(parents=True, exist_ok=True)
+        command = _build_yasa_command(
+            tool_dir, directory, output, rule_file, uast_sdk_path, timeout_seconds,
+            checker_ids=checker_ids,
+        )
+        result = _run_command([*command, "--dumpEntrypoint"], tool_dir)
+        if result["returncode"]:
+            raise ValueError(f"YASA entrypoint export returned {result['returncode']}")
+        return _load_json(output / "entrypoints.json")
+
+    with verified_entrypoint_source(source_path, rule_file, checker_ids, probe) as (dataset, binding):
+        command = _build_yasa_command(
+            tool_dir, dataset, report_dir, rule_file, uast_sdk_path, timeout_seconds,
+            ctpc_file, ccec_file, checker_ids, dump_cg,
+        )
+        run = _run_command(command, tool_dir)
+        restore_report_paths(report_dir, dataset, source_path)
 
     summary_file = _summary_path(report_dir)
     summary: dict[str, Any] | None = None
@@ -1122,6 +1129,7 @@ def run_yasa_case(
         "tool_dir": str(tool_dir),
         "case_path": str(case_path),
         "source_path": str(source_path),
+        "entrypoint_binding": binding,
         "rule_file": str(rule_file),
         "uast_sdk_path": str(uast_sdk_path),
         "ctpc_file": str(ctpc_file) if ctpc_file else None,
@@ -1215,6 +1223,7 @@ def render_full_cve_markdown(report: dict[str, Any]) -> str:
         f"- Return code: `{report['returncode']}`",
         f"- Tool: `{report['tool_dir']}`",
         f"- Source path: `{report['source_path']}`",
+        f"- Entry binding: `{(report.get('entrypoint_binding') or {}).get('status', 'not_checked')}`",
         f"- Rule: `{report['rule_file']}`",
         f"- CTPC: `{report['ctpc_file']}`",
         f"- Report dir: `{report['report_dir']}`",

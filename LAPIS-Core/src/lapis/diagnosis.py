@@ -474,6 +474,37 @@ def _result(predicted: str, *, scores: dict[str, int], features: dict[str, Any],
     }
 
 
+def _deferred_prediction(
+    features: dict[str, Any], scores: dict[str, int], reasons: list[str],
+) -> dict[str, Any]:
+    """Rank weak evidence without authorizing a contract or changing the scores."""
+    con, pro = "connectivity_gap", "propagation_gap"
+    if not features["sink_hit"]:
+        kind, basis = con, "Sink was not observed. Endpoint configuration remains a possible cause."
+    elif features["corridor_path_exists"] is False:
+        kind, basis = con, "Both endpoints were located but no connecting call path was observed."
+    elif features["callgraph_path_proven"] or features["call_context_reachable"]:
+        kind, basis = pro, "A call context is reachable but no propagation gap was established."
+    elif scores["propagation"] > scores["connectivity"]:
+        kind, basis = pro, "Local propagation evidence outweighs the available connectivity evidence."
+    else:
+        kind, basis = con, "No connecting context or stronger propagation evidence is available."
+    return _result(
+        kind,
+        scores=scores,
+        features=features,
+        confidence="low",
+        alternative=pro if kind == con else con,
+        classification_reason=basis,
+        confirmed_gap_type=None,
+        primary_gap=None,
+        secondary_gap=None,
+        next_step="defer",
+        needs_post_ccec_rediagnosis=False,
+        reason=reasons + [basis],
+    )
+
+
 def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
     gate_status = gate.get("gate_status")
     features = _evidence_features(gate)
@@ -619,16 +650,8 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
         )
     if propagation and not hard_connectivity:
         if not features.get("callgraph_complete_for_taint_path"):
-            return _result(
-                "inconclusive",
-                scores=scores,
-                features=features,
-                confirmed_gap_type=None,
-                primary_gap=None,
-                secondary_gap=None,
-                next_step="defer",
-                needs_post_ccec_rediagnosis=False,
-                reason=reasons + [
+            return _deferred_prediction(
+                features, scores, reasons + [
                     "CTPC is blocked because a complete source-to-sink callgraph corridor has not been proven",
                 ],
             )
@@ -644,16 +667,8 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             reason=reasons + ["Source and sink are reachable; unresolved evidence is limited to taint propagation"],
         )
     if not features["sink_hit"] and not hard_connectivity:
-        return _result(
-            "inconclusive",
-            scores=scores,
-            features=features,
-            confirmed_gap_type=None,
-            primary_gap=None,
-            secondary_gap=None,
-            next_step="defer",
-            needs_post_ccec_rediagnosis=False,
-            reason=reasons + [
+        return _deferred_prediction(
+            features, scores, reasons + [
                 "the sink was not observed, and there is no source-rooted call-edge candidate to distinguish connectivity from endpoint configuration",
             ],
         )
@@ -681,16 +696,8 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             needs_post_ccec_rediagnosis=False,
             reason=reasons,
         )
-    return _result(
-        "inconclusive",
-        scores=scores,
-        features=features,
-        confirmed_gap_type=None,
-        primary_gap=None,
-        secondary_gap=None,
-        next_step="defer",
-        needs_post_ccec_rediagnosis=False,
-        reason=["Evidence Gate passed, but neither connectivity nor propagation evidence is strong enough"],
+    return _deferred_prediction(
+        features, scores, reasons + ["Evidence is insufficient to authorize either repair."],
     )
 
 

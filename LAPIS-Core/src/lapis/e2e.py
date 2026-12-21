@@ -1404,6 +1404,7 @@ def _ctpc_static_gate(diagnosis: dict[str, Any]) -> bool:
     features = diagnosis.get("evidence_features") or {}
     return bool(
         diagnosis.get("predicted_gap_type") == "propagation_gap"
+        and diagnosis.get("next_step") != "defer"
         and features.get("source_hit")
         and features.get("sink_hit")
         and features.get("callgraph_path_proven")
@@ -1941,19 +1942,18 @@ def run_end_to_end_case(
         ) in {"materialized_call_edge_consumed", "virtual_boundary_consumed"}
         if callgraph_complete and post_trace_status == "post_ccec_sink_reached_taint_open" and post_ccec_consumed:
             should_try_ctpc = True
-        if _runtime_requires_ctpc(post_ccec_run, ccec_attempts):
+        if diagnosis.get("next_step") != "defer" and _runtime_requires_ctpc(post_ccec_run, ccec_attempts):
             should_try_ctpc = True
     elif initial_diagnosis["diagnosis"].get("next_step") == "run_ctpc":
         should_try_ctpc = _ctpc_static_gate(initial_diagnosis["diagnosis"])
 
-    if not should_try_ctpc and (
-        (post_ccec_diagnosis and post_ccec_diagnosis["diagnosis"].get("predicted_gap_type") == "propagation_gap")
-        or (not post_ccec_diagnosis and initial_diagnosis["diagnosis"].get("predicted_gap_type") == "propagation_gap")
-    ):
+    final_diagnosis = (post_ccec_diagnosis or initial_diagnosis)["diagnosis"]
+    if not should_try_ctpc and final_diagnosis.get("predicted_gap_type") == "propagation_gap":
         stages.append({
             "name": "ctpc_gate",
             "status": "skipped",
-            "reason": "taint_path_callgraph_incomplete",
+            "reason": ("ctpc_not_admitted" if (final_diagnosis.get("evidence_features") or {}).get("callgraph_complete_for_taint_path")
+                       else "taint_path_callgraph_incomplete"),
         })
 
     if should_try_ctpc:
@@ -2120,7 +2120,6 @@ def run_end_to_end_case(
             if ctpc_todo["prompt"]:
                 artifacts["ctpc_prompt"] = ctpc_todo["prompt"]
 
-    final_diagnosis = (post_ccec_diagnosis or initial_diagnosis)["diagnosis"]
     attempted_repair = ccec_path is not None or ctpc_path is not None
     attempt_count = (1 if attempted_repair else 0) + sum(
         1 for stage in stages if stage.get("name") in {"ccec_attempt", "ctpc_attempt"}
@@ -2174,6 +2173,10 @@ def run_end_to_end_case(
         "oracle_accessed": False,
         "closure_validation": closure_validation,
     }
+    initial = initial_diagnosis["diagnosis"]
+    if initial.get("next_step") == "defer":
+        for key in ("confidence", "alternative", "classification_reason", "next_step"):
+            report["inference_result"][key] = initial.get(key)
     _write_report(report, out_dir / "end_to_end_report.json")
     return report
 
