@@ -656,9 +656,7 @@ def _normalize_ctpc_sink_contract(contract: dict[str, Any], evidence: dict[str, 
     removed = []
     for edge in contract.get("propagation_edges") or []:
         pattern = edge.get("pattern") or {}
-        if pattern.get("kind") == "percent_mapping_key" and not _static_candidate_matches_kind({
-            "kind": "percent_mapping_key", "evidence": (edge.get("evidence") or {}).get("code", ""),
-        }):
+        if pattern.get("kind") == "percent_mapping_key" and not _percent_edge_matches_obligation(edge, evidence):
             removed.append(str(edge.get("edge_id") or "percent_mapping_key"))
             continue
         target = edge.get("to") if isinstance(edge.get("to"), dict) else {}
@@ -668,6 +666,42 @@ def _normalize_ctpc_sink_contract(contract: dict[str, Any], evidence: dict[str, 
     contract["propagation_edges"] = kept
     contract["sink_contract_normalization"] = {"sink": callee, "risk_kind": risk_kind, "removed_edges": removed}
     return contract
+
+
+def _percent_edge_matches_obligation(edge: dict[str, Any], evidence: dict[str, Any]) -> bool:
+    """Require percent-format CTPC edges to cite the exact source-linked static obligation."""
+    obligation = next(
+        (item for item in derive_pattern_obligations(evidence, "ctpc")
+         if item.get("pattern") == "percent_mapping_key" and isinstance(item.get("evidence"), dict)),
+        None,
+    )
+    if not obligation:
+        return False
+    expected = obligation["evidence"]
+    cited = edge.get("evidence") or {}
+    pattern = edge.get("pattern") or {}
+    try:
+        same_anchor = (
+            str(cited.get("file") or "") == str(expected.get("file") or "")
+            and int(cited.get("line") or 0) == int(expected.get("line") or 0)
+            and str(cited.get("code") or "").strip() == str(expected.get("code") or "").strip()
+        )
+    except (TypeError, ValueError):
+        return False
+    mappings = [str(name) for name in expected.get("mapping_variables") or [] if name]
+    code = str(expected.get("code") or "")
+    try:
+        parsed = ast.parse(code)
+        ast_has_percent = any(isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) for node in ast.walk(parsed))
+    except SyntaxError:
+        ast_has_percent = False
+    return bool(
+        same_anchor
+        and ast_has_percent
+        and mappings
+        and any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", code) for name in mappings)
+        and int(pattern.get("argument_index", 0) or 0) >= 0
+    )
 
 
 def _summary_from_run(run_report: dict[str, Any]) -> Path | None:
@@ -1251,6 +1285,36 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
         })
     if generated:
         edges.extend(generated)
+    # Static obligations are machine-enforced after LLM synthesis. The model
+    # may describe the key-preserving return but omit the consuming percent
+    # operation; without this edge, YASA has no rule that can carry the
+    # mapping-key fact onto the formatted query.
+    for obligation in derive_pattern_obligations(evidence, "ctpc"):
+        if obligation.get("pattern") != "percent_mapping_key":
+            continue
+        observed = obligation.get("evidence") or {}
+        if not observed.get("file") or not observed.get("line") or not observed.get("code"):
+            continue
+        mappings = [str(name) for name in observed.get("mapping_variables") or [] if name]
+        targets = [str(name) for name in observed.get("targets") or [] if name]
+        if not mappings or not targets:
+            continue
+        edge = {
+            "edge_id": f"static-obligation-percent-mapping-{observed['line']}",
+            "event": "binary_operation",
+            "pattern": {"kind": "percent_mapping_key", "mapping_variables": mappings},
+            "from": {"fact": "mapping_key", "expr": mappings[0]},
+            "to": {
+                "fact": "sql_structure_value",
+                "expr": targets[0],
+                "access_path": targets[0],
+                "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic"),
+            },
+            "evidence": {"file": observed["file"], "line": int(observed["line"]), "code": observed["code"]},
+            "description": "Machine-enforced source-linked obligation: a mapping carrying source-derived keys is consumed by this observed percent-format operation.",
+        }
+        if _percent_edge_matches_obligation(edge, evidence):
+            edges.append(edge)
     # A final sink argument such as ``"title " + title`` is a concrete
     # access-path bridge, not a generic string heuristic. Inspect the argument
     # expression itself: searching the whole sink statement for ``+`` also

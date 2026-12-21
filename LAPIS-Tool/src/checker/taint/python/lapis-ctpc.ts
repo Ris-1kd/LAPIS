@@ -820,7 +820,14 @@ function recordBinaryOperation(analyzer: any, scope: any, node: any, state: any,
   if (node?.operator !== '%') return
   const rightText = pretty(node?.right)
   const rightName = symbolName(node?.right) || rightText
-  if (lookupFact(facts, 'preservedDictKeys', rightName) || lookupFact(facts, 'taintedDictKeys', rightName)) {
+  const expression = pretty(node)
+  const evidence = expression
+  // Binary expressions can be consumed directly at a sink (for example,
+  // cursor.execute(query % escaped_args)).  Materialize the same fact that
+  // assignment handling creates so the sink check can verify the actual
+  // argument expression instead of merely logging that a mapping was seen.
+  recordPercentFormatResult(facts, expression, node, expression, node, evidence)
+  if (lookupFact(facts, 'sqlStructureVars', expression)) {
     appendDiagnostics(
       {
         enabled: true,
@@ -871,8 +878,10 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
         sourceLine: sourceFact.sourceLine || lineOf(node),
         evidence: callText,
       }
+      const targetMap = factMapName(methodFact.fact)
       addGenericFact(facts, call.callee, methodFact)
       addGenericFact(facts, sourceFact.symbol, { ...methodFact, symbol: sourceFact.symbol })
+      if (targetMap) addFact(facts[targetMap], call.callee, methodFact)
       // bind the concrete callee formal parameter when PythonAnalyzer has
       // resolved it. This lets a subsequent callee-local expression such as
       // ``"title " + title`` consume the fact rather than only seeing the
@@ -880,7 +889,19 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
       const bound = info?.callInfo?.boundCall?.params || []
       const boundParam = bound.find((param: any) => Array.isArray(param?.argIndexes) && param.argIndexes.includes(Number(rule.pattern?.argument_index || 0)))
       if (boundParam?.name && boundParam.name !== 'self') {
-        addGenericFact(facts, boundParam.name, { ...methodFact, symbol: boundParam.name, accessPath: boundParam.name })
+        const sourceMap = factMapName(sourceFact.fact)
+        const boundFact = {
+          ...methodFact,
+          fact: sourceFact.fact || methodFact.fact,
+          symbol: boundParam.name,
+          accessPath: rule.to?.access_path || boundParam.name,
+        }
+        addGenericFact(facts, boundParam.name, boundFact)
+        // Preserve the source fact's semantic map across the call boundary.
+        // Later rules such as percent_mapping_key look up mapping keys by
+        // type, so a generic-only alias silently breaks the chain.
+        if (sourceMap) addFact(facts[sourceMap], boundParam.name, boundFact)
+        if (targetMap) addFact(facts[targetMap], boundParam.name, boundFact)
       }
       addFact(facts.sqlStructureVars, call.callee, methodFact)
       continue
