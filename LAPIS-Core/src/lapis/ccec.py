@@ -28,6 +28,42 @@ def _module_hint(file_name: str) -> str:
     return file_name[:-3].replace("/", ".") if file_name.endswith(".py") else file_name.replace("/", ".")
 
 
+def _import_alias_map(source_file: Path, dataset_root: Path) -> dict[str, str]:
+    """Resolve absolute and relative Python imports to concrete module names."""
+
+    try:
+        source_file = source_file.resolve()
+        dataset_root = dataset_root.resolve()
+        source_module_parts = list(source_file.relative_to(dataset_root).with_suffix("").parts)
+    except ValueError:
+        return {}
+    if source_module_parts and source_module_parts[-1] == "__init__":
+        package_parts = source_module_parts[:-1]
+    else:
+        package_parts = source_module_parts[:-1]
+
+    try:
+        tree = ast.parse(source_file.read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return {}
+    aliases: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module is not None:
+            module_parts = node.module.split(".") if node.module else []
+            if node.level:
+                keep = max(0, len(package_parts) - (node.level - 1))
+                resolved_parts = package_parts[:keep] + module_parts
+            else:
+                resolved_parts = module_parts
+            resolved_module = ".".join(resolved_parts)
+            for alias in node.names:
+                aliases[alias.asname or alias.name] = f"{resolved_module}.{alias.name}".strip(".")
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                aliases[alias.asname or alias.name.split(".")[0]] = alias.name
+    return aliases
+
+
 def _guard_text(guard: dict[str, Any]) -> str:
     return str(guard.get("condition") or guard.get("guard") or "")
 
@@ -326,7 +362,7 @@ def normalize_ccec_callsites(response: dict[str, Any], evidence: dict[str, Any] 
             # as ``mistralclient/api/v2/actions.py:104`` cannot be reopened for
             # canonical callsite recovery.
             for parent in (candidate_root, *candidate_root.parents):
-                if parent.name == "dataset-input":
+                if parent.name in {"dataset-input", "dataset"}:
                     candidate_root = parent
                     break
             dataset_root = candidate_root
@@ -397,11 +433,7 @@ def normalize_ccec_callsites(response: dict[str, Any], evidence: dict[str, Any] 
             if source_file and target_path:
                 try:
                     tree = ast.parse(source_file.read_text(encoding="utf-8", errors="ignore"))
-                    imported = {}
-                    for node in ast.walk(tree):
-                        if isinstance(node, ast.ImportFrom) and node.module:
-                            for alias in node.names:
-                                imported[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+                    imported = _import_alias_map(source_file, dataset_root)
                     calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and node.lineno == int(boundary_match.group("line"))]
                     if calls and isinstance(calls[0].func, ast.Name) and calls[0].func.id in imported:
                         target_module = _module_hint(str(target_path.resolve().relative_to(dataset_root.resolve())).replace("\\", "/"))
@@ -796,12 +828,38 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
     function = str(target.get("function") or "")
     target_ok = False
     if target_file and target_line > 0:
-        lines = target_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-        start = max(0, target_line - 2)
-        end = min(len(lines), target_line + 2)
-        pattern = re.compile(rf"\b(?:async\s+)?def\s+{re.escape(function)}\s*\(")
-        class_pattern = re.compile(rf"\bclass\s+{re.escape(function)}\b")
-        target_ok = any(pattern.search(line) or class_pattern.search(line) for line in lines[start:end])
+        try:
+            target_ast = ast.parse(target_file.read_text(encoding="utf-8", errors="ignore"))
+            parents: dict[ast.AST, ast.AST] = {
+                child: parent for parent in ast.walk(target_ast) for child in ast.iter_child_nodes(parent)
+            }
+            requested = function.replace("::", ".")
+            requested_parts = requested.split(".")
+            for node in ast.walk(target_ast):
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    continue
+                if int(node.lineno) != target_line:
+                    continue
+                if isinstance(node, ast.ClassDef):
+                    if requested_parts == [node.name]:
+                        target_ok = True
+                    continue
+                if requested_parts[-1] != node.name:
+                    continue
+                owners: list[str] = []
+                parent = parents.get(node)
+                while parent is not None:
+                    if isinstance(parent, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                        owners.append(parent.name)
+                    parent = parents.get(parent)
+                qualified = list(reversed(owners)) + [node.name]
+                # Accept the exact owner-qualified function or the leaf name
+                # when a contract uses the file path as the module identity.
+                if requested_parts == qualified or requested_parts == [node.name]:
+                    target_ok = True
+                    break
+        except (OSError, SyntaxError, UnicodeDecodeError):
+            target_ok = False
     # The declared callee and concrete target must identify the same
     # definition.  Previously an edge could declare an encrypted.py callee
     # while targeting jsonplus.py; structural checks accepted it because the
@@ -826,7 +884,7 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
             target_ast = ast.parse(target_file.read_text(encoding="utf-8", errors="ignore"))
             enclosing: list[tuple[int, int, str]] = []
             for node in ast.walk(target_ast):
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
                     end = int(getattr(node, "end_lineno", node.lineno) or node.lineno)
                     if int(node.lineno) <= target_line <= end:
                         enclosing.append((int(node.lineno), end, str(node.name)))
@@ -854,14 +912,7 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
     if call_file and target_file and call_line:
         try:
             call_ast = ast.parse(call_file.read_text(encoding="utf-8", errors="ignore"))
-            aliases = {}
-            for node in ast.walk(call_ast):
-                if isinstance(node, ast.ImportFrom) and node.module:
-                    for alias in node.names:
-                        aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-                elif isinstance(node, ast.Import):
-                    for alias in node.names:
-                        aliases[alias.asname or alias.name.split(".")[0]] = alias.name
+            aliases = _import_alias_map(call_file, dataset_root)
             calls = [node for node in ast.walk(call_ast) if isinstance(node, ast.Call) and node.lineno == call_line]
             if calls:
                 func = calls[0].func

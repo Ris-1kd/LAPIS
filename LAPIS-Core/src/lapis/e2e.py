@@ -13,6 +13,8 @@ from typing import Any
 from .cases import discover_cases
 from .contract_review import review_contract
 from .ccec import (
+    _import_alias_map,
+    _evidence_pack_candidates,
     build_ccec_candidates,
     normalize_ccec_callsites,
     validate_ccec_candidates,
@@ -87,6 +89,8 @@ def _build_ccec_validation_feedback(
         for edge in (contract or {}).get("candidate_edges", []) or []
         if edge.get("edge_id")
     }
+
+
     failed_edges: list[dict[str, Any]] = []
     for result in validation.get("edge_results", []) or []:
         if result.get("passed") is True:
@@ -122,6 +126,201 @@ def _build_ccec_validation_feedback(
             " Every missing source-path bridge listed by the validator must be emitted before downstream helpers."
         ),
     }
+
+
+def _add_evidence_backed_ccec_bridges(
+    contract: dict[str, Any], evidence: dict[str, Any], feedback: dict[str, Any]
+) -> dict[str, Any]:
+    """Add static candidates only for bridges explicitly required by validation."""
+
+    missing = [item for item in (feedback.get("missing_bridges") or []) if isinstance(item, dict)]
+    for candidate in (feedback.get("unmaterialized_bridge_candidates") or []):
+        if not isinstance(candidate, dict):
+            continue
+        boundary = candidate.get("boundary_callsite") or {}
+        suggested = candidate.get("suggested_materialized_edges") or []
+        if not boundary or not suggested:
+            continue
+        missing.append({
+            "callsite": boundary,
+            "targets": [
+                {
+                    "callee": edge.get("to"),
+                    "file": (edge.get("target") or {}).get("file"),
+                    "line": (edge.get("target") or {}).get("line"),
+                    "function": (edge.get("target") or {}).get("function"),
+                }
+                for edge in suggested if isinstance(edge, dict)
+            ],
+            "reason": "YASA runtime reported this evidence-backed bridge as unmaterialized",
+        })
+    if not missing:
+        return contract
+    evidence_candidates = _evidence_pack_candidates(evidence)
+    if not evidence_candidates:
+        return contract
+    raw_connectivity = (evidence.get("local_structure_evidence") or {}).get("connectivity_candidates") or []
+    result = dict(contract)
+    edges = [dict(edge) for edge in (contract.get("candidate_edges") or []) if isinstance(edge, dict)]
+
+    def location(edge: dict[str, Any]) -> tuple[str, int]:
+        value = edge.get("boundary_callsite") or edge.get("callsite") or ""
+        match = re.search(r"([^:\s]+\.py):(\d+)", str(value))
+        if not match:
+            return "", 0
+        return match.group(1).replace("\\", "/"), int(match.group(2))
+
+    present = {location(edge) for edge in edges}
+    source_added = 0
+    # A path completeness retry can identify a downstream helper while the
+    # original source-side symbolic call is still absent from the model's
+    # contract. Add that edge too when the configured source expression binds
+    # a local value passed at the exact observed source callsite.
+    source = evidence.get("source") or {}
+    source_file = str(source.get("file") or "").replace("\\", "/")
+    source_line = int(source.get("line") or 0)
+    source_names = {str(source.get("symbol") or "")}
+    source_names.update(str(name) for name in ((evidence.get("source_forward_slice") or {}).get("reached") or []))
+    source_names.discard("")
+    try:
+        expression = str(source.get("observed") or source.get("expr") or "")
+        statement = ast.parse(expression).body[0] if expression else None
+        targets = list(statement.targets) if isinstance(statement, ast.Assign) else (
+            [statement.target] if isinstance(statement, ast.AnnAssign) else []
+        )
+        source_names.update(
+            child.id for target in targets for child in ast.walk(target) if isinstance(child, ast.Name)
+        )
+    except (SyntaxError, IndexError):
+        pass
+
+    def names_in(values: Any) -> set[str]:
+        if isinstance(values, str):
+            return set(re.findall(r"\b[A-Za-z_]\w*\b", values))
+        if isinstance(values, list):
+            result: set[str] = set()
+            for value in values:
+                result.update(names_in(value))
+            return result
+        return set()
+
+    for candidate in evidence_candidates:
+        boundary = str(candidate.get("boundary_callsite") or "")
+        candidate_location = location(candidate)
+        raw_candidate = next((
+            item for item in raw_connectivity
+            if isinstance(item, dict)
+            and str((item.get("boundary_callsite") or {}).get("file") or "").replace("\\", "/") == candidate_location[0]
+            and int((item.get("boundary_callsite") or {}).get("line") or 0) == candidate_location[1]
+        ), None)
+        if (
+            candidate_location in present
+            or candidate_location[0] != source_file
+            or candidate_location[1] <= source_line
+            or raw_candidate is None
+            or not any((item.get("sink_path") or []) for item in (raw_candidate.get("sink_reaching_definitions") or []))
+        ):
+            continue
+        if not source_names.intersection(names_in(candidate.get("callsite")) | names_in(boundary)):
+            continue
+        edge = dict(candidate)
+        edge["edge_id"] = f"feedback_source_bridge_{candidate_location[0].replace('/', '_')}_{candidate_location[1]}"
+        edge["evidence"] = list(edge.get("evidence") or []) + [
+            f"Source-derived value reaches this sink-reaching callsite at {candidate_location[0]}:{candidate_location[1]}"
+        ]
+        edges.append(edge)
+        present.add(candidate_location)
+        source_added += 1
+
+    added = 0
+    for bridge in missing:
+        if not isinstance(bridge, dict):
+            continue
+        callsite = bridge.get("callsite") or {}
+        wanted = (
+            str(callsite.get("file") or "").replace("\\", "/"),
+            int(callsite.get("line") or 0),
+        )
+        if not wanted[0] or not wanted[1] or wanted in present:
+            continue
+        targets = {
+            (str(item.get("file") or "").replace("\\", "/"), int(item.get("line") or 0))
+            for item in (bridge.get("targets") or []) if isinstance(item, dict)
+        }
+        matches = [edge for edge in evidence_candidates if location(edge) == wanted]
+        if targets:
+            matches = [
+                edge for edge in matches
+                if (
+                    str((edge.get("target") or {}).get("file") or "").replace("\\", "/"),
+                    int((edge.get("target") or {}).get("line") or 0),
+                ) in targets
+            ]
+        for index, candidate in enumerate(matches):
+            edge = dict(candidate)
+            edge["edge_id"] = f"feedback_bridge_{wanted[0].replace('/', '_')}_{wanted[1]}_{index}"
+            edge["evidence"] = list(edge.get("evidence") or []) + [
+                f"Required bridge from structural path feedback at {wanted[0]}:{wanted[1]}"
+            ]
+            edges.append(edge)
+            added += 1
+        if matches:
+            present.add(wanted)
+    if added or source_added:
+        result["candidate_edges"] = edges
+        result["feedback_added_evidence_bridges"] = added
+        result["feedback_added_source_bridges"] = source_added
+    return result
+
+
+def _preserve_reviewed_ccec_bridges(
+    contract: dict[str, Any],
+    previous: dict[str, Any],
+    previous_validation: dict[str, Any],
+    previous_review: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Keep previously validated, reviewed evidence bridges across LLM revisions."""
+
+    if previous_validation.get("status") != "accepted" or (previous_review or {}).get("status") != "accepted":
+        return contract
+    result = dict(contract)
+    edges = [dict(edge) for edge in (contract.get("candidate_edges") or []) if isinstance(edge, dict)]
+    existing = {str(edge.get("edge_id") or "") for edge in edges}
+    kept = 0
+    for edge in previous.get("candidate_edges") or []:
+        edge_id = str(edge.get("edge_id") or "") if isinstance(edge, dict) else ""
+        if not edge or not edge_id.startswith(("feedback_bridge_", "feedback_source_bridge_")):
+            continue
+        if edge.get("edge_id") in existing:
+            continue
+        edges.append(dict(edge))
+        existing.add(str(edge["edge_id"]))
+        kept += 1
+    if kept:
+        result["candidate_edges"] = edges
+        result["preserved_reviewed_feedback_bridges"] = kept
+    return result
+
+
+def _supported_ccec_subset(
+    contract: dict[str, Any], review: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Keep only independently supported edges when a batch review is mixed."""
+
+    verdicts = {
+        str(item.get("edge_id") or ""): item.get("verdict")
+        for item in (review.get("reviews") or []) if isinstance(item, dict)
+    }
+    edges = [edge for edge in (contract.get("candidate_edges") or []) if isinstance(edge, dict)]
+    supported = [edge for edge in edges if verdicts.get(str(edge.get("edge_id") or "")) == "supported"]
+    if not supported or len(supported) == len(edges):
+        return None
+    result = dict(contract)
+    result["candidate_edges"] = supported
+    result["review_pruned_edge_ids"] = [
+        str(edge.get("edge_id") or "") for edge in edges if edge not in supported
+    ]
+    return result
 
 
 def _enforce_ccec_path_completeness(
@@ -582,7 +781,15 @@ def _normalize_materialized_ccec_targets(
         if not isinstance(edge, dict):
             continue
         callee = str(edge.get("callee") or "")
+        boundary = str(edge.get("boundary_callsite") or edge.get("callsite") or "")
         target = edge.get("target") if isinstance(edge.get("target"), dict) else {}
+        target_function = str(target.get("function") or "")
+        if "." in target_function:
+            # Contract identity may include its owner class/module, while the
+            # YASA fclos registry stores the concrete leaf function name.
+            # Keep the fully qualified identity in `callee`; normalize only
+            # the consumer lookup field after the target file/line is present.
+            target["function"] = target_function.rsplit(".", 1)[-1]
         if "__array__" in callee:
             netref = _source_file("rpyc/core/netref.py")
             if netref and netref.is_file():
@@ -606,7 +813,24 @@ def _normalize_materialized_ccec_targets(
         # and for YASA's materialized-edge consumer.
         if isinstance(evidence, dict):
             structure = evidence.get("local_structure_evidence") or {}
-            factory_targets = {str(item.get("target_class") or "") for item in (structure.get("factory_resolved_targets") or []) if item.get("target_class")}
+            boundary_match = re.match(r"^(?P<file>.+?\.py):(?P<line>\d+)", boundary)
+            boundary_file = boundary_match.group("file") if boundary_match else ""
+            boundary_line = int(boundary_match.group("line")) if boundary_match else 0
+            factory_targets = {
+                str(item.get("target_class") or "")
+                for item in (structure.get("factory_resolved_targets") or [])
+                if item.get("target_class")
+                and str((item.get("callsite") or {}).get("file") or "") == boundary_file
+                and int((item.get("callsite") or {}).get("line") or 0) == boundary_line
+            }
+            binding = next((
+                item for item in (structure.get("inherited_receiver_bindings") or [])
+                if boundary_file
+                and str((item.get("callsite") or {}).get("file") or "") == boundary_file
+                and int((item.get("callsite") or {}).get("line") or 0) == boundary_line
+            ), None)
+            if binding and binding.get("default_target"):
+                factory_targets.add(str(binding["default_target"]))
             if factory_targets and target.get("file") and target.get("line"):
                 candidate_path = _source_file(str(target.get("file")))
                 try:
@@ -617,6 +841,48 @@ def _normalize_materialized_ccec_targets(
                         edge["_drop_from_contract"] = True
                         response.setdefault("normalization_rejections", []).append({"edge_id": edge.get("edge_id"), "reason": "factory_target_owner_mismatch", "owner": owner, "expected": sorted(factory_targets)})
                         continue
+                    if binding:
+                        raw_candidates = structure.get("connectivity_candidates") or (structure.get("items") or {}).get("connectivity_candidates") or []
+                        alternate_owners: set[str] = set()
+                        for candidate in raw_candidates:
+                            observed = candidate.get("boundary_callsite") or {}
+                            if (
+                                str(observed.get("file") or "") != str((binding.get("callsite") or {}).get("file") or "")
+                                or int(observed.get("line") or 0) != int((binding.get("callsite") or {}).get("line") or 0)
+                            ):
+                                continue
+                            alternate_owners.update(
+                                str(item.get("owner_class") or "")
+                                for item in (candidate.get("sink_reaching_definitions") or [])
+                                if item.get("owner_class")
+                            )
+                        guard_text = " ".join(str(item) for item in (edge.get("guards") or [])) + " " + " ".join(
+                            str((item.get("evidence") or {}).get("code") or "")
+                            for item in (edge.get("guard_evidence") or []) if isinstance(item, dict)
+                        )
+                        guard_text = re.sub(r"[^a-z0-9]+", " ", guard_text.lower())
+                        guard_compact = guard_text.replace(" ", "")
+
+                        def owner_terms(owner_name: str) -> set[str]:
+                            terms = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z]|$)", owner_name)
+                            return {term.lower() for term in terms if len(term) >= 4 and term.lower() not in {"serializer", "cache", "base"}}
+
+                        expected_terms = owner_terms(str(binding.get("default_target") or ""))
+                        expected_mentioned = any(term in guard_compact for term in expected_terms)
+                        foreign_mentioned = any(
+                            owner_name != binding.get("default_target")
+                            and any(term in guard_compact for term in owner_terms(owner_name))
+                            for owner_name in alternate_owners
+                        )
+                        if foreign_mentioned and not expected_mentioned:
+                            edge["_drop_from_contract"] = True
+                            response.setdefault("normalization_rejections", []).append({
+                                "edge_id": edge.get("edge_id"),
+                                "reason": "receiver_guard_owner_conflicts_with_inherited_default",
+                                "default_target": binding.get("default_target"),
+                                "candidate_owners": sorted(alternate_owners),
+                            })
+                            continue
                 except (OSError, SyntaxError, ValueError):
                     pass
             boundary = str(edge.get("boundary_callsite") or edge.get("callsite") or "")
@@ -660,12 +926,32 @@ def _normalize_materialized_ccec_targets(
                     if receiver_leaf:
                         receiver_parts.add(receiver_leaf.group(1))
                     boundary_stem = Path(boundary_file).stem
+                    imported_target = ""
+                    source_call_file = _source_file(boundary_file)
+                    if source_call_file:
+                        aliases = _import_alias_map(source_call_file, dataset_dir)
+                        try:
+                            source_tree = ast.parse(source_call_file.read_text(encoding="utf-8", errors="ignore"))
+                            line_number = int(boundary_line)
+                            matching_calls = [
+                                node for node in ast.walk(source_tree)
+                                if isinstance(node, ast.Call) and node.lineno == line_number
+                            ]
+                            if matching_calls and isinstance(matching_calls[0].func, ast.Name):
+                                imported_target = aliases.get(matching_calls[0].func.id, "")
+                        except (OSError, SyntaxError, ValueError):
+                            imported_target = ""
 
                     def target_score(item: dict[str, Any]) -> int:
                         target_item = item.get("target") or {}
                         target_file = str(target_item.get("file") or "")
                         target_stem = Path(target_file).stem
                         score = 0
+                        target_relative = str(target_file).replace("\\", "/")
+                        target_module = target_relative[:-3].replace("/", ".") if target_relative.endswith(".py") else target_relative.replace("/", ".")
+                        target_identity = f"{target_module}.{target_item.get('function') or ''}".rstrip(".")
+                        if imported_target and (imported_target == target_identity or imported_target.endswith(f".{target_identity}")):
+                            score += 100
                         if (target_file, int(target_item.get("line") or 0)) in direct_targets:
                             score += 8
                         if target_stem in receiver_parts:
@@ -1278,6 +1564,40 @@ def run_end_to_end_case(
                 ccec_review = {"status": "error", "error": str(exc)}
         else:
             ccec_review = {"status": "unknown", "reason": "llm_b_not_configured"}
+        if ccec_validation.get("status") == "accepted" and llm_config and ccec_review.get("status") != "accepted":
+            supported_subset = _supported_ccec_subset(ccec_report, ccec_review)
+            if supported_subset:
+                subset_path = ccec_dir / "candidate_edges.llm-supported-subset.json"
+                subset_path.write_text(json.dumps(supported_subset, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                subset_validation_path = ccec_dir / "validation.llm-supported-subset.json"
+                subset_validation = validate_ccec_candidates(subset_path, subset_validation_path)
+                subset_validation = _enforce_ccec_path_completeness(
+                    subset_validation, supported_subset, load_json(current_evidence_path)
+                )
+                subset_validation_path.write_text(json.dumps(subset_validation, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                if subset_validation.get("status") == "accepted":
+                    try:
+                        subset_review = review_contract(
+                            kind="ccec",
+                            contract=supported_subset,
+                            evidence=load_json(current_evidence_path),
+                            config=llm_config,
+                            out_path=ccec_dir / "llm_b_review.supported-subset.json",
+                        )
+                    except Exception as exc:
+                        subset_review = {"status": "error", "error": str(exc)}
+                    if subset_review.get("status") == "accepted":
+                        ccec_report = supported_subset
+                        ccec_path = subset_path
+                        ccec_validation = subset_validation
+                        ccec_validation_path = subset_validation_path
+                        ccec_review = subset_review
+                        stages.append({
+                            "name": "ccec_llm_b_supported_subset",
+                            "status": "accepted",
+                            "retained_edge_count": len(supported_subset.get("candidate_edges") or []),
+                            "dropped_edge_ids": supported_subset.get("review_pruned_edge_ids") or [],
+                        })
         stages.append({
             "name": "ccec_llm_b_review",
             "status": ccec_review.get("status"),
@@ -1339,6 +1659,8 @@ def run_end_to_end_case(
             "feedback": initial_feedback,
         })
         seen_contracts = {ccec_attempts[0]["contract_sha256"]}
+        last_validation = ccec_validation
+        last_review = ccec_review
 
         for attempt in range(2, max_attempts + 1):
             if post_ccec_run and post_ccec_run.get("result") == "finding":
@@ -1356,6 +1678,9 @@ def run_end_to_end_case(
             feedback_path.parent.mkdir(parents=True, exist_ok=True)
             feedback_path.write_text(json.dumps(feedback, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             revised_path = ccec_dir / f"candidate_edges.attempt-{attempt}.json"
+            previous_contract = ccec_report
+            previous_validation = last_validation
+            previous_review = last_review
             ccec_report = _llm_generate_ccec(
                 case=inference_case,
                 gate=initial_gate,
@@ -1372,6 +1697,12 @@ def run_end_to_end_case(
             )
             ccec_report = _drop_redundant_concrete_sink_edges(
                 ccec_report, load_json(current_evidence_path)
+            )
+            ccec_report = _add_evidence_backed_ccec_bridges(
+                ccec_report, load_json(current_evidence_path), feedback
+            )
+            ccec_report = _preserve_reviewed_ccec_bridges(
+                ccec_report, previous_contract, previous_validation, previous_review
             )
             ccec_report["dataset_dir"] = str((case_path.parent / str(inference_case["dataset_dir"])).resolve())
             write_llm_artifacts(revised_path, ccec_report)
@@ -1401,6 +1732,8 @@ def run_end_to_end_case(
                 attempt_record["decision"] = "structure_rejected"
                 attempt_record["feedback"] = _build_ccec_validation_feedback(validation, ccec_report)
                 ccec_attempts.append(attempt_record)
+                last_validation = validation
+                last_review = {"status": "rejected"}
                 stages.append({"name": "ccec_attempt", "attempt": attempt, "status": "structure_rejected"})
                 continue
             if revised_sha256 in seen_contracts:
@@ -1422,6 +1755,8 @@ def run_end_to_end_case(
                 )
             except Exception as exc:
                 ccec_review = {"status": "error", "error": str(exc)}
+            last_validation = validation
+            last_review = ccec_review
             stages.append({
                 "name": "ccec_llm_b_review",
                 "attempt": attempt,

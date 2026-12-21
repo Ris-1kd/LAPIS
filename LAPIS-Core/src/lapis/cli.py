@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib.util
 import json
 import os
 import re
 import shutil
+import sys
+import sysconfig
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +57,25 @@ from .yasa_runner import (
     run_yasa_case,
     run_yasa_validation,
 )
+
+
+def _is_stdlib_module(name: str) -> bool:
+    """Detect stdlib roots on Python versions without sys.stdlib_module_names."""
+
+    root = str(name or "").split(".", 1)[0]
+    if not root:
+        return False
+    if root in getattr(sys, "builtin_module_names", ()):
+        return True
+    try:
+        spec = importlib.util.find_spec(root)
+        origin = getattr(spec, "origin", None) if spec else None
+        if not origin or origin in {"built-in", "frozen"}:
+            return bool(origin)
+        Path(origin).resolve().relative_to(Path(sysconfig.get_path("stdlib")).resolve())
+        return True
+    except (ImportError, ModuleNotFoundError, ValueError, OSError):
+        return False
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -406,6 +428,145 @@ def _extract_factory_selection_evidence(dataset_dir: Path, case_dir: Path) -> li
     return facts
 
 
+def _extract_inherited_receiver_bindings(
+    dataset_dir: Path,
+    scoped: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Resolve inherited class-level receiver defaults for observed self.field calls."""
+
+    classes = {
+        str(item.get("name") or ""): item
+        for item in (scoped.get("classes") or [])
+        if isinstance(item, dict) and item.get("name")
+    }
+    functions = scoped.get("functions") or []
+    bindings: list[dict[str, Any]] = []
+    seen: set[tuple[str, int, str]] = set()
+
+    def node_name(node: ast.AST) -> str:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            parent = node_name(node.value)
+            return f"{parent}.{node.attr}" if parent else node.attr
+        if isinstance(node, ast.Call):
+            return node_name(node.func)
+        return ""
+
+    def record_for_call(call: dict[str, Any]) -> dict[str, Any] | None:
+        callee = str(call.get("callee") or "")
+        parts = callee.split(".")
+        if len(parts) < 3 or parts[0] != "self":
+            return None
+        field = parts[1]
+        owner_function = next((
+            item for item in functions
+            if isinstance(item, dict)
+            and str(item.get("file") or "") == str(call.get("file") or "")
+            and str(item.get("name") or "") == str(call.get("function") or "")
+            and item.get("owner_class")
+        ), None)
+        if not owner_function:
+            return None
+        owner_class = str(owner_function["owner_class"])
+        lineage: list[dict[str, Any]] = []
+        pending = [owner_class]
+        visited: set[str] = set()
+        while pending:
+            class_name = pending.pop(0)
+            if class_name in visited:
+                continue
+            visited.add(class_name)
+            cls = classes.get(class_name)
+            if not cls:
+                continue
+            lineage.append(cls)
+            pending.extend(
+                str(base).rsplit(".", 1)[-1].split("[", 1)[0]
+                for base in (cls.get("bases") or [])
+            )
+
+        default: dict[str, Any] | None = None
+        init_chain: list[dict[str, Any]] = []
+        for cls in lineage:
+            rel = str(cls.get("file") or "")
+            path = dataset_dir / rel
+            if not path.is_file():
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+                module = ast.parse(text)
+            except (OSError, SyntaxError, UnicodeError):
+                continue
+            class_node = next((
+                item for item in ast.walk(module)
+                if isinstance(item, ast.ClassDef) and item.name == cls.get("name")
+            ), None)
+            if class_node is None:
+                continue
+            for member in class_node.body:
+                target = member.target if isinstance(member, ast.AnnAssign) else (
+                    member.targets[0] if isinstance(member, ast.Assign) and member.targets else None
+                )
+                value = member.value if isinstance(member, (ast.Assign, ast.AnnAssign)) else None
+                if isinstance(target, ast.Name) and target.id == field and value is not None:
+                    default = {
+                        "class": class_node.name,
+                        "file": rel,
+                        "line": member.lineno,
+                        "expr": _segment(text, member),
+                        "target": node_name(value.func) if isinstance(value, ast.Call) else node_name(value),
+                    }
+                    break
+            init = next((
+                item for item in class_node.body
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == "__init__"
+            ), None)
+            if init is not None:
+                params = [arg.arg for arg in [*init.args.args, *init.args.kwonlyargs]]
+                field_param = field if field in params else None
+                if field_param:
+                    for stmt in ast.walk(init):
+                        targets = list(stmt.targets) if isinstance(stmt, ast.Assign) else (
+                            [stmt.target] if isinstance(stmt, ast.AnnAssign) else []
+                        )
+                        if any(
+                            isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name)
+                            and t.value.id == "self" and t.attr == field
+                            for target in targets for t in ast.walk(target)
+                        ):
+                            init_chain.append({"file": rel, "line": stmt.lineno, "expr": _segment(text, stmt)})
+                        if isinstance(stmt, ast.Call) and any(keyword.arg == field_param for keyword in stmt.keywords):
+                            func = stmt.func
+                            if isinstance(func, ast.Attribute) and func.attr == "__init__":
+                                init_chain.append({"file": rel, "line": stmt.lineno, "expr": _segment(text, stmt)})
+            if default:
+                break
+        if not default:
+            return None
+        identity = (str(call.get("file") or ""), int(call.get("line") or 0), field)
+        if identity in seen:
+            return None
+        seen.add(identity)
+        return {
+            "kind": "inherited_default_receiver_binding",
+            "callsite": {"file": call.get("file"), "line": call.get("line"), "function": call.get("function"), "receiver": f"self.{field}"},
+            "owner_class": owner_class,
+            "field": field,
+            "default_target": default["target"],
+            "default_declaration": default,
+            "initializer_evidence": init_chain,
+            "guard": f"self.{field} keeps the inherited {default['target']} default when no custom {field} is supplied",
+        }
+
+    for call in (scoped.get("calls") or []):
+        if isinstance(call, dict):
+            item = record_for_call(call)
+            if item:
+                bindings.append(item)
+    return bindings
+
+
 def _extract_registry_mappings(dataset_dir: Path, case_dir: Path) -> list[dict[str, Any]]:
     """Extract class-level string-keyed registry attributes without executing code."""
     mappings = []
@@ -502,6 +663,12 @@ def _connectivity_candidates_from_scoped(
         # callsite that should be repaired back into its own containing method.
         if canonical_callee(callee) == canonical_sink_callee:
             continue
+        callee_root = callee.split(".", 1)[0]
+        if _is_stdlib_module(callee_root):
+            # A stdlib call such as json.load(f) is not a dynamic dispatch to a
+            # same-named project method. Keep it out of CCEC evidence so the
+            # reviewer is not asked to validate name-only false bridges.
+            continue
         receiver = callee.split(".", 1)[0] if "." in callee else ""
         if receiver:
             concrete_constructor = False
@@ -548,6 +715,24 @@ def _connectivity_candidates_from_scoped(
                             "sink_path": sink_paths.get(key, []),
                         }
                     )
+            # A class-qualified call such as ``Bento.create`` carries an
+            # explicit receiver owner in source. Keep only definitions owned
+            # by that class; otherwise unrelated same-name functions (for
+            # example module-level ``api_token.create``) pollute sink paths
+            # and create false CCEC bridge obligations.
+            if "." in callee and not callee.startswith("self."):
+                receiver_name = callee.rsplit(".", 1)[0].rsplit(".", 1)[-1]
+                if receiver_name[:1].isupper():
+                    owned = [
+                        definition for definition in sink_defs
+                        if str(definition.get("owner_class") or "") == receiver_name
+                    ]
+                    if owned:
+                        sink_defs = owned
+                        candidate_defs = [
+                            definition for definition in candidate_defs
+                            if str(definition.get("owner_class") or "") == receiver_name
+                        ]
             if sink_defs:
                 # For ``self.method`` dispatch, prefer an override whose
                 # module is actually imported by the caller and whose class
@@ -1425,6 +1610,11 @@ def build_evidence(
         structure["scoped_function_evidence"],
         case["sink"],
     )
+    receiver_bindings = _extract_inherited_receiver_bindings(
+        dataset_dir, structure["scoped_function_evidence"]
+    )
+    if receiver_bindings:
+        structure["inherited_receiver_bindings"] = receiver_bindings
     candidate_edges = _generate_candidate_edges(structure)
     top_k_edges = candidate_edges[:top_k]
     candidate_access_paths = sorted(

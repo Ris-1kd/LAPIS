@@ -1,0 +1,75 @@
+{
+  "schema_version": "lapis.ccec_six_case_retest.v1",
+  "run_date": "2026-12-20",
+  "case_count": 6,
+  "closure_accepted_count": 6,
+  "oracle_accessed": false,
+  "cases": [
+    {
+      "case_id": "cve-2025-3108-llama-index",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "attempt_count": 1,
+      "ccec_materializedMatched": 3,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2025-3108-llama-index/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-47273-setuptools",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "attempt_count": 2,
+      "ccec_materializedMatched": 30,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2025-47273-setuptools/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2025-62373-pipecat",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "attempt_count": 1,
+      "ccec_materializedMatched": 1,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2025-62373-pipecat/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-24123-bentoml",
+      "category": "connectivity_gap",
+      "baseline_result": "no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "attempt_count": 1,
+      "ccec_materializedMatched": 2,
+      "report": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/connectivity-six-retest-v6-2026-12-20/reports/cve-2026-24123-bentoml/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-27794-langgraph",
+      "category": "connectivity_gap",
+      "baseline_result": "prepared_no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "attempt_count": 2,
+      "ccec_materializedMatched": 2,
+      "report": "LAPIS-Experiments/reports/connectivity-six-targeted-v10-2026-12-20/cve-2026-27794-langgraph/end_to_end_report.json"
+    },
+    {
+      "case_id": "cve-2026-44520-docling-graph",
+      "category": "connectivity_gap",
+      "baseline_result": "prepared_no_finding",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "attempt_count": 2,
+      "ccec_materializedMatched": 55,
+      "report": "LAPIS-Experiments/reports/connectivity-six-targeted-v14-2026-12-20/cve-2026-44520-docling-graph/end_to_end_report.json"
+    }
+  ]
+}
