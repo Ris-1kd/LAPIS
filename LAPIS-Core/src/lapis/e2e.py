@@ -656,8 +656,15 @@ def _normalize_ctpc_sink_contract(contract: dict[str, Any], evidence: dict[str, 
     removed = []
     for edge in contract.get("propagation_edges") or []:
         pattern = edge.get("pattern") or {}
-        if pattern.get("kind") == "percent_mapping_key" and not _percent_edge_matches_obligation(edge, evidence):
-            removed.append(str(edge.get("edge_id") or "percent_mapping_key"))
+        kind = str(pattern.get("kind") or "")
+        if kind == "percent_mapping_key" and not _percent_edge_matches_obligation(edge, evidence):
+            removed.append(str(edge.get("edge_id") or kind))
+            continue
+        if kind in {"dict_literal_key", "dict_literal_value"} and not _dict_edge_matches_static_code(edge, kind):
+            removed.append(str(edge.get("edge_id") or kind))
+            continue
+        if kind == "method_argument_propagation" and not _method_edge_matches_obligation(edge, evidence):
+            removed.append(str(edge.get("edge_id") or kind))
             continue
         target = edge.get("to") if isinstance(edge.get("to"), dict) else {}
         target["risk_kind"] = risk_kind
@@ -666,6 +673,63 @@ def _normalize_ctpc_sink_contract(contract: dict[str, Any], evidence: dict[str, 
     contract["propagation_edges"] = kept
     contract["sink_contract_normalization"] = {"sink": callee, "risk_kind": risk_kind, "removed_edges": removed}
     return contract
+
+
+def _dict_edge_matches_static_code(edge: dict[str, Any], kind: str) -> bool:
+    """Check that a dict edge's source occurs in the claimed key/value AST slot."""
+    code = str((edge.get("evidence") or {}).get("code") or "")
+    source_expr = str((edge.get("from") or {}).get("expr") or "")
+    source_names = set(re.findall(r"[A-Za-z_]\w*", source_expr))
+    if not code or not source_names:
+        return False
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return False
+    dict_nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Dict)]
+    for dictionary in dict_nodes:
+        expressions = dictionary.keys if kind == "dict_literal_key" else dictionary.values
+        for expression in expressions:
+            if expression is None:
+                continue
+            if source_names.intersection(child.id for child in ast.walk(expression) if isinstance(child, ast.Name)):
+                return True
+    return False
+
+
+def _method_edge_matches_obligation(edge: dict[str, Any], evidence: dict[str, Any]) -> bool:
+    pattern = edge.get("pattern") or {}
+    cited = edge.get("evidence") or {}
+    source_expr = str((edge.get("from") or {}).get("expr") or "")
+    obligations = [
+        obligation for obligation in derive_pattern_obligations(evidence, "ctpc")
+        if obligation.get("pattern") == "method_argument_propagation"
+    ]
+    matching_callsite = [
+        obligation for obligation in obligations
+        if str((obligation.get("evidence") or {}).get("file") or "") == str(cited.get("file") or "").split("/dataset/")[-1]
+        and int((obligation.get("evidence") or {}).get("line") or 0) == int(cited.get("line") or 0)
+        and str(obligation.get("callee") or "") == str(pattern.get("callee") or "").split(".")[-1]
+    ]
+    if not matching_callsite:
+        return True
+    for obligation in matching_callsite:
+        observed = obligation.get("evidence") or {}
+        try:
+            same_anchor = (
+                str(cited.get("file") or "").endswith(str(observed.get("file") or ""))
+                and int(cited.get("line") or 0) == int(observed.get("line") or 0)
+            )
+            same_index = int(pattern.get("argument_index", -1)) == int(obligation.get("argument_index", -2))
+        except (TypeError, ValueError):
+            continue
+        if (
+            same_anchor and same_index
+            and str(pattern.get("callee") or "").split(".")[-1] == str(obligation.get("callee") or "")
+            and source_expr == str(observed.get("from") or "")
+        ):
+            return True
+    return False
 
 
 def _percent_edge_matches_obligation(edge: dict[str, Any], evidence: dict[str, Any]) -> bool:
@@ -1264,11 +1328,30 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
         "string_concat",
         "path_join_keep_filename",
     }
+    source_names = {str((evidence.get("source") or {}).get("symbol") or "")}
+    source_names.update(str(name) for name in ((evidence.get("source_forward_slice") or {}).get("reached") or []))
+    source_names.discard("")
+    sink_expressions = [
+        str(item.get("expr") or "")
+        for item in ((evidence.get("sink_backward_slice") or {}).get("observations") or [])
+    ]
+    sink_expressions.extend(
+        str(item.get("expr") or "")
+        for item in ((evidence.get("local_structure_evidence") or {}).get("scoped_function_evidence") or {}).get("percent_operations") or []
+    )
     generated = []
     for index, candidate in enumerate(candidates):
         kind = str(candidate.get("kind") or "")
         if kind not in supported or not _static_candidate_matches_kind(candidate):
             continue
+        if kind == "method_argument_propagation":
+            from_names = set(re.findall(r"[A-Za-z_]\w*", str(candidate.get("from") or "")))
+            if not source_names.intersection(from_names):
+                continue
+        if kind in {"dict_comprehension_key_preserved", "return_fact_from_argument"}:
+            function = str(candidate.get("function") or "")
+            if not function or not any(re.search(rf"(?<!\w){re.escape(function)}\s*\(", expr) for expr in sink_expressions):
+                continue
         location = str(candidate.get("location") or "")
         location_file, separator, location_line = location.rpartition(":")
         evidence_code = str(candidate.get("evidence") or "").strip()
@@ -1285,6 +1368,94 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
         })
     if generated:
         edges.extend(generated)
+    # Complete source-linked call bindings and mapping-value writes from
+    # static obligations. These are generic transfer operators: their concrete
+    # arguments, formal names, mapping keys, and anchors come from the blind
+    # Evidence Pack rather than a CVE-specific rule.
+    for obligation in derive_pattern_obligations(evidence, "ctpc"):
+        observed = obligation.get("evidence") or {}
+        kind = obligation.get("pattern")
+        if kind == "method_argument_propagation":
+            callee = str(obligation.get("callee") or "")
+            index = obligation.get("argument_index")
+            source_symbol = str(observed.get("from") or "")
+            formal = str(observed.get("to") or "")
+            fact_name = str(obligation.get("from_fact") or "tainted_symbol")
+            if not callee or not isinstance(index, int) or not source_symbol or not formal:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-argument-{observed.get('line')}-{index}",
+                "event": "function_call",
+                "pattern": {"kind": "method_argument_propagation", "callee": callee, "argument_index": index},
+                "from": {"fact": fact_name, "expr": source_symbol},
+                "to": {"fact": fact_name, "expr": f"{callee}.arg{index}", "access_path": formal,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "Source-linked call argument is bound to the statically resolved callee formal parameter.",
+            })
+        elif kind == "dict_literal_value":
+            source_symbol = str(observed.get("source_symbol") or "")
+            target = str(observed.get("target") or "")
+            mapping_key = str(observed.get("mapping_key") or "")
+            if not source_symbol or not target:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-dict-value-{observed.get('line')}-{mapping_key or source_symbol}",
+                "event": "assignment",
+                "pattern": {"kind": "dict_literal_value", **({"mapping_key": mapping_key} if mapping_key else {})},
+                "from": {"fact": "tainted_symbol", "expr": source_symbol},
+                "to": {"fact": "mapping_value", "expr": target,
+                       "access_path": f'{target}["{mapping_key}"]' if mapping_key else f"{target}.values()[*]",
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "A source-reached value is stored in the statically observed mapping consumed by the sink.",
+            })
+        elif kind == "kwargs_mapping_value_to_sink":
+            mapping = str(observed.get("mapping_variable") or "")
+            key = str(observed.get("mapping_key") or "")
+            callee = str(observed.get("callee") or "")
+            if not mapping or not key or not callee:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-kwargs-sink-{observed.get('line')}-{key}",
+                "event": "sink",
+                "pattern": {"kind": "kwargs_sink_argument", "callee": callee,
+                            "argument_index": 0, "mapping_variable": mapping, "mapping_key": key},
+                "from": {"fact": "mapping_value", "expr": f'{mapping}["{key}"]'},
+                "to": {"fact": "sink_reached_value", "expr": f'{mapping}["{key}"]',
+                       "access_path": f'{mapping}["{key}"]',
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "The source-bearing mapping entry is expanded into the declared sink call as a keyword argument.",
+            })
+        elif kind == "return_fact_from_argument":
+            callee = str(obligation.get("callee") or "")
+            index = obligation.get("argument_index")
+            fact_name = str(obligation.get("from_fact") or "tainted_symbol")
+            if not callee or not isinstance(index, int) or not observed.get("file") or not observed.get("line") or not observed.get("code"):
+                continue
+            summaries = contract.setdefault("function_summaries", [])
+            if any(
+                item.get("pattern", {}).get("kind") == "return_fact_from_argument"
+                and item.get("pattern", {}).get("callee") == callee
+                and int(item.get("pattern", {}).get("argument_index", -1)) == index
+                and str((item.get("from") or {}).get("fact") or "tainted_symbol") == fact_name
+                and (item.get("evidence") or {}).get("file") == observed.get("file")
+                and int((item.get("evidence") or {}).get("line") or 0) == int(observed.get("line") or 0)
+                for item in summaries
+            ):
+                continue
+            target_access = "$return.keys()[*]" if fact_name == "mapping_key" else "$return"
+            summaries.append({
+                "summary_id": f"static-obligation-return-{callee}-{index}-{fact_name}-{observed['line']}",
+                "event": "return",
+                "pattern": {"kind": "return_fact_from_argument", "callee": callee, "argument_index": index},
+                "from": {"fact": fact_name, "expr": f"$arg{index}"},
+                "to": {"fact": fact_name, "expr": "$return", "access_path": target_access,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed["file"], "line": int(observed["line"]), "code": observed["code"]},
+                "description": "Static source-to-return slice shows this formal contributes to the returned value.",
+            })
     # Static obligations are machine-enforced after LLM synthesis. The model
     # may describe the key-preserving return but omit the consuming percent
     # operation; without this edge, YASA has no rule that can carry the
@@ -1412,6 +1583,97 @@ def _ctpc_static_gate(diagnosis: dict[str, Any]) -> bool:
     )
 
 
+def _static_dataflow_path_proven(evidence_path: Path | None) -> bool:
+    if evidence_path is None or not evidence_path.exists():
+        return False
+    graph = load_json(evidence_path).get("static_dataflow_graph") or {}
+    # Legacy evidence lacks the graph. New evidence must prove a source/sink
+    # path before CTPC may emit a finding.
+    return graph.get("path_found") is True
+
+
+def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str, Any] | None) -> dict[str, Any]:
+    """Check that every non-native transfer on the AST path has a consumable CTPC edge."""
+    if not graph:
+        return {"available": False, "path_found": None, "covered": True, "missing": [], "reason": "legacy evidence has no static dataflow graph"}
+    edges = (contract or {}).get("propagation_edges") or []
+    native_kinds = {"source_anchor", "assignment", "sink_argument"}
+    operator_pattern = {
+        "call_argument_to_parameter": "method_argument_propagation",
+        "mapping_key_argument_to_parameter": "method_argument_propagation",
+        "keyword_argument_to_parameter": "method_argument_propagation",
+        "mapping_key_keyword_to_parameter": "method_argument_propagation",
+        "dict_literal_key": "dict_literal_key",
+        "dict_literal_value": "dict_literal_value",
+        "dict_comprehension_key_preserved": "return_fact_from_argument",
+        "return_value": "return_fact_from_argument",
+        "return_sql_structure_value": "return_fact_from_argument",
+        "return_mapping_key_to_assignment": "return_fact_from_argument",
+        "return_sql_structure_to_assignment": "return_fact_from_argument",
+        "percent_mapping_key": "percent_mapping_key",
+        "kwargs_mapping_value_to_sink": "kwargs_sink_argument",
+        "call_return_to_assignment": "return_fact_from_argument",
+        "return_mapping_key_to_assignment": "return_fact_from_argument",
+        "return_sql_structure_to_assignment": "return_fact_from_argument",
+    }
+    contract_edges = [
+        *((contract or {}).get("propagation_edges") or []),
+        *((contract or {}).get("function_summaries") or []),
+    ]
+    missing: list[dict[str, Any]] = []
+    for path_edge in graph.get("path_edges") or []:
+        kind = str(path_edge.get("kind") or "")
+        if kind in native_kinds:
+            continue
+        expected_pattern = operator_pattern.get(kind)
+        if not expected_pattern:
+            missing.append({"edge_id": path_edge.get("edge_id"), "kind": kind, "reason": "no declared native or CTPC transfer operator"})
+            continue
+        evidence = path_edge.get("evidence") or {}
+        required_evidence = path_edge.get("return_site") if kind in {
+            "call_return_to_assignment", "return_mapping_key_to_assignment", "return_sql_structure_to_assignment"
+        } else evidence
+        required_evidence = required_evidence or evidence
+        matched = False
+        for contract_edge in contract_edges:
+            pattern = contract_edge.get("pattern") or {}
+            cited = contract_edge.get("evidence") or {}
+            try:
+                same_anchor = str(cited.get("file") or "").replace("\\", "/").endswith(str(required_evidence.get("file") or "").replace("\\", "/")) and int(cited.get("line") or 0) == int(required_evidence.get("line") or 0)
+            except (TypeError, ValueError):
+                same_anchor = False
+            if pattern.get("kind") != expected_pattern or not same_anchor:
+                continue
+            if kind in {"call_argument_to_parameter", "mapping_key_argument_to_parameter"}:
+                if int(pattern.get("argument_index", -1)) != int(path_edge.get("argument_index", -2)):
+                    continue
+                if str(pattern.get("callee") or "").split(".")[-1] != str(path_edge.get("callee") or ""):
+                    continue
+            if kind == "kwargs_mapping_value_to_sink" and str(pattern.get("mapping_key") or "").strip("'\"") != str(path_edge.get("mapping_key") or "").strip("'\""):
+                continue
+            if kind in {"call_return_to_assignment", "return_mapping_key_to_assignment", "return_sql_structure_to_assignment",
+                        "dict_comprehension_key_preserved", "return_value", "return_sql_structure_value"}:
+                if str(pattern.get("callee") or "") != str(path_edge.get("callee") or ""):
+                    continue
+                if int(pattern.get("argument_index", -1)) != int(path_edge.get("argument_index", -2)):
+                    continue
+            matched = True
+            break
+        if not matched:
+            missing.append({"edge_id": path_edge.get("edge_id"), "kind": kind,
+                            "required_pattern": expected_pattern, "evidence": evidence,
+                            "reason": "static path transfer is not covered by a same-site CTPC edge"})
+    return {
+        "available": True,
+        "path_found": bool(graph.get("path_found")),
+        "covered": bool(graph.get("path_found")) and not missing,
+        "missing": missing,
+        "source_node": graph.get("source_node"),
+        "sink_node": graph.get("sink_node"),
+        "path_edge_count": len(graph.get("path_edges") or []),
+    }
+
+
 def _validate_closed_loop(
     *,
     case_path: Path,
@@ -1419,6 +1681,8 @@ def _validate_closed_loop(
     final_run: dict[str, Any],
     ccec_required: bool,
     ctpc_required: bool,
+    ctpc_contract: dict[str, Any] | None = None,
+    static_dataflow_graph: dict[str, Any] | None = None,
     oracle_accessed: bool,
     out_dir: Path,
     ccec_review: dict[str, Any] | None = None,
@@ -1437,6 +1701,8 @@ def _validate_closed_loop(
         "ccec_llm_b_review_when_required": (not ccec_required) or (ccec_review or {}).get("status") == "accepted",
         "ctpc_llm_b_review_when_required": (not ctpc_required) or (ctpc_review or {}).get("status") == "accepted",
     }
+    static_graph_coverage = _ctpc_static_graph_coverage(static_dataflow_graph, ctpc_contract)
+    checks["ctpc_static_path_proven_when_required"] = (not ctpc_required) or static_graph_coverage.get("covered") is True
     trace_path = Path(final_run.get("report_dir") or "") / "report.sarif"
     trace_report: dict[str, Any] | None = None
     if trace_path.exists():
@@ -1461,6 +1727,7 @@ def _validate_closed_loop(
         "raw_result": raw_result,
         "ccec_required": ccec_required,
         "ctpc_required": ctpc_required,
+        "static_dataflow_graph_coverage": static_graph_coverage,
         "ccec_materializedMatched": int(ccec.get("materializedMatched", 0) or 0),
         "ctpc_forcedFindings": int(ctpc.get("forcedFindings", 0) or 0),
         "trace_validation": trace_report,
@@ -1546,6 +1813,7 @@ def run_end_to_end_case(
     ccec_path: Path | None = None
     ccec_review: dict[str, Any] | None = None
     ctpc_review: dict[str, Any] | None = None
+    ctpc_response: dict[str, Any] | None = None
     post_ccec_run: dict[str, Any] | None = None
     post_ccec_diagnosis: dict[str, Any] | None = None
     next_step = initial_diagnosis["diagnosis"].get("next_step")
@@ -1928,10 +2196,11 @@ def run_end_to_end_case(
         # is not proof: unresolved call-edge candidates must keep the case on
         # the CCEC path for another diagnosis/repair cycle.
         callgraph_complete = _ctpc_static_gate(diagnosis)
+        static_flow_complete = _static_dataflow_path_proven(post_ccec_evidence_path)
         should_try_ctpc = callgraph_complete and (
             diagnosis.get("next_step") == "run_ctpc"
             or diagnosis.get("predicted_gap_type") == "propagation_gap"
-        )
+        ) and static_flow_complete
         # Runtime evidence takes precedence over the static post-CCEC
         # candidate count. Once CCEC materialized a real call edge and the
         # analyzer reports that the sink is reached but taint remains open,
@@ -1940,20 +2209,28 @@ def run_end_to_end_case(
         post_ccec_consumed = str(
             ((post_ccec_run.get("contract_consumption") or {}).get("ccec") or {}).get("status") or ""
         ) in {"materialized_call_edge_consumed", "virtual_boundary_consumed"}
-        if callgraph_complete and post_trace_status == "post_ccec_sink_reached_taint_open" and post_ccec_consumed:
+        if callgraph_complete and static_flow_complete and post_trace_status == "post_ccec_sink_reached_taint_open" and post_ccec_consumed:
             should_try_ctpc = True
-        if diagnosis.get("next_step") != "defer" and _runtime_requires_ctpc(post_ccec_run, ccec_attempts):
+        if static_flow_complete and diagnosis.get("next_step") != "defer" and _runtime_requires_ctpc(post_ccec_run, ccec_attempts):
             should_try_ctpc = True
     elif initial_diagnosis["diagnosis"].get("next_step") == "run_ctpc":
-        should_try_ctpc = _ctpc_static_gate(initial_diagnosis["diagnosis"])
+        should_try_ctpc = (
+            _ctpc_static_gate(initial_diagnosis["diagnosis"])
+            and _static_dataflow_path_proven(current_evidence_path)
+        )
 
     final_diagnosis = (post_ccec_diagnosis or initial_diagnosis)["diagnosis"]
     if not should_try_ctpc and final_diagnosis.get("predicted_gap_type") == "propagation_gap":
         stages.append({
             "name": "ctpc_gate",
             "status": "skipped",
-            "reason": ("ctpc_not_admitted" if (final_diagnosis.get("evidence_features") or {}).get("callgraph_complete_for_taint_path")
-                       else "taint_path_callgraph_incomplete"),
+            "reason": (
+                "static_dataflow_path_unproven"
+                if not _static_dataflow_path_proven(post_ccec_evidence_path if post_ccec_run else current_evidence_path)
+                else "ctpc_not_admitted"
+                if (final_diagnosis.get("evidence_features") or {}).get("callgraph_complete_for_taint_path")
+                else "taint_path_callgraph_incomplete"
+            ),
         })
 
     if should_try_ctpc:
@@ -2130,12 +2407,17 @@ def run_end_to_end_case(
         executed_repair_order.append("ccec")
     if ctpc_path is not None:
         executed_repair_order.append("ctpc")
+    final_evidence_for_gate = load_json(
+        post_ccec_evidence_path if post_ccec_run else current_evidence_path
+    )
     closure_validation = _validate_closed_loop(
         case_path=case_path,
         inference_case=inference_case,
         final_run=final_run or {},
         ccec_required=ccec_path is not None,
         ctpc_required=ctpc_path is not None,
+        ctpc_contract=ctpc_response,
+        static_dataflow_graph=final_evidence_for_gate.get("static_dataflow_graph"),
         oracle_accessed=False,
         out_dir=out_dir,
         ccec_review=ccec_review,

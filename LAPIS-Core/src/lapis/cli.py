@@ -434,6 +434,479 @@ def _extract_structure(forward: dict[str, Any], backward: dict[str, Any]) -> dic
     }
 
 
+def _build_static_dataflow_graph(
+    evidence_case: dict[str, Any], scoped: dict[str, Any], sink_backward: dict[str, Any]
+) -> dict[str, Any]:
+    """Build a source/sink-sliced, source-located Python transfer graph.
+
+    This graph is an AST evidence graph, not YASA's runtime taint graph. Its
+    edges describe syntax-supported transfers that CTPC may materialize.
+    """
+    nodes: dict[str, dict[str, Any]] = {}
+    edges: list[dict[str, Any]] = []
+
+    def node_id(file: str, function: str, access: str, kind: str = "value") -> str:
+        identifier = f"{file}::{function}::{kind}:{access}"
+        nodes.setdefault(identifier, {
+            "id": identifier, "file": file, "function": function,
+            "access_path": access, "kind": kind,
+        })
+        return identifier
+
+    def add_edge(kind: str, file: str, function: str, line: int, code: str,
+                 source_access: str, target_access: str, source_kind: str = "value",
+                 target_kind: str = "value", **details: Any) -> None:
+        left = node_id(file, function, source_access, source_kind)
+        right = node_id(file, function, target_access, target_kind)
+        edge_id = f"dfg-{len(edges):04d}-{kind}"
+        edges.append({
+            "edge_id": edge_id, "kind": kind, "from": left, "to": right,
+            "evidence": {"file": file, "line": int(line or 0), "code": code},
+            **details,
+        })
+
+    def add_cross_edge(kind: str, source_file: str, source_function: str,
+                       target_file: str, target_function: str, line: int, code: str,
+                       source_access: str, target_access: str,
+                       source_kind: str = "value", target_kind: str = "value",
+                       **details: Any) -> None:
+        left = node_id(source_file, source_function, source_access, source_kind)
+        right = node_id(target_file, target_function, target_access, target_kind)
+        edges.append({
+            "edge_id": f"dfg-{len(edges):04d}-{kind}", "kind": kind,
+            "from": left, "to": right,
+            "evidence": {"file": source_file, "line": int(line or 0), "code": code},
+            **details,
+        })
+
+    functions = scoped.get("functions") or []
+    funcs_by_name: dict[str, list[dict[str, Any]]] = {}
+    for item in functions:
+        funcs_by_name.setdefault(str(item.get("name") or ""), []).append(item)
+    class_bases = {
+        str(item.get("name") or ""): [str(base).rsplit(".", 1)[-1].split("[", 1)[0] for base in (item.get("bases") or [])]
+        for item in (scoped.get("classes") or []) if item.get("name")
+    }
+
+    def formal_argument_index(file: str, function: str, name: str) -> int | None:
+        target = next((item for item in functions if item.get("file") == file and item.get("name") == function), None)
+        if target is None:
+            return None
+        params = [str(param) for param in (target.get("args") or [])]
+        if name not in params:
+            return None
+        index = params.index(name)
+        return index - (1 if target.get("owner_class") else 0)
+
+    def resolve_call_targets(name: str, owner_class: str = "") -> list[dict[str, Any]]:
+        candidates = funcs_by_name.get(name, [])
+        if not owner_class:
+            return candidates
+        lineage = [(owner_class, 0)]
+        distances = {owner_class: 0}
+        for class_name, distance in lineage:
+            for base in class_bases.get(class_name, []):
+                if base not in distances:
+                    distances[base] = distance + 1
+                    lineage.append((base, distance + 1))
+        ranked = [(distances[str(item.get("owner_class") or "")], item)
+                  for item in candidates if str(item.get("owner_class") or "") in distances]
+        if ranked:
+            nearest = min(distance for distance, _ in ranked)
+            return [item for distance, item in ranked if distance == nearest]
+        module_functions = [item for item in candidates if not item.get("owner_class")]
+        return module_functions or candidates
+    mapping_names: set[str] = set()
+    for item in scoped.get("dict_literals") or []:
+        mapping_names.update(str(target).strip() for target in (item.get("targets") or []))
+    for item in scoped.get("dict_comprehensions") or []:
+        for generator in item.get("generators") or []:
+            match = re.search(r"\b([A-Za-z_]\w*)\.items\s*\(", str(generator))
+            if match:
+                mapping_names.add(match.group(1))
+
+    # Local assignments and mapping element writes.
+    for record in scoped.get("assignments") or []:
+        code = str(record.get("expr") or "")
+        try:
+            parsed = ast.parse(code)
+        except SyntaxError:
+            continue
+        statement = next((item for item in parsed.body if isinstance(item, (ast.Assign, ast.AnnAssign))), None)
+        if statement is None:
+            continue
+        value = statement.value
+        targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+        function, file, line = str(record.get("function") or ""), str(record.get("file") or ""), int(record.get("line") or 0)
+        target_texts = [_segment(code, target) for target in targets]
+        if isinstance(value, ast.Dict):
+            for target_text in target_texts:
+                for key, val in zip(value.keys, value.values):
+                    if key is None or val is None:
+                        continue
+                    key_text = _segment(code, key)
+                    value_text = _segment(code, val)
+                    key_names = sorted(_names_in(key))
+                    value_names = sorted(_names_in(val))
+                    for name in key_names:
+                        add_edge("dict_literal_key", file, function, line, code, name,
+                                 f"{target_text}.keys()[*]", "value", "mapping_key", mapping_key=key_text)
+                    for name in value_names:
+                        add_edge("dict_literal_value", file, function, line, code, name,
+                                 f"{target_text}[{key_text}]", "value", "mapping_value", mapping_key=key_text)
+            continue
+        if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Mod):
+            rhs_calls = [child for child in ast.walk(value.right) if isinstance(child, ast.Call)]
+            rhs_mappings = sorted({name for call in rhs_calls for arg in call.args for name in _names_in(arg) if name in mapping_names})
+            for target_text in target_texts:
+                for call in rhs_calls:
+                    callee = _call_name(call.func).split(".")[-1]
+                    returned_mapping = any(
+                        item.get("function") == callee and "$return" in (item.get("targets") or [])
+                        for item in (scoped.get("dict_comprehensions") or [])
+                    )
+                    if returned_mapping:
+                        left = node_id(file, callee, "$return.keys()[*]", "mapping_key")
+                        right = node_id(file, function, target_text, "sql_structure_value")
+                        edges.append({"edge_id": f"dfg-{len(edges):04d}-percent_mapping_key", "kind": "percent_mapping_key",
+                                      "from": left, "to": right,
+                                      "evidence": {"file": file, "line": line, "code": code},
+                                      "mapping_variables": rhs_mappings, "returned_by": callee})
+                    else:
+                        for mapping in rhs_mappings:
+                            add_edge("percent_mapping_key", file, function, line, code,
+                                     f"{mapping}.keys()[*]", target_text, "mapping_key", "sql_structure_value",
+                                     mapping_variable=mapping)
+        for target_text in target_texts:
+            target_names = _names_in(next((target for target in targets if _segment(code, target) == target_text), targets[0]))
+            for source_name in sorted(_names_in(value) - target_names):
+                add_edge("assignment", file, function, line, code, source_name,
+                         target_text, "value", "value")
+
+    # A dict comprehension that returns an unchanged key preserves that key
+    # fact; a function return then exposes it on the call result.
+    for record in scoped.get("dict_comprehensions") or []:
+        code = str(record.get("expr") or "")
+        try:
+            parsed = ast.parse(code)
+        except SyntaxError:
+            continue
+        comp = next((child for child in ast.walk(parsed) if isinstance(child, ast.DictComp)), None)
+        if comp is None:
+            continue
+        function, file, line = str(record.get("function") or ""), str(record.get("file") or ""), int(record.get("line") or 0)
+        target = "$return" if "$return" in (record.get("targets") or []) else str((record.get("targets") or ["mapping"])[0])
+        for generator in comp.generators:
+            if not isinstance(generator.target, (ast.Tuple, ast.List)) or len(generator.target.elts) != 2:
+                continue
+            key_var = generator.target.elts[0]
+            if not isinstance(key_var, ast.Name) or not isinstance(generator.iter, ast.Call):
+                continue
+            mapping_expr = generator.iter.func.value if isinstance(generator.iter.func, ast.Attribute) else None
+            mapping_names = sorted(_names_in(mapping_expr)) if mapping_expr is not None else []
+            if not mapping_names or not isinstance(comp.key, ast.Name) or comp.key.id != key_var.id:
+                continue
+            for mapping in mapping_names:
+                add_edge("dict_comprehension_key_preserved", file, function, line, code,
+                         f"{mapping}.keys()[*]", f"{target}.keys()[*]",
+                         "mapping_key", "mapping_key", callee=function,
+                         argument_index=formal_argument_index(file, function, mapping))
+
+    # Call argument to formal parameter transfers. Keep the explicit call
+    # argument index separate from the implicit bound receiver.
+    call_records: list[tuple[dict[str, Any], ast.Call]] = []
+    for call in scoped.get("calls") or []:
+        code = str(call.get("expr") or "")
+        try:
+            parsed = ast.parse(code, mode="eval").body
+        except SyntaxError:
+            continue
+        if not isinstance(parsed, ast.Call):
+            continue
+        call_records.append((call, parsed))
+        name = str(call.get("callee") or "").split(".")[-1]
+        targets = resolve_call_targets(name, str(call.get("owner_class") or ""))
+        if not targets:
+            continue
+        for target in targets:
+            params = [str(param) for param in (target.get("args") or [])]
+            receiver_offset = 1 if isinstance(parsed.func, ast.Attribute) and target.get("owner_class") else 0
+            for index, actual in enumerate(parsed.args):
+                formal_index = index + receiver_offset
+                if formal_index >= len(params):
+                    continue
+                for actual_name in sorted(_names_in(actual)):
+                    add_cross_edge("call_argument_to_parameter", str(call.get("file") or ""), str(call.get("function") or ""),
+                             str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                             int(call.get("line") or 0), str(call.get("expr") or ""), actual_name,
+                             params[formal_index], "value", "value", callee=name,
+                             argument_index=index, receiver_offset=receiver_offset,
+                             formal_parameter=params[formal_index],
+                             resolution="unique" if len(targets) == 1 else "ambiguous")
+                    if actual_name in mapping_names:
+                        add_cross_edge("mapping_key_argument_to_parameter", str(call.get("file") or ""), str(call.get("function") or ""),
+                                 str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                                 int(call.get("line") or 0), str(call.get("expr") or ""),
+                                 f"{actual_name}.keys()[*]", f"{params[formal_index]}.keys()[*]",
+                                 "mapping_key", "mapping_key", callee=name, argument_index=index,
+                                 receiver_offset=receiver_offset,
+                                 formal_parameter=params[formal_index],
+                                 resolution="unique" if len(targets) == 1 else "ambiguous")
+            for keyword in parsed.keywords:
+                if keyword.arg is None or keyword.arg not in params:
+                    continue
+                for actual_name in sorted(_names_in(keyword.value)):
+                    add_cross_edge("keyword_argument_to_parameter", str(call.get("file") or ""), str(call.get("function") or ""),
+                             str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                             int(call.get("line") or 0), str(call.get("expr") or ""), actual_name,
+                             keyword.arg, "value", "value", callee=name,
+                             formal_parameter=keyword.arg,
+                             keyword=keyword.arg, resolution="unique" if len(targets) == 1 else "ambiguous")
+                    if actual_name in mapping_names:
+                        add_cross_edge("mapping_key_keyword_to_parameter", str(call.get("file") or ""), str(call.get("function") or ""),
+                                 str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                                 int(call.get("line") or 0), str(call.get("expr") or ""),
+                                 f"{actual_name}.keys()[*]", f"{keyword.arg}.keys()[*]",
+                                 "mapping_key", "mapping_key", callee=name, keyword=keyword.arg,
+                                 resolution="unique" if len(targets) == 1 else "ambiguous")
+
+    # Return-value edges and assignment of returned helper values.
+    for record in scoped.get("returns") or []:
+        code = str(record.get("expr") or "")
+        try:
+            stmt = ast.parse(code).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        if not isinstance(stmt, ast.Return) or stmt.value is None:
+            continue
+        for name in sorted(_names_in(stmt.value)):
+            add_edge("return_value", str(record.get("file") or ""), str(record.get("function") or ""),
+                     int(record.get("line") or 0), code, name, "$return", "value", "return_value",
+                     callee=record.get("function"), argument_index=formal_argument_index(str(record.get("file") or ""), str(record.get("function") or ""), name))
+            add_edge("return_sql_structure_value", str(record.get("file") or ""), str(record.get("function") or ""),
+                     int(record.get("line") or 0), code, name, "$return", "sql_structure_value", "sql_structure_value",
+                     callee=record.get("function"), argument_index=formal_argument_index(str(record.get("file") or ""), str(record.get("function") or ""), name))
+
+    for assignment in scoped.get("assignments") or []:
+        code = str(assignment.get("expr") or "")
+        try:
+            parsed = ast.parse(code).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        value = parsed.value if isinstance(parsed, (ast.Assign, ast.AnnAssign)) else None
+        if not isinstance(value, ast.Call):
+            continue
+        callee = _call_name(value.func).split(".")[-1]
+        targets = [str(item) for item in (assignment.get("targets") or [])]
+        call_record = next((
+            item for item in scoped.get("calls") or []
+            if item.get("file") == assignment.get("file")
+            and item.get("function") == assignment.get("function")
+            and int(item.get("line") or 0) == int(assignment.get("line") or 0)
+            and str(item.get("callee") or "").split(".")[-1] == callee
+        ), {})
+        target_functions = resolve_call_targets(callee, str(call_record.get("owner_class") or ""))
+        for target in target_functions:
+            for target_expr in targets:
+                bindings = [
+                    edge for edge in edges
+                    if edge.get("kind") in {"call_argument_to_parameter", "mapping_key_argument_to_parameter",
+                                             "keyword_argument_to_parameter", "mapping_key_keyword_to_parameter"}
+                    and edge.get("callee") == callee
+                    and int((edge.get("evidence") or {}).get("line") or 0) == int(assignment.get("line") or 0)
+                    and nodes.get(str(edge.get("to") or ""), {}).get("function") == callee
+                ]
+                local_edges = [
+                    edge for edge in edges
+                    if nodes.get(str(edge.get("from") or ""), {}).get("function") == callee
+                    and nodes.get(str(edge.get("to") or ""), {}).get("function") == callee
+                ]
+                local_adjacency: dict[str, list[dict[str, Any]]] = {}
+                for local_edge in local_edges:
+                    local_adjacency.setdefault(str(local_edge["from"]), []).append(local_edge)
+                for binding in bindings:
+                    start = str(binding["to"])
+                    return_kind = "mapping_key" if binding.get("kind", "").startswith("mapping_key") else "return_value"
+                    return_nodes = [
+                        item["id"] for item in nodes.values()
+                        if item.get("function") == callee and item.get("kind") == return_kind
+                        and str(item.get("access_path") or "").startswith("$return")
+                    ]
+                    pending = [start]
+                    seen_local = {start}
+                    found_return = None
+                    while pending and found_return is None:
+                        current = pending.pop(0)
+                        if current in return_nodes:
+                            found_return = current
+                            break
+                        for local_edge in local_adjacency.get(current, []):
+                            next_node = str(local_edge["to"])
+                            if next_node not in seen_local:
+                                seen_local.add(next_node)
+                                pending.append(next_node)
+                    if found_return is None:
+                        continue
+                    return_site_edge = next((item for item in local_edges if str(item.get("to")) == found_return), {})
+                    return_site = {
+                        "file": (return_site_edge.get("evidence") or {}).get("file"),
+                        "line": (return_site_edge.get("evidence") or {}).get("line"),
+                        "code": (return_site_edge.get("evidence") or {}).get("code"),
+                    }
+                    if return_kind == "mapping_key":
+                        add_cross_edge("return_mapping_key_to_assignment", str(target.get("file") or assignment.get("file") or ""), callee,
+                                       str(assignment.get("file") or ""), str(assignment.get("function") or ""),
+                                       int(assignment.get("line") or 0), code, "$return.keys()[*]",
+                                       f"{target_expr}.keys()[*]", "mapping_key", "mapping_key", callee=callee,
+                                       argument_index=binding.get("argument_index"), resolution=binding.get("resolution"),
+                                       return_site=return_site)
+                    else:
+                        add_cross_edge("call_return_to_assignment", str(target.get("file") or assignment.get("file") or ""), callee,
+                                       str(assignment.get("file") or ""), str(assignment.get("function") or ""),
+                                       int(assignment.get("line") or 0), code, "$return", target_expr,
+                                       "return_value", "value", callee=callee,
+                                       argument_index=binding.get("argument_index"), resolution=binding.get("resolution"),
+                                       return_site=return_site)
+                        add_cross_edge("return_sql_structure_to_assignment", str(target.get("file") or assignment.get("file") or ""), callee,
+                                       str(assignment.get("file") or ""), str(assignment.get("function") or ""),
+                                       int(assignment.get("line") or 0), code, "$return", target_expr,
+                                       "sql_structure_value", "sql_structure_value", callee=callee,
+                                       argument_index=binding.get("argument_index"), resolution=binding.get("resolution"),
+                                       return_site=return_site)
+
+    source = evidence_case.get("source") or {}
+    sink = evidence_case.get("sink") or {}
+    source_assignment = next((
+        item for item in (scoped.get("assignments") or [])
+        if item.get("file") == source.get("file") and int(item.get("line") or 0) == int(source.get("line") or 0)
+    ), None)
+    source_function = str((source_assignment or {}).get("function") or "")
+    source_node = node_id(str(source.get("file") or ""), source_function,
+                          str(source.get("symbol") or "source"), "source")
+    source_value_node = node_id(str(source.get("file") or ""), source_function,
+                                str(source.get("symbol") or "source"), "value")
+    edges.append({
+        "edge_id": f"dfg-{len(edges):04d}-source-anchor", "kind": "source_anchor",
+        "from": source_node, "to": source_value_node,
+        "evidence": {"file": source.get("file"), "line": source.get("line"), "code": source.get("expr")},
+    })
+    sink_anchor = next((
+        item for item in (sink_backward.get("observations") or [])
+        if item.get("kind") == "sink_callsite_anchor"
+    ), {})
+    sink_function = str(sink_anchor.get("function") or "")
+    sink_node = node_id(str(sink.get("file") or ""), sink_function,
+                        str(sink.get("callee") or "sink"), "sink")
+
+    # Resolve the concrete sink data argument. For **kwargs, attach each
+    # source-linked entry separately rather than tainting the whole mapping.
+    sink_expr = str(sink.get("expr") or "")
+    try:
+        parsed_sink = ast.parse(sink_expr)
+        sink_call = next((child for child in ast.walk(parsed_sink) if isinstance(child, ast.Call)), None)
+    except SyntaxError:
+        sink_call = None
+    if sink_call and sink_call.keywords:
+        for keyword in sink_call.keywords:
+            if keyword.arg is not None:
+                continue
+            mapping = _segment(sink_expr, keyword.value)
+            mapping_entries = [
+                edge for edge in edges
+                if edge.get("kind") == "dict_literal_value"
+                and nodes.get(str(edge.get("to") or ""), {}).get("function") == sink_function
+                and nodes.get(str(edge.get("to") or ""), {}).get("access_path", "").startswith(f"{mapping}[")
+            ]
+            for entry in mapping_entries:
+                edges.append({"edge_id": f"dfg-{len(edges):04d}-kwargs-to-sink", "kind": "kwargs_mapping_value_to_sink",
+                              "from": entry["to"], "to": sink_node,
+                              "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
+                              "mapping_variable": mapping, "mapping_key": entry.get("mapping_key"),
+                              "callee": sink.get("callee"), "argument": "**kwargs"})
+    elif sink_call:
+        for arg in sink_call.args:
+            for name in sorted(_names_in(arg)):
+                local = node_id(str(sink.get("file") or ""), sink_function, name, "value")
+                edges.append({"edge_id": f"dfg-{len(edges):04d}-sink-argument", "kind": "sink_argument",
+                              "from": local, "to": sink_node,
+                              "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
+                              "argument_index": sink_call.args.index(arg)})
+                sql_value = node_id(str(sink.get("file") or ""), sink_function, name, "sql_structure_value")
+                edges.append({"edge_id": f"dfg-{len(edges):04d}-sink-sql-value", "kind": "sink_argument",
+                              "from": sql_value, "to": sink_node,
+                              "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
+                              "argument_index": sink_call.args.index(arg), "fact_kind": "sql_structure_value"})
+
+    adjacency: dict[str, list[dict[str, Any]]] = {}
+    for edge in edges:
+        adjacency.setdefault(str(edge["from"]), []).append(edge)
+    queue: list[tuple[str, list[dict[str, Any]]]] = [(source_node, [])]
+    visited = {source_node}
+    path_edges: list[dict[str, Any]] = []
+    while queue:
+        current, path = queue.pop(0)
+        if current == sink_node:
+            path_edges = path
+            break
+        for edge in sorted(adjacency.get(current, []), key=lambda item: (int((item.get("evidence") or {}).get("line") or 0), item["edge_id"])):
+            if edge.get("resolution") not in {None, "unique"}:
+                continue
+            target_id = str(edge["to"])
+            if target_id in visited:
+                continue
+            visited.add(target_id)
+            queue.append((target_id, [*path, edge]))
+    frontier_edges = []
+    source_reachable = set(visited)
+    reverse_adjacency: dict[str, list[dict[str, Any]]] = {}
+    for edge in edges:
+        reverse_adjacency.setdefault(str(edge["to"]), []).append(edge)
+    sink_reachable = {sink_node}
+    reverse_queue = [sink_node]
+    while reverse_queue:
+        current = reverse_queue.pop(0)
+        for edge in reverse_adjacency.get(current, []):
+            predecessor = str(edge["from"])
+            if predecessor not in sink_reachable:
+                sink_reachable.add(predecessor)
+                reverse_queue.append(predecessor)
+    if not path_edges:
+        frontier_edges = [edge for edge in edges
+                          if str(edge["from"]) not in source_reachable and str(edge["to"]) in sink_reachable]
+    source_frontier_nodes = [nodes[item] for item in sorted(source_reachable) if item in nodes and item != source_node]
+    sink_frontier_nodes = [nodes[item] for item in sorted(sink_reachable) if item in nodes and item != sink_node]
+    near_misses = []
+    if not path_edges:
+        for left_id in source_reachable:
+            left = nodes.get(left_id) or {}
+            for right_id in sink_reachable:
+                right = nodes.get(right_id) or {}
+                if (
+                    left_id != right_id
+                    and left.get("file") == right.get("file")
+                    and left.get("function") == right.get("function")
+                    and left.get("kind") == right.get("kind")
+                    and left.get("kind") in {"mapping_key", "mapping_value", "formal_parameter"}
+                ):
+                    near_misses.append({"source_side": left, "sink_side": right,
+                                        "reason": "same lexical scope and fact kind but different access paths; no alias edge proves equivalence"})
+    return {
+        "schema_version": "lapis.static_dataflow_graph.v1",
+        "source_node": source_node,
+        "sink_node": sink_node,
+        "path_found": bool(path_edges),
+        "candidate_node_count": len(nodes),
+        "candidate_edge_count": len(edges),
+        "nodes": [nodes[item] for item in sorted(nodes)],
+        "candidate_edges": edges,
+        "path_edges": path_edges,
+        "frontier_edges": frontier_edges,
+        "source_frontier_nodes": source_frontier_nodes,
+        "sink_frontier_nodes": sink_frontier_nodes,
+        "near_misses": near_misses[:20],
+    }
+
+
 def _extract_factory_selection_evidence(dataset_dir: Path, case_dir: Path) -> list[dict[str, Any]]:
     """Read explicit string selections from benchmark PoC/config dictionaries."""
     facts = []
@@ -1700,6 +2173,9 @@ def build_evidence(
         "top_k_edges": top_k_edges,
         "verdict": verdict,
     }
+    evidence["static_dataflow_graph"] = _build_static_dataflow_graph(
+        evidence, structure["scoped_function_evidence"], sink_backward_slice
+    )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

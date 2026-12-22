@@ -402,6 +402,18 @@ class PythonTaintAbstractChecker extends TaintChecker {
     if (!decision.enabled || decision.action !== 'force' || !decision.finalSink) {
       return false
     }
+    // When the final sink is already a configured YASA sink, the ordinary
+    // sink callback below will consume the same source-backed CTPC decision
+    // and build a complete trace. Emitting a second synthetic finding here
+    // duplicates that result and can anchor the synthetic source location to
+    // the sink statement. Keep this hook for genuinely virtual sinks only.
+    const finalSinkName = String(decision.finalSink)
+    if (rules.some((rule: any) => {
+      const configured = String(rule?.fsig || '')
+      return configured === finalSinkName || configured.endsWith(`.${finalSinkName}`) || finalSinkName.endsWith(`.${configured}`)
+    })) {
+      return false
+    }
     const syntheticArg = buildSyntheticCcecArg(node, [
       {
         file: decision.sourceFile || node?.loc?.sourcefile,
