@@ -402,23 +402,21 @@ class PythonTaintAbstractChecker extends TaintChecker {
     if (!decision.enabled || decision.action !== 'force' || !decision.finalSink) {
       return false
     }
-    // When the final sink is already a configured YASA sink, the ordinary
-    // sink callback below will consume the same source-backed CTPC decision
-    // and build a complete trace. Emitting a second synthetic finding here
-    // duplicates that result and can anchor the synthetic source location to
-    // the sink statement. Keep this hook for genuinely virtual sinks only.
+    // The regular sink callback understands positional, ``receiver`` and
+    // ``this`` sinks and builds the finding from CTPC's source-rooted trace.
+    // Avoid a duplicate synthetic boundary finding here.
     const finalSinkName = String(decision.finalSink)
-    if (rules.some((rule: any) => {
+    const configuredSink = rules.find((rule: any) => {
       const configured = String(rule?.fsig || '')
       return configured === finalSinkName || configured.endsWith(`.${finalSinkName}`) || finalSinkName.endsWith(`.${configured}`)
-    })) {
+    })
+    if (configuredSink) {
       return false
     }
     const syntheticArg = buildSyntheticCcecArg(node, [
       {
         file: decision.sourceFile || node?.loc?.sourcefile,
         line: decision.sourceLine || node?.loc?.start?.line,
-        node,
         tag: 'SOURCE: ',
         affectedNodeName: `LAPIS CTPC: ${decision.reason}; final sink ${decision.finalSink}`,
       },
@@ -666,7 +664,7 @@ class PythonTaintAbstractChecker extends TaintChecker {
       // itself. Materialize a synthetic taint argument from the validated
       // CTPC decision so receiver-based contracts produce the same audited
       // finding as positional-argument sinks.
-      const receiverSink = Array.isArray(rule.args) && rule.args.includes('receiver')
+      const receiverSink = Array.isArray(rule.args) && (rule.args.includes('receiver') || rule.args.includes('this'))
       if (receiverSink && !effectiveArgs.some((arg: any) => arg?.taint)) {
         const syntheticTraces = ctpcTraces.length > 0 ? ctpcTraces : [
           {

@@ -166,6 +166,24 @@ function isTainted(value: any): boolean {
   return !!value?.taint?.isTaintedRec
 }
 
+function sourceOriginFromTaint(value: any, node: any): { file?: string; line?: number } {
+  let traces: any[] = []
+  try {
+    const raw = value?.taint?.getFirstTrace?.()
+    traces = Array.isArray(raw) ? raw.flat(Infinity) : raw ? [raw] : []
+  } catch (error) {
+    traces = []
+  }
+  const usable = traces.filter((trace: any) => trace && trace.file && Number(trace.line) > 0)
+  const sourceTrace = usable.find((trace: any) =>
+    /source/i.test(String(trace.tag || '')) || /source/i.test(String(trace.affectedNodeName || ''))
+  ) || usable[0]
+  return {
+    file: sourceTrace?.file || node?.loc?.sourcefile,
+    line: Number(sourceTrace?.line || lineOf(node) || 0) || undefined,
+  }
+}
+
 function hasPattern(event: string, kind: string): boolean {
   return rulesFor(event, kind).length > 0
 }
@@ -277,6 +295,14 @@ function sourceFactForKwarg(facts: FileFacts, expression: string, keyword: strin
   const parsedMapping = expression.match(/^\s*(?:\*\*\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*$/)?.[1]
   const mapping = expectedMapping || parsedMapping
   if (!mapping || !keyword) return undefined
+  // A wildcard key is used only when static AST evidence proved an actual
+  // ``**mapping`` expansion at this exact sink. In that case preserve the
+  // tainted mapping fact itself; requiring a pre-enumerated mappingKey loses
+  // kwargs assembled dynamically or passed through a function boundary.
+  if (keyword === '*') {
+    const mappingFact = sourceFactForExpression(facts, mapping)
+    if (mappingFact) return mappingFact
+  }
   return allFacts(facts).find((fact) => fact.symbol === mapping && fact.mappingKey === keyword)
 }
 
@@ -286,7 +312,19 @@ function sourceOriginFactForSink(
   sinkNode: any
 ): AccessPathFact | undefined {
   const fact = sourceFactForExpression(facts, sinkArgument)
-  return sourceFactHasValidOrigin(fact, sinkNode) ? fact : undefined
+  if (sourceFactHasValidOrigin(fact, sinkNode)) return fact
+  // A proven source-to-sink AST graph may supply the root when YASA's runtime
+  // trace for an entrypoint parameter contains only the current use location.
+  // This fallback is only materialized by the static-path gate.
+  const origin = loadCtpc()?.source_origin || {}
+  const sourceFile = String(origin.file || '')
+  const sourceLine = Number(origin.line || 0)
+  if (fact && sourceFile && Number.isInteger(sourceLine) && sourceLine > 0 &&
+      (sourceFile.replace(/\\/g, '/') !== String(sinkNode?.loc?.sourcefile || '').replace(/\\/g, '/') ||
+       sourceLine !== Number(lineOf(sinkNode) || 0))) {
+    return { ...(fact as AccessPathFact), sourceFile, sourceLine }
+  }
+  return undefined
 }
 
 function sourceFactHasValidOrigin(fact: AccessPathFact | undefined, sinkNode: any): fact is AccessPathFact {
@@ -382,20 +420,31 @@ function evaluatePythonVirtualFinalSinkBoundary(node: any, configuredSinkRules: 
     appendDiagnostics(decision, node, { fsig: finalSink || '<virtual-final-sink>' })
     return decision
   }
+  const configuredReceiver = virtualBoundaryRule.pattern?.argument_index === 'receiver'
+  const virtualReceiver = call.callee.includes('.') ? call.callee.split('.').slice(0, -1).join('.') : ''
   const argIndex = Number.isInteger(virtualBoundaryRule.pattern?.argument_index)
     ? Number(virtualBoundaryRule.pattern.argument_index)
     : 0
-  const sinkArgument = call.args[argIndex] || call.args[0] || ''
+  const sinkArgument = configuredReceiver ? virtualReceiver : call.args[argIndex] || call.args[0] || ''
   const kwargsRule = genericPropagationRules('sink').find((item: any) =>
     item.pattern?.kind === 'kwargs_sink_argument' && evidenceMatchesNode(item, node) &&
+    (!item.pattern?.callee || calleeMatches(call.callee, item.pattern.callee))
+  )
+  const keywordRule = genericPropagationRules('sink').find((item: any) =>
+    item.pattern?.kind === 'keyword_sink_argument' && evidenceMatchesNode(item, node) &&
     (!item.pattern?.callee || calleeMatches(call.callee, item.pattern.callee))
   )
   const kwargsFact = kwargsRule
     ? sourceFactForKwarg(facts, sinkArgument, String(kwargsRule.pattern?.mapping_key || ''), String(kwargsRule.pattern?.mapping_variable || ''))
     : undefined
+  const keywordFact = keywordRule
+    ? sourceFactForExpression(facts, String(keywordRule.from?.expr || ''))
+    : undefined
   const sourceFact = kwargsRule
     ? (sourceFactHasValidOrigin(kwargsFact, node) ? kwargsFact : undefined)
-    : sourceOriginFactForSink(facts, sinkArgument, node)
+    : keywordRule
+      ? (sourceFactHasValidOrigin(keywordFact, node) ? keywordFact : undefined)
+      : sourceOriginFactForSink(facts, sinkArgument, node)
   let decision: CtpcDecision
   if (facts.killGuards.length > 0) {
     decision = {
@@ -425,7 +474,7 @@ function evaluatePythonVirtualFinalSinkBoundary(node: any, configuredSinkRules: 
       action: 'suppress',
       reason: kwargsRule
         ? `ctpc kwargs mapping fact did not validate at sink: mapping=${kwargsRule.pattern?.mapping_variable || sinkArgument}, key=${kwargsRule.pattern?.mapping_key || ''}, arg=${sinkArgument}, exact_fact=${!!kwargsFact}`
-        : 'ctpc virtual final sink boundary has no source-derived fact at the sink argument',
+        : `ctpc virtual final sink boundary has no source-derived fact at sink argument ${sinkArgument || '<unparsed>'}; keyword_rule=${!!keywordRule}; keyword_fact=${!!keywordFact}`,
     }
   }
   appendDiagnostics(decision, node, configuredFinalSink)
@@ -518,11 +567,12 @@ function recordAssignment(analyzer: any, scope: any, node: any, state: any, info
   const evidence = `${leftText} = ${rightText}`
 
   if (isTainted(info?.rvalue)) {
+    const origin = sourceOriginFromTaint(info?.rvalue, node)
     addFact(facts.taintedSymbols, target, {
       symbol: target,
       accessPath: target,
-      sourceFile: node?.loc?.sourcefile,
-      sourceLine: lineOf(node),
+      sourceFile: origin.file,
+      sourceLine: origin.line,
       evidence,
     })
   }
@@ -709,13 +759,14 @@ function recordIdentifier(analyzer: any, scope: any, node: any, state: any, info
   if (!name || !isTainted(info?.res)) return
   const facts = factsFor(node?.loc?.sourcefile)
   const evidence = pretty(node) || name
+  const origin = sourceOriginFromTaint(info?.res, node)
   const fact = {
     fact: 'tainted_symbol',
     symbol: name,
     accessPath: name,
     riskKind: riskKind(),
-    sourceFile: node?.loc?.sourcefile,
-    sourceLine: lineOf(node),
+    sourceFile: origin.file,
+    sourceLine: origin.line,
     evidence,
   }
   addFact(facts.taintedSymbols, name, fact)
@@ -745,15 +796,18 @@ function recordGenericAssignment(
     const kind = rule.pattern?.kind || ''
     const sourceFact = sourceFactForExpression(facts, rightText) ||
       (isTainted(info?.rvalue)
-        ? {
+        ? (() => {
+            const origin = sourceOriginFromTaint(info?.rvalue, node)
+            return {
             fact: ruleFactName(rule.from, 'tainted_symbol'),
             symbol: target,
             accessPath: target,
             riskKind: ruleRiskKind(rule),
-            sourceFile: node?.loc?.sourcefile,
-            sourceLine: lineOf(node),
+            sourceFile: origin.file,
+            sourceLine: origin.line,
             evidence,
-          }
+            }
+          })()
         : undefined)
     if (!sourceFact) continue
 
@@ -1022,6 +1076,9 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
     let sourceText = ''
     if (Number.isInteger(rule.pattern?.argument_index)) {
       sourceText = call.args[rule.pattern.argument_index] || ''
+    } else if (kind === 'keyword_sink_argument') {
+      const keyword = String(rule.pattern?.keyword || '')
+      sourceText = callArgumentText(info, undefined, keyword) || namedArgs[keyword] || ''
     } else if (rule.pattern?.keyword) {
       sourceText = namedArgs[rule.pattern.keyword] || ''
     } else if (kind === 'constructor_keyword_capture') {
@@ -1040,6 +1097,27 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
       const receiverText = String(rule.pattern?.receiver || '')
       const sourceFact = sourceFactForExpression(facts, receiverText)
       const formalName = String(rule.pattern?.formal_parameter || '')
+      const bound = info?.callInfo?.boundCall?.params || []
+      const boundParam = bound.find((param: any) => param?.name === formalName)
+      if (!sourceFact || !boundParam?.name) continue
+      const factName = ruleFactName(rule.to, sourceFact.fact || 'tainted_symbol')
+      const propagated: AccessPathFact = {
+        ...sourceFact,
+        fact: factName,
+        symbol: boundParam.name,
+        accessPath: rule.to?.access_path || boundParam.name,
+        riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
+        evidence: callText,
+      }
+      addGenericFact(facts, boundParam.name, propagated)
+      const targetMap = factMapName(factName)
+      if (targetMap) addFact(facts[targetMap], boundParam.name, propagated)
+      continue
+    }
+    if (kind === 'starred_tuple_argument_propagation') {
+      const sourceSymbol = String(rule.pattern?.source_symbol || '')
+      const formalName = String(rule.pattern?.formal_parameter || '')
+      const sourceFact = sourceFactForExpression(facts, sourceSymbol)
       const bound = info?.callInfo?.boundCall?.params || []
       const boundParam = bound.find((param: any) => param?.name === formalName)
       if (!sourceFact || !boundParam?.name) continue
@@ -1148,11 +1226,18 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
     const kind = rule.pattern?.kind || ''
     const callee = rule.pattern?.callee
     if (callee && !calleeMatches(call.callee, callee)) continue
-    if (kind !== 'filesystem_sink_argument' && kind !== 'sql_sink_argument' && kind !== 'sink_argument' && kind !== 'kwargs_sink_argument') continue
+    if (kind !== 'filesystem_sink_argument' && kind !== 'sql_sink_argument' && kind !== 'sink_argument' &&
+        kind !== 'keyword_sink_argument' &&
+        kind !== 'kwargs_sink_argument' && kind !== 'receiver_sink_argument') continue
     const argIndex = Number.isInteger(rule.pattern?.argument_index) ? rule.pattern.argument_index : 0
-    const argText = call.args[argIndex] || call.args.join(', ')
+    const receiver = call.callee.includes('.') ? call.callee.split('.').slice(0, -1).join('.') : ''
+    const argText = kind === 'receiver_sink_argument'
+      ? receiver
+      : kind === 'keyword_sink_argument'
+        ? callArgsByName(callText)[String(rule.pattern?.keyword || '')] || ''
+      : call.args[argIndex] || call.args.join(', ')
     const sourceFact = kind === 'kwargs_sink_argument'
-      ? sourceFactForKwarg(facts, argText, String(rule.pattern?.mapping_key || ''))
+      ? sourceFactForKwarg(facts, argText, String(rule.pattern?.mapping_key || ''), String(rule.pattern?.mapping_variable || ''))
       : sourceFactForExpression(facts, argText)
     if (!sourceFact) continue
     const key = factKeyFromRule(rule.to, argText || call.callee)
@@ -1224,15 +1309,25 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
   const configuredArg = rule?.args?.[0]
   const argIndex = Number(configuredArg ?? 0)
   const receiver = call?.callee?.includes('.') ? call.callee.split('.').slice(0, -1).join('.') : ''
-  const sinkArgText = configuredArg === 'receiver'
+  const namedSinkArg = typeof configuredArg === 'string' && configuredArg !== 'receiver' && configuredArg !== 'this'
+    ? callArgsByName(pretty(node))[configuredArg]
+    : undefined
+  const receiverContract = currentSinkRules.some((item: any) => item.pattern?.kind === 'receiver_sink_argument')
+  const sinkArgText = configuredArg === 'receiver' || configuredArg === 'this' || receiverContract
     ? receiver
-    : call?.args?.[Number.isFinite(argIndex) ? argIndex : 0] || call?.args?.[0] || ''
+    : namedSinkArg || call?.args?.[Number.isFinite(argIndex) ? argIndex : 0] || call?.args?.[0] || ''
   const kwargsSinkRule = currentSinkRules.find((item: any) => item.pattern?.kind === 'kwargs_sink_argument')
+  const keywordSinkRule = currentSinkRules.find((item: any) => item.pattern?.kind === 'keyword_sink_argument')
   const kwargsFact = kwargsSinkRule
     ? sourceFactForKwarg(facts, sinkArgText, String(kwargsSinkRule.pattern?.mapping_key || ''), String(kwargsSinkRule.pattern?.mapping_variable || ''))
     : undefined
+  const keywordSinkFact = keywordSinkRule
+    ? sourceFactForExpression(facts, String(keywordSinkRule.from?.expr || ''))
+    : undefined
   const sinkArgRiskFact = kwargsSinkRule
     ? (sourceFactHasValidOrigin(kwargsFact, node) ? kwargsFact : undefined)
+    : keywordSinkRule
+      ? sourceFactHasValidOrigin(keywordSinkFact, node) ? keywordSinkFact : undefined
     : sourceOriginFactForSink(facts, sinkArgText, node)
   let decision: CtpcDecision
   if (facts.killGuards.length > 0) {

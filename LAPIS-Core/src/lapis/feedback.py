@@ -146,6 +146,24 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
                              "keyword": edge.get("keyword"),
                              "resolution": edge.get("resolution")},
             })
+        elif kind == "tuple_list_element":
+            result.append({"pattern": "tuple_list_element", "tuple_index": edge.get("tuple_index"),
+                           "reason": "the source value occupies this statically indexed tuple/list element",
+                           "evidence": {**evidence, "from": source_access, "to": target_access,
+                                        "tuple_variable": edge.get("tuple_variable"),
+                                        "tuple_index": edge.get("tuple_index")}})
+        elif kind == "starred_tuple_argument_to_parameter":
+            result.append({"pattern": "starred_tuple_argument_propagation",
+                           "callee": edge.get("callee"), "formal_parameter": edge.get("formal_parameter"),
+                           "reason": "the statically indexed tuple element binds to this formal through *args",
+                           "evidence": {**evidence, "from": edge.get("source_symbol") or source_access,
+                                        "to": edge.get("formal_parameter") or target_access,
+                                        "source_symbol": edge.get("source_symbol"),
+                                        "tuple_variable": edge.get("tuple_variable"),
+                                        "tuple_index": edge.get("tuple_index"),
+                                        "callee": edge.get("callee"),
+                                        "formal_parameter": edge.get("formal_parameter"),
+                                        "resolution": edge.get("resolution")}})
         elif kind == "dict_literal_key":
             result.append({"pattern": "dict_literal_key", "reason": "source-to-sink graph carries the source through a mapping key",
                            "evidence": {**evidence, "source_symbol": source_access, "target_access_path": target_access}})
@@ -191,6 +209,22 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
                            "evidence": {**evidence, "mapping_variable": edge.get("mapping_variable"),
                                         "mapping_key": str(edge.get("mapping_key") or "").strip("'\""),
                                         "callee": edge.get("callee")}})
+        elif kind == "sink_argument" and edge.get("keyword"):
+            result.append({"pattern": "keyword_sink_argument", "callee": edge.get("callee"),
+                           "keyword": edge.get("keyword"),
+                           "reason": "the declared sink consumes this source-reached keyword argument",
+                           "evidence": {**evidence, "from": source_access, "keyword": edge.get("keyword"),
+                                        "callee": edge.get("callee")}})
+        elif kind == "sink_receiver_argument":
+            result.append({"pattern": "receiver_sink_argument", "callee": edge.get("callee"),
+                           "reason": "the declared sink consumes the source-reached receiver object",
+                           "evidence": {**evidence, "receiver": edge.get("receiver"),
+                                        "callee": edge.get("callee"), "argument": "receiver"}})
+        elif kind == "sink_receiver_argument":
+            result.append({"pattern": "receiver_sink_argument", "callee": edge.get("callee"),
+                           "reason": "the declared sink consumes the source-reached receiver object",
+                           "evidence": {**evidence, "receiver": edge.get("receiver"),
+                                        "callee": edge.get("callee"), "argument": "receiver"}})
         elif kind == "dict_comprehension_key_preserved":
             if edge.get("callee") and isinstance(edge.get("argument_index"), int) and edge.get("argument_index") >= 0:
                 result.append({"pattern": "return_fact_from_argument", "callee": edge.get("callee"),

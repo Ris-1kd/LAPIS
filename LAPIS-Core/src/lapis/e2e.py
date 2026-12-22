@@ -654,9 +654,21 @@ def _normalize_ctpc_sink_contract(contract: dict[str, Any], evidence: dict[str, 
     contract.setdefault("applies_to", {})["risk_kind"] = risk_kind
     kept = []
     removed = []
+    receiver_obligations = [
+        item for item in derive_pattern_obligations(evidence, "ctpc")
+        if item.get("pattern") == "receiver_sink_argument"
+    ]
     for edge in contract.get("propagation_edges") or []:
         pattern = edge.get("pattern") or {}
         kind = str(pattern.get("kind") or "")
+        cited_evidence = edge.get("evidence") or {}
+        if kind in {"sink_argument", "kwargs_sink_argument"} and any(
+            str(cited_evidence.get("file") or "").replace("\\", "/").endswith(str((item.get("evidence") or {}).get("file") or "").replace("\\", "/"))
+            and int(cited_evidence.get("line") or 0) == int((item.get("evidence") or {}).get("line") or 0)
+            for item in receiver_obligations
+        ):
+            removed.append(str(edge.get("edge_id") or kind))
+            continue
         if kind == "percent_mapping_key" and not _percent_edge_matches_obligation(edge, evidence):
             removed.append(str(edge.get("edge_id") or kind))
             continue
@@ -1287,6 +1299,22 @@ def _has_concrete_ctpc_evidence(edge: dict[str, Any]) -> bool:
 
 def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
     """Complete an LLM CTPC with blind static access-path obligations only."""
+    graph = evidence.get("static_dataflow_graph") or {}
+    source_anchor = evidence.get("source") or {}
+    source_file = source_anchor.get("path")
+    source_edge = next((edge for edge in (graph.get("path_edges") or [])
+                        if edge.get("kind") == "source_anchor"), {})
+    source_evidence = source_edge.get("evidence") or {}
+    source_line = int(source_evidence.get("line") or source_anchor.get("line") or 0)
+    source_code = source_evidence.get("code") or source_anchor.get("expr")
+    if graph.get("path_found") and source_file and source_line > 0:
+        contract["source_origin"] = {
+            "file": str(Path(str(source_file)).resolve()),
+            "line": source_line,
+            "symbol": str(source_anchor.get("symbol") or ""),
+            "evidence": str(source_code or ""),
+            "graph_source_node": graph.get("source_node"),
+        }
     original_edges = contract.get("propagation_edges") or []
     edges = [edge for edge in original_edges if isinstance(edge, dict) and _has_concrete_ctpc_evidence(edge)]
     dropped_edge_count = len(original_edges) - len(edges)
@@ -1448,6 +1476,41 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
                 "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
                 "description": "A source-reached receiver is bound to the statically resolved method receiver parameter.",
             })
+        elif kind == "starred_tuple_argument_propagation":
+            callee = str(observed.get("callee") or "")
+            source_symbol = str(observed.get("source_symbol") or observed.get("from") or "")
+            formal = str(observed.get("formal_parameter") or observed.get("to") or "")
+            if not callee or not source_symbol or not formal:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-starred-tuple-{observed.get('line')}-{observed.get('tuple_index')}",
+                "event": "function_call",
+                "pattern": {"kind": "starred_tuple_argument_propagation", "callee": callee,
+                            "tuple_variable": observed.get("tuple_variable"),
+                            "tuple_index": observed.get("tuple_index"), "source_symbol": source_symbol,
+                            "formal_parameter": formal},
+                "from": {"fact": "tainted_symbol", "expr": source_symbol},
+                "to": {"fact": "tainted_symbol", "expr": formal, "access_path": formal,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "The source fact in this tuple element binds to the statically indexed *args formal.",
+            })
+        elif kind == "tuple_list_element":
+            source_symbol = str(observed.get("from") or "")
+            target_access = str(observed.get("to") or "")
+            if not source_symbol or not target_access:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-tuple-element-{observed.get('line')}-{observed.get('tuple_index')}",
+                "event": "assignment",
+                "pattern": {"kind": "tuple_list_element", "tuple_variable": observed.get("tuple_variable"),
+                            "tuple_index": observed.get("tuple_index")},
+                "from": {"fact": "tainted_symbol", "expr": source_symbol},
+                "to": {"fact": "tainted_symbol", "expr": target_access, "access_path": target_access,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "The source fact is stored in this statically indexed tuple/list element.",
+            })
         elif kind == "direct_assignment":
             source_symbol = str(observed.get("from") or "")
             target = str(observed.get("to") or "")
@@ -1546,6 +1609,39 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
                        "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
                 "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
                 "description": "The source-bearing mapping entry is expanded into the declared sink call as a keyword argument.",
+            })
+        elif kind == "keyword_sink_argument":
+            callee = str(observed.get("callee") or "")
+            keyword = str(observed.get("keyword") or "")
+            source_symbol = str(observed.get("from") or "")
+            if not callee or not keyword or not source_symbol:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-keyword-sink-{observed.get('line')}-{keyword}",
+                "event": "sink",
+                "pattern": {"kind": "keyword_sink_argument", "callee": callee, "keyword": keyword,
+                            "virtual_final_sink": callee},
+                "from": {"fact": "tainted_symbol", "expr": source_symbol},
+                "to": {"fact": "sink_reached_value", "expr": source_symbol, "access_path": source_symbol,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "The source-reached keyword value is consumed by the exact configured sink call.",
+            })
+        elif kind == "receiver_sink_argument":
+            receiver = str(observed.get("receiver") or "")
+            callee = str(observed.get("callee") or "")
+            if not receiver or not callee:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-receiver-sink-{observed.get('line')}-{receiver}",
+                "event": "sink",
+                "pattern": {"kind": "receiver_sink_argument", "callee": callee,
+                            "argument_index": "receiver", "virtual_final_sink": callee},
+                "from": {"fact": "tainted_symbol", "expr": receiver},
+                "to": {"fact": "sink_reached_value", "expr": receiver, "access_path": receiver,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "The source-reached receiver is the configured final sink value at this exact callsite.",
             })
         elif kind == "return_fact_from_argument":
             callee = str(obligation.get("callee") or "")
@@ -1728,6 +1824,8 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
         "mapping_key_keyword_to_parameter": "keyword_argument_propagation",
         "kwargs_mapping_value_to_parameter": "kwargs_mapping_value_to_parameter",
         "receiver_argument_to_parameter": "receiver_argument_propagation",
+        "starred_tuple_argument_to_parameter": "starred_tuple_argument_propagation",
+        "tuple_list_element": "tuple_list_element",
         "dict_literal_key": "dict_literal_key",
         "dict_literal_value": "dict_literal_value",
         "dict_item_value": "dict_item_value",
@@ -1742,6 +1840,7 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
         "return_sql_structure_to_assignment": "return_fact_from_argument",
         "percent_mapping_key": "percent_mapping_key",
         "kwargs_mapping_value_to_sink": "kwargs_sink_argument",
+        "sink_receiver_argument": "receiver_sink_argument",
         "call_return_to_assignment": "return_fact_from_argument",
         "return_mapping_key_to_assignment": "return_fact_from_argument",
         "return_sql_structure_to_assignment": "return_fact_from_argument",
@@ -1785,13 +1884,19 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
                     continue
                 if str(pattern.get("formal_parameter") or "") != str(path_edge.get("formal_parameter") or ""):
                     continue
-                if str(pattern.get("formal_parameter") or "") != str(path_edge.get("formal_parameter") or ""):
-                    continue
             if kind == "kwargs_mapping_value_to_parameter":
                 if str(pattern.get("mapping_variable") or "") != str(path_edge.get("mapping_variable") or ""):
                     continue
+                if str(pattern.get("mapping_key") or "").strip("'\"") != str(path_edge.get("mapping_key") or "").strip("'\""):
+                    continue
+                if str(pattern.get("formal_parameter") or "") != str(path_edge.get("formal_parameter") or ""):
+                    continue
+                if str(pattern.get("callee") or "").split(".")[-1] != str(path_edge.get("callee") or ""):
+                    continue
             if kind in {"dict_item_value", "dict_item_key"}:
                 if str(pattern.get("mapping_variable") or "") != str(path_edge.get("mapping_variable") or ""):
+                    continue
+                if str(pattern.get("mapping_key") or "").strip("'\"") != str(path_edge.get("mapping_key") or "").strip("'\""):
                     continue
             if kind == "assignment" and (
                 str(pattern.get("kind") or "") != "direct_assignment"
@@ -1801,15 +1906,9 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
                 continue
             if kind in {"mapping_key_alias", "mapping_value_alias"} and str(pattern.get("kind") or "") != kind:
                 continue
-                if str(pattern.get("mapping_key") or "").strip("'\"") != str(path_edge.get("mapping_key") or "").strip("'\""):
-                    continue
-                if str(pattern.get("mapping_key") or "").strip("'\"") != str(path_edge.get("mapping_key") or "").strip("'\""):
-                    continue
-                if str(pattern.get("formal_parameter") or "") != str(path_edge.get("formal_parameter") or ""):
-                    continue
-                if str(pattern.get("callee") or "").split(".")[-1] != str(path_edge.get("callee") or ""):
-                    continue
             if kind == "kwargs_mapping_value_to_sink" and str(pattern.get("mapping_key") or "").strip("'\"") != str(path_edge.get("mapping_key") or "").strip("'\""):
+                continue
+            if kind == "sink_receiver_argument" and str(pattern.get("argument_index") or "") != "receiver":
                 continue
             if kind in {"call_return_to_assignment", "return_mapping_key_to_assignment", "return_sql_structure_to_assignment",
                         "dict_comprehension_key_preserved", "return_value", "return_sql_structure_value"}:
@@ -1870,10 +1969,19 @@ def _validate_closed_loop(
     trace_report: dict[str, Any] | None = None
     if trace_path.exists():
         dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
+        expected_source = dict(inference_case.get("source") or {})
+        source_anchor_edge = next((edge for edge in ((static_dataflow_graph or {}).get("path_edges") or [])
+                                   if edge.get("kind") == "source_anchor"), {})
+        graph_source_evidence = source_anchor_edge.get("evidence") or {}
+        if graph_source_evidence.get("file") and int(graph_source_evidence.get("line") or 0) > 0:
+            expected_source["file"] = graph_source_evidence["file"]
+            expected_source["line"] = int(graph_source_evidence["line"])
+            if graph_source_evidence.get("code"):
+                expected_source["expr"] = graph_source_evidence["code"]
         trace_report = validate_finding_trace(
             trace_path,
             dataset_dir,
-            expected_source=inference_case.get("source"),
+            expected_source=expected_source,
             expected_sink=inference_case.get("sink"),
         )
         trace_out = out_dir / "trace_validation.json"

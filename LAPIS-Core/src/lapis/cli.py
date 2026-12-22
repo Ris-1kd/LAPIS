@@ -528,6 +528,22 @@ def _build_static_dataflow_graph(
     # Local assignments and mapping element writes.
     for record in scoped.get("assignments") or []:
         code = str(record.get("expr") or "")
+        if record.get("context_manager"):
+            try:
+                factory = ast.parse(code, mode="eval").body
+            except SyntaxError:
+                continue
+            if not isinstance(factory, ast.Call):
+                continue
+            function, file, line = str(record.get("function") or ""), str(record.get("file") or ""), int(record.get("line") or 0)
+            targets = [str(item) for item in (record.get("targets") or [])]
+            for target in targets:
+                for actual in [*factory.args, *(keyword.value for keyword in factory.keywords)]:
+                    for name in sorted(_names_in(actual)):
+                        add_edge("assignment", file, function, line, code,
+                                 name, target, "value", "value", callee=_call_name(factory.func), receiver=target,
+                                 resolution="unique", transfer_operator="context_manager_factory_result")
+            continue
         try:
             parsed = ast.parse(code)
         except SyntaxError:
@@ -539,6 +555,14 @@ def _build_static_dataflow_graph(
         targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
         function, file, line = str(record.get("function") or ""), str(record.get("file") or ""), int(record.get("line") or 0)
         target_texts = [_segment(code, target) for target in targets]
+        if isinstance(value, (ast.Tuple, ast.List)) and len(targets) == 1 and isinstance(targets[0], ast.Name):
+            tuple_target = target_texts[0]
+            for index, element in enumerate(value.elts):
+                for source_name in sorted(_names_in(element)):
+                    add_edge("tuple_list_element", file, function, line, code,
+                             source_name, f"{tuple_target}[{index}]", "value", "tuple_value",
+                             tuple_variable=tuple_target, tuple_index=index)
+            continue
         for target_node in targets:
             if not isinstance(target_node, ast.Subscript):
                 continue
@@ -657,7 +681,46 @@ def _build_static_dataflow_graph(
             continue
         for target in targets:
             params = [str(param) for param in (target.get("args") or [])]
-            receiver_offset = 1 if isinstance(parsed.func, ast.Attribute) and target.get("owner_class") else 0
+            target_params = [str(param) for param in (target.get("args") or [])]
+            first_is_receiver = bool(target_params and target_params[0] in {"self", "cls", "this"})
+            owner_class = str(target.get("owner_class") or "")
+            qualified_class_call = bool(owner_class and _call_name(parsed.func).split(".", 1)[0] == owner_class)
+            receiver_offset = 1 if (isinstance(parsed.func, ast.Attribute) and owner_class
+                                    and first_is_receiver and not qualified_class_call) else 0
+            for index, actual in enumerate(parsed.args):
+                if not isinstance(actual, ast.Starred):
+                    continue
+                starred_name = _segment(code, actual.value)
+                tuple_assignment = next((item for item in sorted(scoped.get("assignments") or [],
+                                                                  key=lambda candidate: int(candidate.get("line") or 0), reverse=True)
+                                         if item.get("file") == call.get("file")
+                                         and item.get("function") == call.get("function")
+                                         and int(item.get("line") or 0) < int(call.get("line") or 0)
+                                         and starred_name in {str(target).strip() for target in (item.get("targets") or [])}), None)
+                if not tuple_assignment:
+                    continue
+                try:
+                    tuple_stmt = ast.parse(str(tuple_assignment.get("expr") or "")).body[0]
+                    tuple_value = tuple_stmt.value if isinstance(tuple_stmt, ast.Assign) else None
+                except (SyntaxError, IndexError):
+                    tuple_value = None
+                if not isinstance(tuple_value, (ast.Tuple, ast.List)):
+                    continue
+                for tuple_index, element in enumerate(tuple_value.elts):
+                    formal_index = tuple_index + receiver_offset
+                    if formal_index >= len(params):
+                        continue
+                    for source_name in sorted(_names_in(element)):
+                        add_cross_edge("starred_tuple_argument_to_parameter",
+                                       str(call.get("file") or ""), str(call.get("function") or ""),
+                                       str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                                       int(call.get("line") or 0), str(call.get("expr") or ""),
+                                       f"{starred_name}[{tuple_index}]", params[formal_index],
+                                       "tuple_value", "value", callee=name, tuple_variable=starred_name,
+                                       tuple_index=tuple_index, source_symbol=_segment(str(tuple_assignment.get("expr") or ""), element),
+                                       formal_parameter=params[formal_index],
+                                       resolution="unique" if len(targets) == 1 else "ambiguous")
+                continue
             if receiver_offset and params and params[0] in {"self", "cls", "this"}:
                 receiver_expr = parsed.func.value if isinstance(parsed.func, ast.Attribute) else None
                 for receiver_name in sorted(_names_in(receiver_expr)) if receiver_expr is not None else []:
@@ -668,6 +731,8 @@ def _build_static_dataflow_graph(
                                    formal_parameter=params[0],
                                    resolution="unique" if len(targets) == 1 else "ambiguous")
             for index, actual in enumerate(parsed.args):
+                if isinstance(actual, ast.Starred):
+                    continue
                 formal_index = index + receiver_offset
                 if formal_index >= len(params):
                     continue
@@ -846,6 +911,36 @@ def _build_static_dataflow_graph(
         if item.get("file") == source.get("file") and int(item.get("line") or 0) == int(source.get("line") or 0)
     ), None)
     source_function = str((source_assignment or {}).get("function") or "")
+    if not source_function:
+        enclosing = [
+            item for item in functions
+            if item.get("file") == source.get("file")
+            and int(item.get("line") or 0) <= int(source.get("line") or 0)
+            <= int(item.get("end_line") or item.get("line") or 0)
+        ]
+        if enclosing:
+            source_function = str(min(
+                enclosing,
+                key=lambda item: int(item.get("end_line") or item.get("line") or 0) - int(item.get("line") or 0),
+            ).get("name") or "")
+    source_anchor_line = int(source.get("line") or 0)
+    source_anchor_expr = source.get("expr")
+    if not source_assignment and source_function:
+        source_function_record = next((item for item in functions
+                                       if item.get("file") == source.get("file")
+                                       and item.get("name") == source_function), {})
+        source_symbol = str(source.get("symbol") or "")
+        formal_names = {str(item) for item in (source_function_record.get("args") or [])}
+        if source_symbol and source_symbol not in formal_names:
+            first_binding = next((item for item in sorted(scoped.get("assignments") or [],
+                                                          key=lambda candidate: int(candidate.get("line") or 0))
+                                  if item.get("file") == source.get("file")
+                                  and item.get("function") == source_function
+                                  and int(item.get("line") or 0) >= source_anchor_line
+                                  and source_symbol in {str(target).strip() for target in (item.get("targets") or [])}), None)
+            if first_binding:
+                source_anchor_line = int(first_binding.get("line") or source_anchor_line)
+                source_anchor_expr = first_binding.get("expr") or source_anchor_expr
     source_node = node_id(str(source.get("file") or ""), source_function,
                           str(source.get("symbol") or "source"), "source")
     source_value_node = node_id(str(source.get("file") or ""), source_function,
@@ -853,7 +948,7 @@ def _build_static_dataflow_graph(
     edges.append({
         "edge_id": f"dfg-{len(edges):04d}-source-anchor", "kind": "source_anchor",
         "from": source_node, "to": source_value_node,
-        "evidence": {"file": source.get("file"), "line": source.get("line"), "code": source.get("expr")},
+        "evidence": {"file": source.get("file"), "line": source_anchor_line, "code": source_anchor_expr},
     })
     sink_anchor = next((
         item for item in (sink_backward.get("observations") or [])
@@ -868,27 +963,49 @@ def _build_static_dataflow_graph(
     sink_expr = str(sink.get("expr") or "")
     try:
         parsed_sink = ast.parse(sink_expr)
-        sink_call = next((child for child in ast.walk(parsed_sink) if isinstance(child, ast.Call)), None)
     except SyntaxError:
-        sink_call = None
-    if sink_call and sink_call.keywords:
-        for keyword in sink_call.keywords:
-            if keyword.arg is not None:
-                continue
-            mapping = _segment(sink_expr, keyword.value)
-            mapping_entries = [
-                edge for edge in edges
-                if edge.get("kind") in {"dict_literal_value", "dict_item_value"}
-                and nodes.get(str(edge.get("to") or ""), {}).get("function") == sink_function
-                and nodes.get(str(edge.get("to") or ""), {}).get("access_path", "").startswith(f"{mapping}[")
-            ]
-            for entry in mapping_entries:
-                edges.append({"edge_id": f"dfg-{len(edges):04d}-kwargs-to-sink", "kind": "kwargs_mapping_value_to_sink",
-                              "from": entry["to"], "to": sink_node,
-                              "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
-                              "mapping_variable": mapping, "mapping_key": entry.get("mapping_key"),
-                              "callee": sink.get("callee"), "argument": "**kwargs"})
-    elif sink_call:
+        try:
+            # Frozen sink anchors can be statement fragments such as ``if
+            # path.is_file():`` or ``with open(path) as f:`` without their
+            # bodies. Add a syntax-only body so calls in the anchor remain
+            # available to the AST graph.
+            parsed_sink = ast.parse(sink_expr + "\n    pass")
+        except SyntaxError:
+            parsed_sink = None
+    sink_calls = [child for child in ast.walk(parsed_sink) if isinstance(child, ast.Call)] if parsed_sink else []
+    expected_sink_name = str(sink.get("callee") or "").split(".")[-1]
+    sink_call = next((child for child in sink_calls if _call_name(child.func).split(".")[-1] == expected_sink_name),
+                     sink_calls[0] if sink_calls else None)
+    if sink_call is None:
+        # Frozen endpoint metadata may anchor the containing control-flow
+        # header (``elif ...``) or an abbreviated call prefix. Recover the
+        # concrete call from the scoped AST evidence at the same source site.
+        wanted = str(sink.get("callee") or "").split(".")[-1]
+        nearby = [item for item in (scoped.get("calls") or [])
+                  if item.get("file") == sink.get("file")
+                  and str(item.get("callee") or "").split(".")[-1] == wanted
+                  and abs(int(item.get("line") or 0) - int(sink.get("line") or 0)) <= 6]
+        if nearby:
+            recovered = min(nearby, key=lambda item: abs(int(item.get("line") or 0) - int(sink.get("line") or 0)))
+            try:
+                recovered_ast = ast.parse(str(recovered.get("expr") or ""), mode="eval").body
+            except SyntaxError:
+                recovered_ast = None
+            if isinstance(recovered_ast, ast.Call):
+                sink_call = recovered_ast
+                sink_expr = str(recovered.get("expr") or sink_expr)
+    if sink_call:
+        # A sink may combine a receiver, positional arguments and keyword
+        # arguments. Process each independently; previously the presence of
+        # any keyword argument skipped receiver/positional evidence entirely.
+        receiver_expr = _segment(sink_expr, sink_call.func.value) if isinstance(sink_call.func, ast.Attribute) else ""
+        declared_argument = str(sink.get("argument") or sink.get("symbol") or "")
+        if receiver_expr and declared_argument and receiver_expr == declared_argument:
+            receiver_node = node_id(str(sink.get("file") or ""), sink_function, receiver_expr, "value")
+            edges.append({"edge_id": f"dfg-{len(edges):04d}-sink-receiver", "kind": "sink_receiver_argument",
+                          "from": receiver_node, "to": sink_node,
+                          "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
+                          "receiver": receiver_expr, "callee": sink.get("callee")})
         for arg in sink_call.args:
             for name in sorted(_names_in(arg)):
                 local = node_id(str(sink.get("file") or ""), sink_function, name, "value")
@@ -901,6 +1018,41 @@ def _build_static_dataflow_graph(
                               "from": sql_value, "to": sink_node,
                               "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
                               "argument_index": sink_call.args.index(arg), "fact_kind": "sql_structure_value"})
+        for keyword in sink_call.keywords:
+            mapping = _segment(sink_expr, keyword.value)
+            if keyword.arg is None:
+                # **mapping forwards each value to a callee keyword parameter.
+                # Keep the mapping fact explicit even when entries are dynamic
+                # or were built in another function.
+                matching_entries = [
+                    edge for edge in edges
+                    if edge.get("kind") in {"dict_literal_value", "dict_item_value", "kwargs_mapping_value_to_parameter"}
+                    and nodes.get(str(edge.get("to") or ""), {}).get("function") == sink_function
+                    and (nodes.get(str(edge.get("to") or ""), {}).get("access_path", "").startswith(f"{mapping}[")
+                         or str(edge.get("mapping_variable") or "") == mapping)
+                ]
+                if matching_entries:
+                    for entry in matching_entries:
+                        edges.append({"edge_id": f"dfg-{len(edges):04d}-kwargs-to-sink", "kind": "kwargs_mapping_value_to_sink",
+                                      "from": entry["to"], "to": sink_node,
+                                      "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
+                                      "mapping_variable": mapping, "mapping_key": entry.get("mapping_key"),
+                                      "callee": sink.get("callee"), "argument": "**kwargs"})
+                else:
+                    mapping_node = node_id(str(sink.get("file") or ""), sink_function,
+                                           mapping, "value")
+                    edges.append({"edge_id": f"dfg-{len(edges):04d}-kwargs-to-sink", "kind": "kwargs_mapping_value_to_sink",
+                                  "from": mapping_node, "to": sink_node,
+                                  "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
+                                  "mapping_variable": mapping, "mapping_key": "*",
+                                  "callee": sink.get("callee"), "argument": "**kwargs"})
+            elif keyword.arg == str(sink.get("argument") or ""):
+                for name in sorted(_names_in(keyword.value)):
+                    local = node_id(str(sink.get("file") or ""), sink_function, name, "value")
+                    edges.append({"edge_id": f"dfg-{len(edges):04d}-sink-keyword", "kind": "sink_argument",
+                                  "from": local, "to": sink_node,
+                                  "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
+                              "keyword": keyword.arg, "callee": sink.get("callee")})
 
     adjacency: dict[str, list[dict[str, Any]]] = {}
     for edge in edges:
@@ -1674,6 +1826,7 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                 "name": func.name,
                 "file": scoped_file(path),
                 "line": func.lineno,
+                "end_line": getattr(func, "end_lineno", func.lineno) or func.lineno,
                 "args": [arg.arg for arg in func.args.args],
                 "owner_class": class_owners.get(id(func)),
             }
@@ -1698,6 +1851,18 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                         dict_comprehensions.append({**record, "generators": generators})
                     if isinstance(node.value, ast.BinOp) and isinstance(node.value.op, ast.Mod):
                         percent_operations.append(record)
+                elif isinstance(node, (ast.With, ast.AsyncWith)):
+                    for item in node.items:
+                        if item.optional_vars is None or not isinstance(item.context_expr, ast.Call):
+                            continue
+                        assignments.append({
+                            "function": func.name,
+                            "file": scoped_file(path),
+                            "line": int(getattr(item.context_expr, "lineno", node.lineno) or node.lineno),
+                            "targets": [_segment(text, item.optional_vars)],
+                            "expr": _segment(text, item.context_expr),
+                            "context_manager": True,
+                        })
                 elif isinstance(node, ast.Return):
                     expr = _segment(text, node)
                     record = {
