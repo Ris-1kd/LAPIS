@@ -241,6 +241,17 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
         elif kind in {"return_value", "return_sql_structure_value", "call_return_to_assignment",
                       "return_mapping_key_to_assignment", "return_sql_structure_to_assignment"}:
             return_site = edge.get("return_site") or (evidence if kind in {"return_value", "return_sql_structure_value"} else {})
+            if kind == "call_return_to_assignment" and return_site.get("source_access"):
+                result.append({
+                    "pattern": "static_evidence_transfer", "event": "assignment",
+                    "operator": "call_return_from_local",
+                    "reason": "the returned local value is statically bound to this caller assignment",
+                    "evidence": {**evidence, "from": return_site.get("source_access"),
+                                 "to": target_access, "source_symbol": return_site.get("source_access"),
+                                 "target_access_path": target_access, "operator": "call_return_from_local",
+                                 "return_site": return_site, "callee": edge.get("callee")},
+                })
+                continue
             fact_name = "mapping_key" if kind == "return_mapping_key_to_assignment" else (
                 "sql_structure_value" if kind in {"return_sql_structure_value", "return_sql_structure_to_assignment"}
                 else "tainted_symbol"
@@ -264,12 +275,54 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
                            "evidence": {**evidence, "targets": [target_access],
                                         "mapping_variables": edge.get("mapping_variables") or [],
                                         "returned_by": edge.get("returned_by")}})
+        elif kind in {
+            "tuple_unpack_assignment", "inline_mapping_iteration_value", "inline_mapping_iteration_key",
+            "mapping_iteration_value", "mapping_iteration_key", "iterable_item", "iterable_tuple_item",
+            "iterable_item_field", "mapping_value_to_container_values", "generator_yield_value",
+            "generator_yield_tuple_item", "generator_yield_mapping_value", "generator_yield_mapping_values",
+            "generator_yield_to_assignment", "callback_generator_result_to_assignment",
+            "iterable_argument_to_parameter", "callback_argument_to_parameter", "file_content_to_execution",
+            "dict_item_read", "dict_item_read_wildcard", "closure_capture",
+            "dict_constructor_argument_values",
+            "object_field_store", "object_field_load", "constructor_field_to_assignment",
+            "attribute_read_assignment",
+            "mapping_lookup_return",
+            "tuple_item_to_container",
+            "sequence_item_to_container", "collection_container_to_element",
+            "collection_comprehension_element", "collection_pop_return",
+            "mapping_value_argument_to_parameter", "kwargs_mapping_argument_to_parameter",
+            "kwargs_mapping_key_argument_to_parameter",
+        }:
+            result.append({
+                "pattern": "static_evidence_transfer",
+                "event": "sink" if kind == "file_content_to_execution" else (
+                    "function_call" if kind in {"iterable_argument_to_parameter", "callback_argument_to_parameter", "closure_capture", "object_field_load",
+                                                  "mapping_value_argument_to_parameter", "kwargs_mapping_argument_to_parameter",
+                                                  "kwargs_mapping_key_argument_to_parameter"}
+                    else "assignment"
+                ),
+                "operator": kind,
+                "reason": "this transfer is justified by the concrete source-located AST edges in the sliced path",
+                "evidence": {**evidence,
+                             "from": edge.get("source_symbol") or source_access,
+                             "to": target_access,
+                             "operator": kind,
+                             "source_symbol": edge.get("source_symbol") or source_access,
+                             "target_access_path": target_access,
+                             "formal_parameter": edge.get("formal_parameter"),
+                             "callee": edge.get("callee"),
+                             "callback": edge.get("callback"),
+                             "file_path": edge.get("file_path"),
+                             "write_line": edge.get("write_line"),
+                             "write_code": edge.get("write_code")},
+            })
     deduplicated = []
     seen: set[tuple[Any, ...]] = set()
     for item in result:
         evidence = item.get("evidence") or {}
         key = (item.get("pattern"), item.get("callee"), item.get("argument_index"),
-               item.get("from_fact"), evidence.get("file"), evidence.get("line"))
+               item.get("from_fact"), item.get("operator"), evidence.get("from"), evidence.get("to"),
+               evidence.get("file"), evidence.get("line"))
         if key in seen:
             continue
         seen.add(key)

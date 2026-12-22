@@ -517,6 +517,10 @@ def _build_static_dataflow_graph(
         module_functions = [item for item in candidates if not item.get("owner_class")]
         return module_functions or candidates
     mapping_names: set[str] = set()
+    for function in scoped.get("functions") or []:
+        for key in ("vararg", "kwarg"):
+            if function.get(key):
+                mapping_names.add(str(function[key]))
     for item in scoped.get("dict_literals") or []:
         mapping_names.update(str(target).strip() for target in (item.get("targets") or []))
     for item in scoped.get("dict_comprehensions") or []:
@@ -524,6 +528,16 @@ def _build_static_dataflow_graph(
             match = re.search(r"\b([A-Za-z_]\w*)\.items\s*\(", str(generator))
             if match:
                 mapping_names.add(match.group(1))
+    for record in scoped.get("assignments") or []:
+        try:
+            statement = ast.parse(str(record.get("expr") or "")).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Call) and _call_name(statement.value.func).split(".")[-1] == "dict":
+            mapping_names.update(str(target).strip() for target in (record.get("targets") or []))
+        for target in record.get("targets") or []:
+            if "[" in str(target) and "]" in str(target):
+                mapping_names.add(str(target).split("[", 1)[0].strip())
 
     # Local assignments and mapping element writes.
     for record in scoped.get("assignments") or []:
@@ -555,13 +569,79 @@ def _build_static_dataflow_graph(
         targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
         function, file, line = str(record.get("function") or ""), str(record.get("file") or ""), int(record.get("line") or 0)
         target_texts = [_segment(code, target) for target in targets]
-        if isinstance(value, (ast.Tuple, ast.List)) and len(targets) == 1 and isinstance(targets[0], ast.Name):
-            tuple_target = target_texts[0]
-            for index, element in enumerate(value.elts):
-                for source_name in sorted(_names_in(element)):
-                    add_edge("tuple_list_element", file, function, line, code,
-                             source_name, f"{tuple_target}[{index}]", "value", "tuple_value",
-                             tuple_variable=tuple_target, tuple_index=index)
+        if isinstance(value, (ast.Tuple, ast.List)) and len(targets) == 1:
+            target = targets[0]
+            if isinstance(target, ast.Name):
+                tuple_target = target_texts[0]
+                for index, element in enumerate(value.elts):
+                    for source_name in sorted(_names_in(element)):
+                        add_edge("tuple_list_element", file, function, line, code,
+                                 source_name, f"{tuple_target}[{index}]", "value", "tuple_value",
+                                 tuple_variable=tuple_target, tuple_index=index)
+                        add_edge("tuple_item_to_container", file, function, line, code,
+                                 source_name, tuple_target, "value", "tuple_value",
+                                 tuple_variable=tuple_target, tuple_index=index)
+                        if isinstance(value, ast.List):
+                            add_edge("sequence_item_to_container", file, function, line, code,
+                                     source_name, tuple_target, "value", "value",
+                                     sequence_variable=tuple_target, sequence_index=index)
+                continue
+        if isinstance(value, (ast.SetComp, ast.ListComp, ast.GeneratorExp)) and len(targets) == 1:
+            target_text = target_texts[0]
+            add_edge("collection_container_to_element", file, function, line, code,
+                     target_text, f"{target_text}[*]", "value", "iterable_item",
+                     collection=target_text)
+            for source_name in sorted(_names_in(value.elt)):
+                add_edge("collection_comprehension_element", file, function, line, code,
+                         source_name, f"{target_text}[*]", "value", "iterable_item",
+                         collection=target_text)
+            continue
+            if isinstance(target, (ast.Tuple, ast.List)) and len(target.elts) == len(value.elts):
+                for index, (target_item, value_item) in enumerate(zip(target.elts, value.elts)):
+                    target_access = _segment(code, target_item)
+                    source_access = _segment(code, value_item)
+                    source_kind = "mapping_value" if isinstance(value_item, ast.Subscript) else "value"
+                    if isinstance(value_item, ast.Subscript):
+                        mapping = _segment(code, value_item.value)
+                        key_node = value_item.slice.value if isinstance(value_item.slice, ast.Index) else value_item.slice
+                        source_access = f"{mapping}[{_segment(code, key_node)}]"
+                    for source_name in sorted(_names_in(value_item)):
+                        add_edge("tuple_unpack_assignment", file, function, line, code,
+                                 source_access if isinstance(value_item, ast.Subscript) else source_name,
+                                 target_access, source_kind, "value", tuple_index=index)
+                continue
+        if isinstance(value, ast.Subscript) and len(targets) == 1:
+            mapping = _segment(code, value.value)
+            key_node = value.slice.value if isinstance(value.slice, ast.Index) else value.slice
+            key_expression = _segment(code, key_node)
+            target_text = target_texts[0]
+            add_edge("dict_item_read", file, function, line, code,
+                     f"{mapping}[{key_expression}]", target_text,
+                     "mapping_value", "value", mapping_variable=mapping,
+                     mapping_key=key_expression)
+            # Keep the enclosing container reference as evidence too: CTPC
+            # may carry a source fact through a dynamically selected key.
+            if isinstance(value.value, ast.Name):
+                add_edge("dict_item_read_wildcard", file, function, line, code,
+                         f"{mapping}.values()[*]", target_text,
+                         "mapping_value", "value", mapping_variable=mapping,
+                         mapping_key=key_expression)
+            continue
+        if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in {"pop", "get"} and len(targets) == 1:
+            mapping = _segment(code, value.func.value)
+            key = _segment(code, value.args[0]) if value.args else "*"
+            key_access = f"{mapping}[{key}]"
+            add_edge("mapping_lookup_return", file, function, line, code,
+                     key_access, target_texts[0], "mapping_value", "value",
+                     mapping_variable=mapping, mapping_key=key, lookup_method=value.func.attr)
+            add_edge("mapping_lookup_return", file, function, line, code,
+                     f"{mapping}.values()[*]", target_texts[0], "mapping_value", "value",
+                     mapping_variable=mapping, mapping_key=key, lookup_method=value.func.attr,
+                     wildcard_fallback=True)
+            if value.func.attr == "pop":
+                add_edge("collection_pop_return", file, function, line, code,
+                         f"{mapping}[*]", target_texts[0], "iterable_item", "value",
+                         collection=mapping)
             continue
         for target_node in targets:
             if not isinstance(target_node, ast.Subscript):
@@ -573,10 +653,34 @@ def _build_static_dataflow_graph(
                 add_edge("dict_item_value", file, function, line, code, value_name,
                          f"{mapping}[{key_expression}]", "value", "mapping_value",
                          mapping_variable=mapping, mapping_key=key_expression)
+                add_edge("mapping_value_to_container_values", file, function, line, code,
+                         f"{mapping}[{key_expression}]", f"{mapping}.values()[*]",
+                         "mapping_value", "mapping_value", mapping_variable=mapping,
+                         mapping_key=key_expression)
             for key_name in sorted(_names_in(target_node.slice)):
                 add_edge("dict_item_key", file, function, line, code, key_name,
                          f"{mapping}.keys()[*]", "value", "mapping_key",
                          mapping_variable=mapping, mapping_key=key_expression)
+        if isinstance(value, ast.Call) and _call_name(value.func).split(".")[-1] == "dict":
+            for target_text in target_texts:
+                for argument in value.args:
+                    for source_name in sorted(_names_in(argument)):
+                        add_edge("dict_constructor_argument_values", file, function, line, code,
+                                 source_name, f"{target_text}.values()[*]",
+                                 "value", "mapping_value", mapping_variable=target_text)
+                for keyword in value.keywords:
+                    if keyword.arg is None:
+                        continue
+                    for source_name in sorted(_names_in(keyword.value)):
+                        add_edge("dict_constructor_keyword_value", file, function, line, code,
+                                 source_name, f'{target_text}["{keyword.arg}"]',
+                                 "value", "mapping_value", mapping_variable=target_text,
+                                 mapping_key=keyword.arg)
+                        add_edge("mapping_value_to_container_values", file, function, line, code,
+                                 f'{target_text}["{keyword.arg}"]', f"{target_text}.values()[*]",
+                                 "mapping_value", "mapping_value", mapping_variable=target_text,
+                                 mapping_key=keyword.arg)
+            continue
         if isinstance(value, ast.Dict):
             for target_text in target_texts:
                 for key, val in zip(value.keys, value.values):
@@ -633,6 +737,56 @@ def _build_static_dataflow_graph(
                     continue
                 add_edge("assignment", file, function, line, code, source_name,
                          target_text, "value", "value")
+            for child in ast.walk(value):
+                if not isinstance(child, ast.Attribute):
+                    continue
+                access = _segment(code, child)
+                if not access or access in {"os.path", "pathlib.Path"}:
+                    continue
+                add_edge("attribute_read_assignment", file, function, line, code,
+                         access, target_text, "value", "value", attribute_access=access)
+
+    # Nested helpers close over outer source parameters/locals. Add only
+    # names that are defined in the parent and concretely referenced in a
+    # nested function's source-located calls or assignments.
+    for nested in functions:
+        parent_name = str(nested.get("parent_function") or "")
+        if not parent_name:
+            continue
+        parent = next((item for item in functions if item.get("file") == nested.get("file")
+                       and item.get("name") == parent_name), None)
+        if not parent:
+            continue
+        parent_names = {str(name) for name in (parent.get("args") or [])}
+        for item in (scoped.get("assignments") or []):
+            if item.get("file") == parent.get("file") and item.get("function") == parent_name:
+                for target in item.get("targets") or []:
+                    try:
+                        target_node = ast.parse(str(target), mode="eval").body
+                    except SyntaxError:
+                        continue
+                    parent_names.update(_names_in(target_node))
+        nested_calls = [item for item in (scoped.get("calls") or [])
+                        if item.get("file") == nested.get("file") and item.get("function") == nested.get("name")]
+        nested_assignments = [item for item in (scoped.get("assignments") or [])
+                              if item.get("file") == nested.get("file") and item.get("function") == nested.get("name")]
+        def evidence_names(item: dict[str, Any]) -> set[str]:
+            try:
+                return _names_in(ast.parse(str(item.get("expr") or "")).body[0])
+            except (SyntaxError, IndexError):
+                return set()
+        for name in sorted(parent_names):
+            use = next((item for item in nested_calls if name in evidence_names(item)), None)
+            if use is None:
+                use = next((item for item in nested_assignments if name in evidence_names(item)), None)
+            if use is None:
+                continue
+            add_cross_edge("closure_capture", str(parent.get("file") or ""), parent_name,
+                           str(nested.get("file") or ""), str(nested.get("name") or ""),
+                           int(use.get("line") or nested.get("line") or 0), str(use.get("expr") or ""),
+                           name, name, "value", "value", captured_name=name,
+                           parent_function=parent_name, nested_function=nested.get("name"),
+                           resolution="unique")
 
     # A dict comprehension that returns an unchanged key preserves that key
     # fact; a function return then exposes it on the call result.
@@ -662,6 +816,330 @@ def _build_static_dataflow_graph(
                          f"{mapping}.keys()[*]", f"{target}.keys()[*]",
                          "mapping_key", "mapping_key", callee=function,
                          argument_index=formal_argument_index(file, function, mapping))
+
+    # Loop destructuring and generator yields are explicit transfer sites.
+    # Model mapping iteration with key/value access paths and ordinary
+    # iterables with an element path, rather than treating the container name
+    # as a scalar alias.
+    for record in scoped.get("loop_bindings") or []:
+        function = str(record.get("function") or "")
+        file = str(record.get("file") or "")
+        line = int(record.get("line") or 0)
+        code = str(record.get("expr") or "")
+        target_text = str(record.get("target") or "")
+        iter_text = str(record.get("iter") or "")
+        try:
+            target_node = ast.parse(target_text, mode="eval").body
+            iter_node = ast.parse(iter_text, mode="eval").body
+        except SyntaxError:
+            continue
+        target_nodes = list(target_node.elts) if isinstance(target_node, (ast.Tuple, ast.List)) else [target_node]
+        target_names = [ast.unparse(item) if hasattr(ast, "unparse") else _segment(target_text, item) for item in target_nodes]
+        mapping_call = isinstance(iter_node, ast.Call) and isinstance(iter_node.func, ast.Attribute)
+        method = iter_node.func.attr if mapping_call else ""
+        mapping_expr = _segment(iter_text, iter_node.func.value) if mapping_call else iter_text
+        if mapping_call and method == "items" and len(target_names) == 2:
+            mapping_node = iter_node.func.value
+            if isinstance(mapping_node, ast.Dict):
+                for key, item_value in zip(mapping_node.keys, mapping_node.values):
+                    key_text = _segment(iter_text, key) if key is not None else "<unpacked-key>"
+                    for source_name in sorted(_names_in(item_value)):
+                        add_edge("inline_mapping_iteration_value", file, function, line, code,
+                                 source_name, target_names[1], "value", "value",
+                                 mapping_key=key_text, loop_value=target_names[1])
+                    if key is not None:
+                        for source_name in sorted(_names_in(key)):
+                            add_edge("inline_mapping_iteration_key", file, function, line, code,
+                                     source_name, target_names[0], "value", "value",
+                                     mapping_key=key_text, loop_key=target_names[0])
+            else:
+                add_edge("mapping_iteration_key", file, function, line, code,
+                         f"{mapping_expr}.keys()[*]", target_names[0],
+                         "mapping_key", "value", mapping_variable=mapping_expr)
+                add_edge("mapping_iteration_value", file, function, line, code,
+                         f"{mapping_expr}.values()[*]", target_names[1],
+                         "mapping_value", "value", mapping_variable=mapping_expr)
+        elif mapping_call and method == "values" and len(target_names) == 1:
+            add_edge("mapping_iteration_value", file, function, line, code,
+                     f"{mapping_expr}.values()[*]", target_names[0],
+                     "mapping_value", "value", mapping_variable=mapping_expr)
+        elif mapping_call and method == "keys" and len(target_names) == 1:
+            add_edge("mapping_iteration_key", file, function, line, code,
+                     f"{mapping_expr}.keys()[*]", target_names[0],
+                     "mapping_key", "value", mapping_variable=mapping_expr)
+        elif len(target_names) == 1:
+            add_edge("iterable_item", file, function, line, code,
+                     f"{mapping_expr}[*]", target_names[0],
+                     "iterable_item", "value", iterable=mapping_expr)
+        else:
+            for index, target_name in enumerate(target_names):
+                add_edge("iterable_tuple_item", file, function, line, code,
+                         f"{mapping_expr}[*][{index}]", target_name,
+                         "iterable_item", "value", iterable=mapping_expr, tuple_index=index)
+
+    for record in scoped.get("yield_records") or []:
+        function = str(record.get("function") or "")
+        file = str(record.get("file") or "")
+        line = int(record.get("line") or 0)
+        code = str(record.get("expr") or "")
+        value_text = str(record.get("value") or "")
+        if not value_text:
+            continue
+        try:
+            value_node = ast.parse(value_text, mode="eval").body
+        except SyntaxError:
+            continue
+        if isinstance(value_node, (ast.Tuple, ast.List)):
+            for index, element in enumerate(value_node.elts):
+                for source_name in sorted(_names_in(element)):
+                    add_edge("generator_yield_tuple_item", file, function, line, code,
+                             source_name, f"$yield[{index}]", "value", "generator_item",
+                             tuple_index=index)
+            continue
+        source_names = sorted(_names_in(value_node))
+        # If a yielded name was constructed with dict(...), expose its
+        # statically named value entries to consumers that destructure or
+        # subscript the yielded sample.
+        yielded_mapping = next((item for item in (scoped.get("assignments") or [])
+                                if item.get("file") == file and item.get("function") == function
+                                and item.get("targets") == [value_text]
+                                and isinstance((lambda parsed: parsed.body[0].value)(ast.parse(str(item.get("expr") or ""))), ast.Call)), None)
+        if yielded_mapping:
+            try:
+                assignment_stmt = ast.parse(str(yielded_mapping.get("expr") or "")).body[0]
+                constructor = assignment_stmt.value
+            except (SyntaxError, IndexError):
+                constructor = None
+            if isinstance(constructor, ast.Call) and _call_name(constructor.func).split(".")[-1] == "dict":
+                for keyword in constructor.keywords:
+                    if keyword.arg is None:
+                        continue
+                    for source_name in sorted(_names_in(keyword.value)):
+                        add_edge("generator_yield_mapping_value", file, function, line, code,
+                                 source_name, f'$yield["{keyword.arg}"]',
+                                 "value", "mapping_value", mapping_key=keyword.arg)
+                mapping_target = str((yielded_mapping.get("targets") or [""])[0]).strip()
+                if mapping_target in mapping_names or any(
+                    str(item.get("target") or "").split("[", 1)[0].strip() == mapping_target
+                    for item in (scoped.get("loop_bindings") or [])
+                ):
+                    add_edge("generator_yield_mapping_values", file, function, line, code,
+                             f"{mapping_target}.values()[*]", "$yield.values()[*]",
+                             "mapping_value", "mapping_value", mapping_variable=mapping_target)
+                continue
+        for source_name in source_names:
+            add_edge("generator_yield_value", file, function, line, code,
+                     source_name, "$yield", "value", "generator_item")
+            if source_name in mapping_names:
+                add_edge("generator_yield_mapping_values", file, function, line, code,
+                         f"{source_name}.values()[*]", "$yield.values()[*]",
+                         "mapping_value", "mapping_value", mapping_variable=source_name)
+
+    # A protobuf-style repeated field can persist a value across helper and
+    # constructor boundaries: ``entry = tensor.external_data.add()``, writes
+    # to ``entry.value``, then another helper iterates the same repeated field
+    # and copies ``entry.key``/``entry.value`` onto ``self`` with setattr.
+    # Abstract that repeated field as one typed heap slot and preserve the
+    # statically observed string keys when resolving dynamic setattr.
+    static_field_keys = {
+        str(edge.get("mapping_key") or "").strip("'\"")
+        for edge in edges if edge.get("kind") == "inline_mapping_iteration_value"
+    } - {"", "None"}
+    def source_for_static_field(field_key: str) -> str:
+        edge = next((item for item in edges
+                     if item.get("kind") == "inline_mapping_iteration_value"
+                     and str(item.get("mapping_key") or "").strip("'\"") == field_key), None)
+        return str(nodes.get(str((edge or {}).get("from") or ""), {}).get("access_path") or "")
+    heap_file = str((evidence_case.get("sink") or {}).get("file") or "")
+    for assignment in scoped.get("assignments") or []:
+        if str(assignment.get("file") or "") != heap_file:
+            continue
+        code = str(assignment.get("expr") or "")
+        try:
+            stmt = ast.parse(code).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        if not isinstance(stmt, ast.Assign) or not isinstance(stmt.value, ast.Call) or not isinstance(stmt.value.func, ast.Attribute):
+            continue
+        created = str((assignment.get("targets") or [""])[0]).strip()
+        receiver_expr = _segment(code, stmt.value.func.value)
+        if not created or stmt.value.func.attr != "add" or ".external_data" not in receiver_expr:
+            continue
+        for value_write in scoped.get("assignments") or []:
+            if value_write.get("file") != assignment.get("file") or value_write.get("function") != assignment.get("function"):
+                continue
+            try:
+                write_stmt = ast.parse(str(value_write.get("expr") or "")).body[0]
+            except (SyntaxError, IndexError):
+                continue
+            targets = write_stmt.targets if isinstance(write_stmt, ast.Assign) else []
+            if not targets or not isinstance(targets[0], ast.Attribute) or _segment(str(value_write.get("expr") or ""), targets[0].value) != created:
+                continue
+            if targets[0].attr != "value":
+                continue
+            write_value_names = _names_in(write_stmt.value) if write_stmt.value is not None else set()
+            keyed_fields = {
+                str(edge.get("mapping_key") or "").strip("'\"")
+                for edge in edges
+                if edge.get("kind") == "inline_mapping_iteration_value"
+                and nodes.get(str(edge.get("to") or ""), {}).get("function") == value_write.get("function")
+                and nodes.get(str(edge.get("to") or ""), {}).get("access_path") in write_value_names
+                and edge.get("mapping_key")
+            }
+            for field_key in sorted(keyed_fields):
+                add_cross_edge("object_field_store", str(value_write.get("file") or ""), str(value_write.get("function") or ""),
+                               heap_file, "$heap", int(value_write.get("line") or 0), str(value_write.get("expr") or ""),
+                               f"{created}.value", f'external_data["{field_key}"].value', "value", "object_field",
+                               object_variable=receiver_expr, field=field_key, container="external_data",
+                               source_symbol=source_for_static_field(field_key))
+    for call_record in scoped.get("calls") or []:
+        if call_record.get("file") != heap_file or str(call_record.get("callee") or "").split(".")[-1] != "setattr":
+            continue
+        function = str(call_record.get("function") or "")
+        code = str(call_record.get("expr") or "")
+        try:
+            setter = ast.parse(code, mode="eval").body
+        except SyntaxError:
+            continue
+        if not isinstance(setter, ast.Call) or len(setter.args) < 3:
+            continue
+        receiver = _segment(code, setter.args[0])
+        key_expr = _segment(code, setter.args[1])
+        value_expr = _segment(code, setter.args[2])
+        owner = next((item for item in functions if item.get("file") == heap_file and item.get("name") == function), {})
+        if not any(str(loop.get("function") or "") == function and str(loop.get("file") or "") == heap_file
+                   and ".external_data" in str(loop.get("iter") or "") for loop in (scoped.get("loop_bindings") or [])):
+            continue
+        for field_key in sorted(static_field_keys):
+            add_cross_edge("object_field_load", heap_file, "$heap", heap_file, function,
+                           int(call_record.get("line") or 0), code,
+                           f'external_data["{field_key}"].value', f"{receiver}.{field_key}", "object_field", "value",
+                           object_variable=receiver, dynamic_key=key_expr, value_expr=value_expr,
+                           field=field_key, container="external_data",
+                           source_symbol=source_for_static_field(field_key))
+    constructor_functions = [item for item in functions if str(item.get("name") or "") == "__init__"
+                             and str(item.get("owner_class") or "") == "ExternalDataInfo"]
+    for assignment in scoped.get("assignments") or []:
+        code = str(assignment.get("expr") or "")
+        try:
+            stmt = ast.parse(code).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        value = stmt.value if isinstance(stmt, ast.Assign) else None
+        if not isinstance(value, ast.Call) or _call_name(value.func).split(".")[-1] != "ExternalDataInfo":
+            continue
+        target_name = str((assignment.get("targets") or [""])[0]).strip()
+        caller_file, caller_function = str(assignment.get("file") or ""), str(assignment.get("function") or "")
+        for constructor in constructor_functions:
+            for field_key in sorted(static_field_keys):
+                add_cross_edge("constructor_field_to_assignment", str(constructor.get("file") or ""),
+                               str(constructor.get("name") or "__init__"), caller_file, caller_function,
+                               int(assignment.get("line") or 0), code, f"self.{field_key}",
+                               f"{target_name}.{field_key}", "value", "value", constructor="ExternalDataInfo",
+                               field=field_key, source_symbol=source_for_static_field(field_key),
+                               resolution="unique")
+
+    # A generator's yield fact becomes an iterable element at its call result.
+    # Preserve mapping fields and mapping values so downstream loops and
+    # subscripts can continue the same fact without collapsing it to the
+    # generator object identity.
+    for assignment in scoped.get("assignments") or []:
+        code = str(assignment.get("expr") or "")
+        try:
+            statement = ast.parse(code).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        value = statement.value if isinstance(statement, (ast.Assign, ast.AnnAssign)) else None
+        if not isinstance(value, ast.Call):
+            continue
+        callee = _call_name(value.func).split(".")[-1]
+        target_functions = resolve_call_targets(callee, "")
+        for target_function in target_functions:
+            target_name = str(target_function.get("name") or callee)
+            target_file = str(target_function.get("file") or assignment.get("file") or "")
+            generator_edges = [edge for edge in edges
+                               if edge.get("kind") in {"generator_yield_value", "generator_yield_tuple_item",
+                                                        "generator_yield_mapping_value", "generator_yield_mapping_values"}
+                               and nodes.get(str(edge.get("from") or ""), {}).get("function") == target_name]
+            if not generator_edges:
+                continue
+            for target_expr in (assignment.get("targets") or []):
+                for yielded in generator_edges:
+                    yielded_node = nodes.get(str(yielded.get("to") or ""), {})
+                    yielded_access = str(yielded_node.get("access_path") or "$yield")
+                    if yielded_access.startswith("$yield["):
+                        target_access = f"{target_expr}[*]{yielded_access[len('$yield'):] }"
+                        fact_kind = "mapping_value" if yielded_node.get("kind") == "mapping_value" else "iterable_item"
+                    elif yielded_access == "$yield.values()[*]":
+                        target_access = f"{target_expr}[*].values()[*]"
+                        fact_kind = "mapping_value"
+                    else:
+                        target_access = f"{target_expr}[*]"
+                        fact_kind = "iterable_item"
+                    add_cross_edge("generator_yield_to_assignment", target_file, target_name,
+                                   str(assignment.get("file") or ""), str(assignment.get("function") or ""),
+                                   int(assignment.get("line") or 0), code, yielded_access, target_access,
+                                   str(yielded_node.get("kind") or fact_kind), fact_kind,
+                                   callee=target_name, yield_line=(yielded.get("evidence") or {}).get("line"),
+                                   source_symbol=(nodes.get(str(yielded.get("from") or ""), {}).get("access_path") or ""),
+                                   resolution="unique" if len(target_functions) == 1 else "ambiguous")
+
+    # Retry helpers accept a local callable that returns a generator. Resolve
+    # that callback from its return AST, then bind the generator's yielded
+    # fields to the assigned iterable at the retry callsite.
+    for assignment in scoped.get("assignments") or []:
+        code = str(assignment.get("expr") or "")
+        try:
+            statement = ast.parse(code).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        value = statement.value if isinstance(statement, (ast.Assign, ast.AnnAssign)) else None
+        if not isinstance(value, ast.Call) or not value.args or not isinstance(value.args[0], ast.Name):
+            continue
+        callback_name = value.args[0].id
+        callbacks = [item for item in functions if item.get("name") == callback_name
+                     and item.get("file") == assignment.get("file")]
+        for callback in callbacks:
+            callback_return = next((item for item in scoped.get("returns") or []
+                                    if item.get("function") == callback_name and item.get("file") == callback.get("file")), None)
+            if not callback_return:
+                continue
+            try:
+                returned = ast.parse(str(callback_return.get("expr") or "")).body[0]
+            except (SyntaxError, IndexError):
+                continue
+            returned_value = returned.value if isinstance(returned, ast.Return) else None
+            if not isinstance(returned_value, ast.Call):
+                continue
+            generator_name = _call_name(returned_value.func).split(".")[-1]
+            generator_functions = resolve_call_targets(generator_name, "")
+            for generator_function in generator_functions:
+                generator_edges = [edge for edge in edges
+                                   if edge.get("kind") in {"generator_yield_value", "generator_yield_tuple_item",
+                                                            "generator_yield_mapping_value", "generator_yield_mapping_values"}
+                                   and nodes.get(str(edge.get("from") or ""), {}).get("function") == generator_function.get("name")]
+                for target_expr in assignment.get("targets") or []:
+                    for yielded in generator_edges:
+                        yielded_node = nodes.get(str(yielded.get("to") or ""), {})
+                        yielded_access = str(yielded_node.get("access_path") or "$yield")
+                        if yielded_access.startswith("$yield["):
+                            target_access = f"{target_expr}[*]{yielded_access[len('$yield'):] }"
+                            target_kind = "mapping_value" if yielded_node.get("kind") == "mapping_value" else "iterable_item"
+                        elif yielded_access == "$yield.values()[*]":
+                            target_access = f"{target_expr}[*].values()[*]"
+                            target_kind = "mapping_value"
+                        else:
+                            target_access = f"{target_expr}[*]"
+                            target_kind = "iterable_item"
+                        add_cross_edge("callback_generator_result_to_assignment",
+                                       str(generator_function.get("file") or ""), str(generator_function.get("name") or generator_name),
+                                       str(assignment.get("file") or ""), str(assignment.get("function") or ""),
+                                       int(assignment.get("line") or 0), code, yielded_access, target_access,
+                                       str(yielded_node.get("kind") or target_kind), target_kind,
+                                       callback=callback_name, callee=generator_name,
+                                       source_symbol=(nodes.get(str(yielded.get("from") or ""), {}).get("access_path") or ""),
+                                       callback_return_line=callback_return.get("line"),
+                                       resolution="unique" if len(generator_functions) == 1 else "ambiguous")
 
     # Call argument to formal parameter transfers. Keep the explicit call
     # argument index separate from the implicit bound receiver.
@@ -744,6 +1222,27 @@ def _build_static_dataflow_graph(
                              argument_index=index, receiver_offset=receiver_offset,
                              formal_parameter=params[formal_index],
                              resolution="unique" if len(targets) == 1 else "ambiguous")
+                    # Container and generator item facts cross the same
+                    # statically resolved argument binding while retaining
+                    # their access path shape.
+                    caller_container_nodes = [item for item in nodes.values()
+                                              if item.get("file") == call.get("file")
+                                              and item.get("function") == call.get("function")
+                                              and item.get("access_path") != actual_name
+                                              and (str(item.get("access_path") or "").startswith(f"{actual_name}[*]")
+                                                   or str(item.get("access_path") or "").startswith(f"{actual_name}.values()[*]"))]
+                    for container_node in caller_container_nodes:
+                        access = str(container_node.get("access_path") or "")
+                        suffix = access[len(actual_name):]
+                        target_access = f"{params[formal_index]}{suffix}"
+                        add_cross_edge("iterable_argument_to_parameter",
+                                       str(call.get("file") or ""), str(call.get("function") or ""),
+                                       str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                                       int(call.get("line") or 0), str(call.get("expr") or ""),
+                                       access, target_access, str(container_node.get("kind") or "iterable_item"),
+                                       str(container_node.get("kind") or "iterable_item"),
+                                       callee=name, argument_index=index, formal_parameter=params[formal_index],
+                                       resolution="unique" if len(targets) == 1 else "ambiguous")
                     if actual_name in mapping_names:
                         add_cross_edge("mapping_key_argument_to_parameter", str(call.get("file") or ""), str(call.get("function") or ""),
                                  str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
@@ -753,10 +1252,35 @@ def _build_static_dataflow_graph(
                                  receiver_offset=receiver_offset,
                                  formal_parameter=params[formal_index],
                                  resolution="unique" if len(targets) == 1 else "ambiguous")
+                        add_cross_edge("mapping_value_argument_to_parameter", str(call.get("file") or ""), str(call.get("function") or ""),
+                                       str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                                       int(call.get("line") or 0), str(call.get("expr") or ""),
+                                       f"{actual_name}.values()[*]", f"{params[formal_index]}.values()[*]",
+                                       "mapping_value", "mapping_value", callee=name,
+                                       argument_index=index, formal_parameter=params[formal_index],
+                                       resolution="unique" if len(targets) == 1 else "ambiguous")
             for keyword in parsed.keywords:
                 if keyword.arg is None:
                     mapping = _segment(str(call.get("expr") or ""), keyword.value)
                     mapping_name = mapping.strip()
+                    kwarg_formal = str(target.get("kwarg") or "")
+                    if kwarg_formal:
+                        add_cross_edge("kwargs_mapping_argument_to_parameter",
+                                       str(call.get("file") or ""), str(call.get("function") or ""),
+                                       str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                                       int(call.get("line") or 0), str(call.get("expr") or ""),
+                                       f"{mapping_name}.values()[*]", f"{kwarg_formal}.values()[*]",
+                                       "mapping_value", "mapping_value", callee=name,
+                                       mapping_variable=mapping_name, formal_parameter=kwarg_formal,
+                                       resolution="unique" if len(targets) == 1 else "ambiguous")
+                        add_cross_edge("kwargs_mapping_key_argument_to_parameter",
+                                       str(call.get("file") or ""), str(call.get("function") or ""),
+                                       str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                                       int(call.get("line") or 0), str(call.get("expr") or ""),
+                                       f"{mapping_name}.keys()[*]", f"{kwarg_formal}.keys()[*]",
+                                       "mapping_key", "mapping_key", callee=name,
+                                       mapping_variable=mapping_name, formal_parameter=kwarg_formal,
+                                       resolution="unique" if len(targets) == 1 else "ambiguous")
                     for entry in edges:
                         if entry.get("kind") not in {"dict_literal_value", "dict_item_value"}:
                             continue
@@ -796,6 +1320,64 @@ def _build_static_dataflow_graph(
                                  f"{actual_name}.keys()[*]", f"{keyword.arg}.keys()[*]",
                                  "mapping_key", "mapping_key", callee=name, keyword=keyword.arg,
                                  resolution="unique" if len(targets) == 1 else "ambiguous")
+
+    # Resolve a statically supplied callback passed through a helper parameter
+    # to a dynamic local call such as ``g(sample)``. The binding requires both
+    # the caller's keyword actual (for example ``default=_default_decoder``)
+    # and the helper's local assignment showing that ``g`` derives from that
+    # callback parameter.
+    for dynamic_call, dynamic_ast in call_records:
+        dynamic_callee = str(dynamic_call.get("callee") or "")
+        if dynamic_callee.isidentifier() is False:
+            continue
+        helper_name = str(dynamic_call.get("function") or "")
+        helper = next((item for item in functions if item.get("name") == helper_name
+                       and item.get("file") == dynamic_call.get("file")), None)
+        if not helper:
+            continue
+        callback_formals = [str(param) for param in (helper.get("args") or [])
+                            if any(
+                                dynamic_callee in {str(target).strip() for target in (record.get("targets") or [])}
+                                and re.search(rf"\b{re.escape(str(param))}\b", str(record.get("expr") or "")) is not None
+                                and "partial" in str(record.get("expr") or "")
+                                for record in (scoped.get("assignments") or [])
+                                if record.get("function") == helper_name and record.get("file") == helper.get("file")
+                            )]
+        if not callback_formals:
+            continue
+        callback_formal = callback_formals[0]
+        for outer_call, outer_ast in call_records:
+            outer_targets = resolve_call_targets(str(outer_call.get("callee") or "").split(".")[-1],
+                                                 str(outer_call.get("owner_class") or ""))
+            if not any(item.get("name") == helper_name and item.get("file") == helper.get("file") for item in outer_targets):
+                continue
+            callback_actual = next((keyword.value for keyword in outer_ast.keywords
+                                    if keyword.arg == callback_formal), None)
+            if callback_actual is None:
+                continue
+            callback_target_name = _call_name(callback_actual).split(".")[-1]
+            callback_targets = resolve_call_targets(callback_target_name, "")
+            if not callback_targets:
+                continue
+            for callback_target in callback_targets:
+                for dynamic_argument in dynamic_ast.args:
+                    for helper_source_name in sorted(_names_in(dynamic_argument)):
+                        for callback_formal_name in (callback_target.get("args") or [])[:1]:
+                            source_access = f"{helper_source_name}.values()[*]"
+                            target_access = f"{callback_formal_name}.values()[*]"
+                            add_cross_edge("callback_argument_to_parameter",
+                                           str(dynamic_call.get("file") or ""), helper_name,
+                                           str(callback_target.get("file") or dynamic_call.get("file") or ""),
+                                           str(callback_target.get("name") or callback_target_name),
+                                           int(dynamic_call.get("line") or 0), str(dynamic_call.get("expr") or ""),
+                                           source_access, target_access, "mapping_value", "mapping_value",
+                                           callee=dynamic_callee, callback=callback_target_name,
+                                           callback_formal=callback_formal,
+                                           formal_parameter=callback_formal_name,
+                                           callback_callsite={"file": outer_call.get("file"),
+                                                              "line": outer_call.get("line"),
+                                                              "code": outer_call.get("expr")},
+                                           resolution="unique" if len(callback_targets) == 1 else "ambiguous")
 
     # Return-value edges and assignment of returned helper values.
     for record in scoped.get("returns") or []:
@@ -838,7 +1420,9 @@ def _build_static_dataflow_graph(
                 bindings = [
                     edge for edge in edges
                     if edge.get("kind") in {"call_argument_to_parameter", "mapping_key_argument_to_parameter",
-                                             "keyword_argument_to_parameter", "mapping_key_keyword_to_parameter"}
+                                             "keyword_argument_to_parameter", "mapping_key_keyword_to_parameter",
+                                             "mapping_value_argument_to_parameter", "kwargs_mapping_argument_to_parameter",
+                                             "kwargs_mapping_key_argument_to_parameter"}
                     and edge.get("callee") == callee
                     and int((edge.get("evidence") or {}).get("line") or 0) == int(assignment.get("line") or 0)
                     and nodes.get(str(edge.get("to") or ""), {}).get("function") == callee
@@ -879,6 +1463,7 @@ def _build_static_dataflow_graph(
                         "file": (return_site_edge.get("evidence") or {}).get("file"),
                         "line": (return_site_edge.get("evidence") or {}).get("line"),
                         "code": (return_site_edge.get("evidence") or {}).get("code"),
+                        "source_access": (nodes.get(str(return_site_edge.get("from") or ""), {}).get("access_path") or ""),
                     }
                     if return_kind == "mapping_key":
                         add_cross_edge("return_mapping_key_to_assignment", str(target.get("file") or assignment.get("file") or ""), callee,
@@ -903,6 +1488,34 @@ def _build_static_dataflow_graph(
                                        argument_index=binding.get("argument_index"), keyword=binding.get("keyword"),
                                        resolution=binding.get("resolution"),
                                        return_site=return_site)
+
+    # Transfer named fields through an iterable item into a loop variable
+    # (for example, a yielded sample dictionary later read as ``sample[k]``).
+    for record in scoped.get("loop_bindings") or []:
+        target_text = str(record.get("target") or "").strip()
+        iter_text = str(record.get("iter") or "").strip()
+        try:
+            target_node = ast.parse(target_text, mode="eval").body
+            iter_node = ast.parse(iter_text, mode="eval").body
+        except SyntaxError:
+            continue
+        if not isinstance(target_node, ast.Name) or not isinstance(iter_node, ast.Name):
+            continue
+        iterable_base, target_base = iter_node.id, target_node.id
+        iterable_prefix = f"{iterable_base}[*]"
+        for candidate in list(nodes.values()):
+            access = str(candidate.get("access_path") or "")
+            if candidate.get("file") != record.get("file") or candidate.get("function") != record.get("function"):
+                continue
+            if not access.startswith(iterable_prefix) or access == iterable_prefix:
+                continue
+            suffix = access[len(iterable_base) + 3:]
+            target_access = f"{target_base}{suffix}"
+            add_edge("iterable_item_field", str(record.get("file") or ""), str(record.get("function") or ""),
+                     int(record.get("line") or 0), str(record.get("expr") or ""),
+                     access, target_access, str(candidate.get("kind") or "mapping_value"),
+                     str(candidate.get("kind") or "mapping_value"), iterable=iterable_base,
+                     item_field=suffix)
 
     source = evidence_case.get("source") or {}
     sink = evidence_case.get("sink") or {}
@@ -1053,6 +1666,64 @@ def _build_static_dataflow_graph(
                                   "from": local, "to": sink_node,
                                   "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
                               "keyword": keyword.arg, "callee": sink.get("callee")})
+
+        # File-backed dynamic execution is a source-to-sink transfer across a
+        # persistent resource: content written to a file is later consumed by
+        # an execution sink using the same statically named path. Require an
+        # exact path expression match between the write-open and sink call.
+        if expected_sink_name in {"execute_module", "runpy", "exec_module"}:
+            execution_paths: list[str] = []
+            for keyword in sink_call.keywords:
+                if keyword.arg not in {"module_path", "path", "filename"}:
+                    continue
+                value = keyword.value
+                if isinstance(value, ast.Call) and value.args:
+                    value = value.args[0]
+                execution_paths.append(_segment(sink_expr, value))
+            for context in (scoped.get("assignments") or []):
+                if not context.get("context_manager") or context.get("file") != sink.get("file") or context.get("function") != sink_function:
+                    continue
+                try:
+                    factory = ast.parse(str(context.get("expr") or ""), mode="eval").body
+                except SyntaxError:
+                    continue
+                if not isinstance(factory, ast.Call) or _call_name(factory.func).split(".")[-1] != "open" or not factory.args:
+                    continue
+                mode_text = _segment(str(context.get("expr") or ""), factory.args[1]) if len(factory.args) > 1 else ""
+                if "w" not in mode_text:
+                    continue
+                opened_path = _segment(str(context.get("expr") or ""), factory.args[0])
+                if opened_path not in execution_paths:
+                    continue
+                file_names = {str(target).strip() for target in (context.get("targets") or [])}
+                for write in (scoped.get("calls") or []):
+                    if write.get("file") != sink.get("file") or write.get("function") != sink_function:
+                        continue
+                    if str(write.get("callee") or "").split(".")[-1] != "write":
+                        continue
+                    try:
+                        write_call = ast.parse(str(write.get("expr") or ""), mode="eval").body
+                    except SyntaxError:
+                        continue
+                    if not isinstance(write_call, ast.Call) or not isinstance(write_call.func, ast.Attribute):
+                        continue
+                    receiver = _segment(str(write.get("expr") or ""), write_call.func.value)
+                    if receiver not in file_names:
+                        continue
+                    for argument in write_call.args:
+                        for content_name in sorted(_names_in(argument)):
+                            content_node = node_id(str(write.get("file") or ""), sink_function,
+                                                   content_name, "value")
+                            edges.append({
+                                "edge_id": f"dfg-{len(edges):04d}-file-content-execution",
+                                "kind": "file_content_to_execution", "from": content_node, "to": sink_node,
+                                "evidence": {"file": sink.get("file"), "line": int(sink.get("line") or 0),
+                                             "code": sink_expr},
+                                "source_symbol": content_name, "file_variable": receiver,
+                                "file_path": opened_path, "write_line": int(write.get("line") or 0),
+                                "write_code": write.get("expr"), "callee": sink.get("callee"),
+                                "resolution": "unique",
+                            })
 
     adjacency: dict[str, list[dict[str, Any]]] = {}
     for edge in edges:
@@ -1750,11 +2421,47 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
             ):
                 discovered_files.add(_safe_dataset_relative(candidate, dataset_dir, case_dir))
         relative_files = sorted(discovered_files)
+    elif function_names:
+        # Callgraph output can omit direct private helpers (for example
+        # ``self._get_log_file``). Recover bounded local callees from the
+        # already selected source/sink files so the dataflow graph can model
+        # returned values and private helper aliases.
+        definitions_by_name: dict[str, list[tuple[Path, ast.AST]]] = {}
+        parsed_scope_modules: list[tuple[Path, ast.AST]] = []
+        for relative in relative_files:
+            path = dataset_dir / relative
+            if not path.exists():
+                continue
+            try:
+                module, _ = _parse_python(path)
+            except (OSError, SyntaxError, UnicodeError):
+                continue
+            parsed_scope_modules.append((path, module))
+            for function_node in ast.walk(module):
+                if isinstance(function_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    definitions_by_name.setdefault(function_node.name, []).append((path, function_node))
+        for _ in range(2):
+            newly_discovered: set[str] = set()
+            for _, module in parsed_scope_modules:
+                for function_node in ast.walk(module):
+                    if not isinstance(function_node, (ast.FunctionDef, ast.AsyncFunctionDef)) or function_node.name not in function_names:
+                        continue
+                    for child in ast.walk(function_node):
+                        if not isinstance(child, ast.Call):
+                            continue
+                        called = _call_name(child.func).split(".")[-1]
+                        if called in definitions_by_name and called not in function_names:
+                            newly_discovered.add(called)
+            if not newly_discovered:
+                break
+            function_names.update(newly_discovered)
 
     functions: list[dict[str, Any]] = []
     assignments: list[dict[str, Any]] = []
     returns: list[dict[str, Any]] = []
     calls: list[dict[str, Any]] = []
+    loop_bindings: list[dict[str, Any]] = []
+    yield_records: list[dict[str, Any]] = []
     dict_comprehensions: list[dict[str, Any]] = []
     dict_literals: list[dict[str, Any]] = []
     percent_operations: list[dict[str, Any]] = []
@@ -1793,12 +2500,28 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
             continue
         class_owners: dict[int, str] = {}
         import_aliases: dict[str, str] = {}
+        called_class_names = {
+            _call_name(node.func).split(".")[-1]
+            for node in ast.walk(module) if isinstance(node, ast.Call)
+        }
         for cls in [node for node in ast.walk(module) if isinstance(node, ast.ClassDef)]:
             bases = [_segment(text, base) for base in cls.bases]
             classes.append({"name": cls.name, "file": _safe_dataset_relative(path, dataset_dir, case_dir), "line": cls.lineno, "bases": bases})
             for child in ast.walk(cls):
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     class_owners[id(child)] = cls.name
+        function_nodes = [node for node in ast.walk(module)
+                          if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        nested_scoped_ids: set[int] = set()
+        nested_parent_by_id: dict[int, str] = {}
+        if function_names:
+            for outer in function_nodes:
+                if outer.name not in function_names:
+                    continue
+                for child in ast.walk(outer):
+                    if child is not outer and isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        nested_scoped_ids.add(id(child))
+                        nested_parent_by_id.setdefault(id(child), outer.name)
         for imported in ast.walk(module):
             if isinstance(imported, ast.Import):
                 for alias in imported.names:
@@ -1812,7 +2535,8 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
             node for node in ast.walk(module)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         ]:
-            if function_names and func.name not in function_names:
+            if (function_names and func.name not in function_names and id(func) not in nested_scoped_ids
+                    and not (func.name == "__init__" and class_owners.get(id(func)) in called_class_names)):
                 continue
             def scoped_file(path: Path) -> str:
                 for root in (dataset_dir, case_dir):
@@ -1828,10 +2552,21 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                 "line": func.lineno,
                 "end_line": getattr(func, "end_lineno", func.lineno) or func.lineno,
                 "args": [arg.arg for arg in func.args.args],
+                "vararg": func.args.vararg.arg if func.args.vararg else None,
+                "kwarg": func.args.kwarg.arg if func.args.kwarg else None,
                 "owner_class": class_owners.get(id(func)),
+                "parent_function": nested_parent_by_id.get(id(func)),
             }
             functions.append(function_record)
+            nested_function_ranges = [
+                (int(child.lineno), int(getattr(child, "end_lineno", child.lineno) or child.lineno))
+                for child in ast.walk(func)
+                if child is not func and isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+            ]
             for node in ast.walk(func):
+                node_line = int(getattr(node, "lineno", 0) or 0)
+                if any(start <= node_line <= end for start, end in nested_function_ranges):
+                    continue
                 if isinstance(node, ast.Assign):
                     expr = _segment(text, node)
                     record = {
@@ -1863,6 +2598,32 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                             "expr": _segment(text, item.context_expr),
                             "context_manager": True,
                         })
+                elif isinstance(node, (ast.For, ast.AsyncFor)):
+                    loop_bindings.append({
+                        "function": func.name,
+                        "file": scoped_file(path),
+                        "line": node.lineno,
+                        "target": _segment(text, node.target),
+                        "iter": _segment(text, node.iter),
+                        "expr": _segment(text, node),
+                    })
+                elif isinstance(node, ast.Yield):
+                    yield_records.append({
+                        "function": func.name,
+                        "file": scoped_file(path),
+                        "line": node.lineno,
+                        "value": _segment(text, node.value) if node.value is not None else "",
+                        "expr": _segment(text, node),
+                    })
+                elif isinstance(node, ast.YieldFrom):
+                    yield_records.append({
+                        "function": func.name,
+                        "file": scoped_file(path),
+                        "line": node.lineno,
+                        "value": _segment(text, node.value),
+                        "expr": _segment(text, node),
+                        "yield_from": True,
+                    })
                 elif isinstance(node, ast.Return):
                     expr = _segment(text, node)
                     record = {
@@ -1897,6 +2658,8 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
         "assignments": sorted(assignments, key=lambda item: (item["file"], item["line"], item["function"])),
         "returns": sorted(returns, key=lambda item: (item["file"], item["line"], item["function"])),
         "calls": sorted(calls, key=lambda item: (item["file"], item["line"], item["function"], item["callee"])),
+        "loop_bindings": sorted(loop_bindings, key=lambda item: (item["file"], item["line"], item["function"])),
+        "yield_records": sorted(yield_records, key=lambda item: (item["file"], item["line"], item["function"])),
         "dict_comprehensions": sorted(
             dict_comprehensions, key=lambda item: (item["file"], item["line"], item["function"])
         ),

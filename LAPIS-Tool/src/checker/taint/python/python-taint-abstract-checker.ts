@@ -410,7 +410,10 @@ class PythonTaintAbstractChecker extends TaintChecker {
       const configured = String(rule?.fsig || '')
       return configured === finalSinkName || configured.endsWith(`.${finalSinkName}`) || finalSinkName.endsWith(`.${configured}`)
     })
-    if (configuredSink) {
+    const evidenceBackedBoundary = LapisCtpc.hasStaticEvidenceTransferSinkBoundary(node) ||
+      LapisCtpc.hasKeywordSinkArgumentBoundary(node) ||
+      LapisCtpc.hasStaticPathVirtualBoundary(node)
+    if (configuredSink && !evidenceBackedBoundary) {
       return false
     }
     const syntheticArg = buildSyntheticCcecArg(node, [

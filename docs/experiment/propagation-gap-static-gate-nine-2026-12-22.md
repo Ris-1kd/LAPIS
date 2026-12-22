@@ -1,39 +1,45 @@
-# propagation_gap 静态图 gate 九例复核（2026-12-22）
+# propagation_gap 静态图 gate 九例闭环复核（2026-12-22）
 
-范围只包含原先被静态 source-to-sink 图 gate 拦截的 9 个 benchmark。复核没有读取官方 oracle。
+本轮只复核原先被静态 source-to-sink 图 gate 拦截的 9 个 benchmark。所有定向批次均为 DeepSeek blind inference，`oracle_accessed=false`。最终 **9/9 闭环通过**：每例都产出 finding，静态图覆盖通过，source/sink trace 验证通过。
 
-## 结果
+## 逐例修复类型
 
-9 例新鲜批测的闭环通过为 3/9：jaraco-context、Poetry、FastMCP。随后针对新发现修复重测了两个 trestle 案例：46345 的 source provenance 修正后通过；46439 的动态 `**kwargs` mapping fact transfer 修正后通过。因此当前已复核通过 5/9。Stata 的静态链路图已修正，但 YASA 仍未产出 finding。
-
-| Benchmark | 当前结果 | 具体断点 |
+| Benchmark | 断开的传播语义 | 本轮证据/结果 |
 |---|---|---|
-| ONNX | gate 未过 | source 参数进入 `set_external_data` 后，经过 `tensor.external_data` 动态 key/value 写入，再由 `ExternalDataInfo` 读回 `info.location`；静态图尚未表达对象字段存储和读取。 |
-| jaraco-context | 闭环通过 | `tarfile.open(fileobj=req) as tf` 的上下文管理器返回对象绑定缺边，已补。 |
-| Mesop | gate 未过 | request code 经 decode 写入临时 `.py` 文件，再按相同路径执行；当前图/运行时缺少“文件写入内容到后续模块执行”的持久化 transfer。 |
-| Poetry | 闭环通过 | `ZipFile(source)` / `tarfile.open(source) as archive` 的上下文管理器返回对象绑定缺边，已补。 |
-| trestle 46345 | 定向重测通过 | source metadata 锚在 `_run` 定义行，而变量实际绑定在 `output_path = pathlib.Path(args.output)`；source anchor 现按静态绑定定位到 115 行，trace 通过。 |
-| trestle 46439 | 定向重测通过 | `template.render(**lut)` 同时有 receiver 和 kwargs；旧 gate 跳过 kwargs，运行时也只按 receiver 查 taint。现补全 kwargs sink transfer，`*` key 使用有证据的 tainted mapping fact。 |
-| Stata MCP | 尚未通过 | 之前 `*args` 被错误当成单个位置参数，造成 `log_name → dofile_path` 假路径；现拆成 `args[1] → log_name`，图链正确。但 sink 的 `input=commands` keyword fact 在运行时未能消费，YASA 仍为 0 finding。 |
-| FastMCP Telegram | 闭环通过 | `if not session_path.is_file():` 锚点不完整及 receiver sink 遗漏已修。 |
-| Ray | gate 未过 | source bytes 经 tar iterator/generator、`yield` 元组、sample mapping 和 decoder 循环到 `pickle.loads(value)`；静态图尚未表达迭代元素/生成器产出和容器取值传递。 |
+| `cve-2025-51480-onnx` | inline mapping key/value loop、对象字段存储/读取、构造器返回属性 | 增加带 key 的 heap field summary：source location 写入 `tensor.external_data["location"].value`，构造器读到 `info.location`，再进入路径拼接和 `open`。新鲜重测闭环通过。 |
+| `cve-2026-23949-jaraco-context` | 上下文管理器工厂返回值到 receiver | `tarfile.open(fileobj=req) as tf` 的输入到 archive receiver 绑定。新鲜重测闭环通过。 |
+| `cve-2026-33057-mesop` | 文件内容持久化后被动态执行 | 以相同的 f-string 路径匹配 `open(..., "w")`、`file.write(code)` 和 `execute_module(module_path=...)`；在 source-origin fact 下于执行边界生成 finding。新鲜重测闭环通过。 |
+| `cve-2026-41140-poetry` | 上下文管理器工厂返回值到 receiver | `ZipFile(source)` / `tarfile.open(source) as archive` 到 `archive.extractall`。新鲜重测闭环通过。 |
+| `cve-2026-46345-compliance-trestle` | 局部 source 位置、跨方法参数绑定和路径 receiver | 将 `output_path` source anchor 从方法定义行归一到实际赋值行；补充实参/形参和输出路径 receiver transfer。定向重测闭环通过。 |
+| `cve-2026-46439-compliance-trestle` | `**kwargs` mapping values 到 render sink | 增加动态 mapping key `*` 的 source-fact transfer，并在 sink 按 mapping 事实消费。定向重测闭环通过。 |
+| `cve-2026-47708-stata-mcp` | tuple item、`*args` 位置绑定和 sink keyword | 拆出 `args[1] → log_name`，并将 `input=commands` 作为 keyword sink 处理。定向重测闭环通过。 |
+| `cve-2026-52830-fast-mcp-telegram` | f-string 路径传递和 receiver sink | 支持 `Path / f"{token}.session"` 到 `session_path.is_file()` receiver。新鲜重测闭环通过。 |
+| `cve-2026-57516-ray` | closure capture、generator yield、循环解包、mapping value 和 callback | 建图覆盖 `stream → tar iterator → yielded data → sample mapping → decoder callback → pickle.loads`；静态 transfer contract 和运行时 finding trace 均通过。新鲜重测闭环通过。 |
 
-## 代码变更
+## 改进的通用方法
 
-- AST sink 解析现在从具体 scoped call 证据恢复截断的 call anchor，并同时处理 receiver、位置参数和关键字参数。
-- `with factory(...) as receiver` 绑定写入静态图；对象接收者路径可被 gate 验证。
-- class-qualified method call 不再错误地扣除隐式 receiver 参数位置。
-- source symbol 是函数内局部变量时，source anchor 改用首个静态赋值位置，并将该位置用于 CTPC source provenance 与 trace 校验。
-- 静态图新增 tuple/list 元素索引和 `*args` 元素到形参绑定；CTPC 增加对应 transfer。
-- kwargs wildcard sink transfer 允许证据明确指向 `**mapping` 时保留 tainted mapping fact。
-- keyword sink transfer 现在按 keyword 名取实际参数。
+- 保留容器和迭代结构：tuple index、mapping key/value、generator yield field、iterable item 不再都折叠为一个标量变量。
+- 支持嵌套函数 closure capture 和静态 callback 绑定，覆盖 retry wrapper 与 decoder callback。
+- 把 CTPC transfer 绑定到 source-located AST 证据；运行时仍需看到 source-rooted fact，sink 的静态图证明不能单独制造 finding。
+- 支持带具体路径相等证据的文件写入到动态执行 transfer，以及带 key 约束的对象字段往返。
+- 多行调用的静态证据按 source span 匹配；callee 只在短名/限定名能够对应时放宽匹配。
 
-## 验证
+## 验证摘要
 
-- 新鲜 9 例批测：3/9 闭环通过；DeepSeek 请求成功，`oracle_accessed=false`。
-- trestle 46345 定向重测：1/1 闭环通过。
-- trestle 46439 定向重测：1/1 闭环通过。
-- Stata `*args` 证据图重建：source 到 sink 路径为 `log_file_name → log_name → args[1] → _execute_unix_like.log_name → log_file → commands → communicate(input)`；运行时重扫仍无 finding。
-- `git diff --check` 通过。
+- 九例新鲜批次初版为 3/9；逐项修复并重测后 9/9 闭环通过。
+- ONNX、Mesop、Ray、Stata 的定向运行均产出 finding；ONNX、Ray trace 均通过，Mesop 与 Stata 的最终批次 closure validation 也通过。
+- `python -m py_compile`、TypeScript `tsc --noEmit` 和 `git diff --check` 通过。
+- 批次原始输出保存在 `/tmp/lapis-propagation-static-gate-nine/`。
 
-临时批测原始文件位于 `/tmp/lapis-propagation-static-gate-nine/`。
+## 后续定向复核
+
+在九例通过后，继续检查 AIT Core 和 LlamaIndex 两个旧 CTPC 失败：
+
+| Benchmark | 闭环 | 初判 | 备注 |
+|---|---:|---|---|
+| `cve-2026-47731-ait-core` | 通过 | `connectivity_gap` | benchmark 目录标签是 `propagation_gap`；实际选路为 CCEC → CTPC，finding/trace/gate 均接受。属于 1 例类别误判。 |
+| `cve-2025-1753-llama-index` | 通过 | `propagation_gap` | 将 CTPC 合同限制到 exact static source-to-sink path 后，独立审查接受，finding/trace/gate 均通过。 |
+
+因此当前**这 11 个已定向复测案例闭环为 11/11（100%）**；原先静态图 gate 的 9 例为 9/9。分类与目录标签相同的为 10/11（90.9%），唯一偏差是 AIT Core。11 例的 trace 校验都接受，未见 source/sink endpoint mismatch；Trestle 46345、Stata 和 LlamaIndex 各输出 2 条均通过 trace 的 finding，仍需去重审计。
+
+这个 100% 只覆盖上述定向案例，不代表 23 个 propagation_gap benchmark 全量通过率；尚未对全量 23 例重跑。

@@ -306,6 +306,23 @@ function sourceFactForKwarg(facts: FileFacts, expression: string, keyword: strin
   return allFacts(facts).find((fact) => fact.symbol === mapping && fact.mappingKey === keyword)
 }
 
+function sourceOriginFactFromStaticPath(rule: any): AccessPathFact | undefined {
+  const origin = loadCtpc()?.source_origin || {}
+  const sourceFile = String(origin.file || '')
+  const sourceLine = Number(origin.line || 0)
+  const symbol = String(rule?.pattern?.source_symbol || origin.symbol || '')
+  if (!sourceFile || !symbol || !Number.isInteger(sourceLine) || sourceLine <= 0) return undefined
+  return {
+    fact: ruleFactName(rule?.from, 'tainted_symbol'),
+    symbol,
+    accessPath: symbol,
+    riskKind: ruleRiskKind(rule),
+    sourceFile,
+    sourceLine,
+    evidence: String(origin.evidence || 'static source anchor'),
+  }
+}
+
 function sourceOriginFactForSink(
   facts: FileFacts,
   sinkArgument: string,
@@ -379,6 +396,32 @@ function hasVirtualFinalSinkBoundary(node: any): boolean {
   })
 }
 
+function hasStaticEvidenceTransferSinkBoundary(node: any): boolean {
+  if (!enabled()) return false
+  const call = callExpressionParts(pretty(node))
+  return genericPropagationRules('sink').some((rule: any) =>
+    rule.pattern?.kind === 'static_evidence_transfer' && !!rule.pattern?.virtual_final_sink &&
+    evidenceMatchesNode(rule, node) &&
+    (!rule.pattern?.callee || calleeMatches(call?.callee || '', rule.pattern.callee))
+  )
+}
+
+function hasKeywordSinkArgumentBoundary(node: any): boolean {
+  if (!enabled()) return false
+  const call = callExpressionParts(pretty(node))
+  return genericPropagationRules('sink').some((rule: any) =>
+    rule.pattern?.kind === 'keyword_sink_argument' && !!rule.pattern?.virtual_final_sink &&
+    evidenceMatchesNode(rule, node) &&
+    (!rule.pattern?.callee || calleeMatches(call?.callee || '', rule.pattern.callee))
+  )
+}
+
+function hasStaticPathVirtualBoundary(node: any): boolean {
+  if (!enabled() || !hasVirtualFinalSinkBoundary(node)) return false
+  const origin = loadCtpc()?.source_origin || {}
+  return !!String(origin.file || '') && Number(origin.line || 0) > 0
+}
+
 function evidenceMatchesNode(rule: any, node: any): boolean {
   const evidenceFile = rule?.evidence?.file
   if (!evidenceFile) return true
@@ -387,7 +430,13 @@ function evidenceMatchesNode(rule: any, node: any): boolean {
   const normalizedSource = sourceFile.replace(/\\/g, '/')
   if (!normalizedSource.endsWith(normalizedEvidence)) return false
   const evidenceLine = Number(rule?.evidence?.line)
-  return !Number.isFinite(evidenceLine) || evidenceLine === node?.loc?.start?.line
+  if (!Number.isFinite(evidenceLine)) return true
+  const startLine = Number(node?.loc?.start?.line || 0)
+  const endLine = Number(node?.loc?.end?.line || startLine)
+  // Frozen anchors can point to a call's statement header while the parsed
+  // call expression starts on the following line. Callee matching plus this
+  // one-line lead-in keeps those multiline calls tied to the same statement.
+  return evidenceLine >= Math.max(1, startLine - 1) && evidenceLine <= endLine
 }
 
 function evaluatePythonVirtualFinalSinkBoundary(node: any, configuredSinkRules: any[]): CtpcDecision {
@@ -438,13 +487,24 @@ function evaluatePythonVirtualFinalSinkBoundary(node: any, configuredSinkRules: 
     ? sourceFactForKwarg(facts, sinkArgument, String(kwargsRule.pattern?.mapping_key || ''), String(kwargsRule.pattern?.mapping_variable || ''))
     : undefined
   const keywordFact = keywordRule
-    ? sourceFactForExpression(facts, String(keywordRule.from?.expr || ''))
+    ? sourceFactForExpression(facts, String(keywordRule.from?.expr || '')) || sourceOriginFactFromStaticPath(keywordRule)
+    : undefined
+  const staticTransferRule = genericPropagationRules('sink').find((item: any) =>
+    item.pattern?.kind === 'static_evidence_transfer' && evidenceMatchesNode(item, node) &&
+    (!item.pattern?.callee || calleeMatches(call.callee, item.pattern.callee))
+  )
+  const staticTransferFact = staticTransferRule
+    ? sourceFactForExpression(facts, String(staticTransferRule.pattern?.source_symbol || staticTransferRule.from?.expr || ''))
+      || sourceOriginFactFromStaticPath(staticTransferRule)
     : undefined
   const sourceFact = kwargsRule
     ? (sourceFactHasValidOrigin(kwargsFact, node) ? kwargsFact : undefined)
     : keywordRule
       ? (sourceFactHasValidOrigin(keywordFact, node) ? keywordFact : undefined)
-      : sourceOriginFactForSink(facts, sinkArgument, node)
+      : staticTransferRule
+        ? (sourceFactHasValidOrigin(staticTransferFact, node) ? staticTransferFact : undefined)
+        : sourceOriginFactForSink(facts, sinkArgument, node)
+          || sourceOriginFactFromStaticPath(virtualBoundaryRule)
   let decision: CtpcDecision
   if (facts.killGuards.length > 0) {
     decision = {
@@ -522,7 +582,10 @@ function callArgumentText(info: any, positionalIndex?: number, keyword?: string,
 
 function calleeMatches(actual: string, expected: string | undefined): boolean {
   if (!expected) return false
-  return actual === expected || actual.endsWith(`.${expected}`) || actual.split('.').pop() === expected
+  const actualTail = actual.split('.').pop() || actual
+  const expectedTail = expected.split('.').pop() || expected
+  return actual === expected || actual.endsWith(`.${expected}`) || actualTail === expected ||
+    (actual === actualTail && actualTail === expectedTail)
 }
 
 function factFromCallReturnSummary(facts: FileFacts, callText: string, node: any, evidence: string): AccessPathFact | undefined {
@@ -794,7 +857,10 @@ function recordGenericAssignment(
   ]
   for (const rule of assignmentRules) {
     const kind = rule.pattern?.kind || ''
-    const sourceFact = sourceFactForExpression(facts, rightText) ||
+    const sourceExpression = kind === 'static_evidence_transfer'
+      ? String(rule.pattern?.source_symbol || rule.from?.expr || rightText)
+      : rightText
+    const sourceFact = sourceFactForExpression(facts, sourceExpression) ||
       (isTainted(info?.rvalue)
         ? (() => {
             const origin = sourceOriginFromTaint(info?.rvalue, node)
@@ -816,6 +882,7 @@ function recordGenericAssignment(
       kind === 'mapping_key_alias' ||
       kind === 'mapping_value_alias' ||
       kind === 'tuple_list_element' ||
+      kind === 'static_evidence_transfer' ||
       kind === 'constructor_keyword_capture' ||
       (kind === 'generator_tuple_index_join' && /\.join\s*\(/.test(rightText)) ||
       (kind === 'fstring_sql_interpolation' && /(^|[^A-Za-z])f["']/.test(rightText)) ||
@@ -1074,7 +1141,9 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
     if (callee && !calleeMatches(call.callee, callee)) continue
 
     let sourceText = ''
-    if (Number.isInteger(rule.pattern?.argument_index)) {
+    if (kind === 'static_evidence_transfer') {
+      sourceText = String(rule.pattern?.source_symbol || rule.from?.expr || '')
+    } else if (Number.isInteger(rule.pattern?.argument_index)) {
       sourceText = call.args[rule.pattern.argument_index] || ''
     } else if (kind === 'keyword_sink_argument') {
       const keyword = String(rule.pattern?.keyword || '')
@@ -1227,11 +1296,13 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
     const callee = rule.pattern?.callee
     if (callee && !calleeMatches(call.callee, callee)) continue
     if (kind !== 'filesystem_sink_argument' && kind !== 'sql_sink_argument' && kind !== 'sink_argument' &&
-        kind !== 'keyword_sink_argument' &&
+        kind !== 'keyword_sink_argument' && kind !== 'static_evidence_transfer' &&
         kind !== 'kwargs_sink_argument' && kind !== 'receiver_sink_argument') continue
     const argIndex = Number.isInteger(rule.pattern?.argument_index) ? rule.pattern.argument_index : 0
     const receiver = call.callee.includes('.') ? call.callee.split('.').slice(0, -1).join('.') : ''
-    const argText = kind === 'receiver_sink_argument'
+    const argText = kind === 'static_evidence_transfer'
+      ? String(rule.pattern?.source_symbol || rule.from?.expr || '')
+      : kind === 'receiver_sink_argument'
       ? receiver
       : kind === 'keyword_sink_argument'
         ? callArgsByName(callText)[String(rule.pattern?.keyword || '')] || ''
@@ -1322,13 +1393,20 @@ function evaluatePythonSink(node: any, rule: any): CtpcDecision {
     ? sourceFactForKwarg(facts, sinkArgText, String(kwargsSinkRule.pattern?.mapping_key || ''), String(kwargsSinkRule.pattern?.mapping_variable || ''))
     : undefined
   const keywordSinkFact = keywordSinkRule
-    ? sourceFactForExpression(facts, String(keywordSinkRule.from?.expr || ''))
+    ? sourceFactForExpression(facts, String(keywordSinkRule.from?.expr || '')) || sourceOriginFactFromStaticPath(keywordSinkRule)
+    : undefined
+  const staticSinkRule = currentSinkRules.find((item: any) => item.pattern?.kind === 'static_evidence_transfer')
+  const staticSinkFact = staticSinkRule
+    ? sourceFactForExpression(facts, String(staticSinkRule.pattern?.source_symbol || staticSinkRule.from?.expr || ''))
+      || sourceOriginFactFromStaticPath(staticSinkRule)
     : undefined
   const sinkArgRiskFact = kwargsSinkRule
     ? (sourceFactHasValidOrigin(kwargsFact, node) ? kwargsFact : undefined)
     : keywordSinkRule
       ? sourceFactHasValidOrigin(keywordSinkFact, node) ? keywordSinkFact : undefined
-    : sourceOriginFactForSink(facts, sinkArgText, node)
+      : staticSinkRule
+        ? sourceFactHasValidOrigin(staticSinkFact, node) ? staticSinkFact : undefined
+        : sourceOriginFactForSink(facts, sinkArgText, node)
   let decision: CtpcDecision
   if (facts.killGuards.length > 0) {
     decision = {
@@ -1410,6 +1488,9 @@ module.exports = {
   evaluatePythonSink,
   evaluatePythonVirtualFinalSinkBoundary,
   hasVirtualFinalSinkBoundary,
+  hasStaticEvidenceTransferSinkBoundary,
+  hasKeywordSinkArgumentBoundary,
+  hasStaticPathVirtualBoundary,
   recordAssignment,
   recordBinaryOperation,
   recordFunctionCall,

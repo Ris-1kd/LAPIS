@@ -1300,6 +1300,35 @@ def _has_concrete_ctpc_evidence(edge: dict[str, Any]) -> bool:
 def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
     """Complete an LLM CTPC with blind static access-path obligations only."""
     graph = evidence.get("static_dataflow_graph") or {}
+    path_anchors: list[tuple[str, int]] = []
+    if graph.get("path_found"):
+        for path_edge in graph.get("path_edges") or []:
+            cited = path_edge.get("evidence") or {}
+            try:
+                line = int(cited.get("line") or 0)
+            except (TypeError, ValueError):
+                line = 0
+            if cited.get("file") and line > 0:
+                path_anchors.append((str(cited["file"]).replace("\\", "/"), line))
+            return_site = path_edge.get("return_site") or {}
+            try:
+                return_line = int(return_site.get("line") or 0)
+            except (TypeError, ValueError):
+                return_line = 0
+            if return_site.get("file") and return_line > 0:
+                path_anchors.append((str(return_site["file"]).replace("\\", "/"), return_line))
+
+    def anchor_is_on_path(file_value: Any, line_value: Any) -> bool:
+        try:
+            line = int(line_value or 0)
+        except (TypeError, ValueError):
+            return False
+        file_name = str(file_value or "").replace("\\", "/")
+        return line > 0 and any(
+            anchor_line == line and (file_name.endswith(anchor_file) or anchor_file.endswith(file_name))
+            for anchor_file, anchor_line in path_anchors
+        )
+
     source_anchor = evidence.get("source") or {}
     source_file = source_anchor.get("path")
     source_edge = next((edge for edge in (graph.get("path_edges") or [])
@@ -1324,6 +1353,22 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
             f"Removed {dropped_edge_count} propagation edge(s) without a concrete file, positive line, and cited code; unsupported fallback edges cannot reach CTPC review."
         )
         contract["notes"] = notes
+    if path_anchors:
+        on_path_edges = [edge for edge in edges
+                         if anchor_is_on_path((edge.get("evidence") or {}).get("file"),
+                                              (edge.get("evidence") or {}).get("line"))]
+        off_path_count = len(edges) - len(on_path_edges)
+        edges = on_path_edges
+        summaries = contract.get("function_summaries") or []
+        on_path_summaries = [item for item in summaries
+                             if anchor_is_on_path((item.get("evidence") or {}).get("file"),
+                                                  (item.get("evidence") or {}).get("line"))]
+        off_path_count += len(summaries) - len(on_path_summaries)
+        contract["function_summaries"] = on_path_summaries
+        if off_path_count:
+            notes = list(contract.get("notes") or [])
+            notes.append(f"Removed {off_path_count} CTPC edge(s) outside the exact static source-to-sink path before independent review.")
+            contract["notes"] = notes
     sink = evidence.get("sink") or {}
     sink_expr = str(sink.get("expr") or "")
     sink_callee = str(sink.get("callee") or "")
@@ -1384,6 +1429,8 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
         location_file, separator, location_line = location.rpartition(":")
         evidence_code = str(candidate.get("evidence") or "").strip()
         if not separator or not location_file or not location_line.isdigit() or int(location_line) <= 0 or not evidence_code:
+            continue
+        if path_anchors and not anchor_is_on_path(location_file, int(location_line)):
             continue
         generated.append({
             "edge_id": f"static-fallback-{index}-{kind}",
@@ -1643,6 +1690,33 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
                 "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
                 "description": "The source-reached receiver is the configured final sink value at this exact callsite.",
             })
+        elif kind == "static_evidence_transfer":
+            operator = str(obligation.get("operator") or observed.get("operator") or "")
+            source_symbol = str(observed.get("source_symbol") or observed.get("from") or "")
+            target_access = str(observed.get("target_access_path") or observed.get("to") or "")
+            event = str(obligation.get("event") or "assignment")
+            callee = str(observed.get("callee") or "")
+            if not operator or not source_symbol or not target_access:
+                continue
+            pattern = {"kind": "static_evidence_transfer", "operator": operator,
+                       "source_symbol": source_symbol, "target_access_path": target_access}
+            if callee:
+                pattern["callee"] = callee
+            if event == "sink":
+                pattern["virtual_final_sink"] = callee or str((evidence.get("sink") or {}).get("callee") or "")
+            edges.append({
+                "edge_id": f"static-obligation-transfer-{operator}-{observed.get('line')}-{target_access}",
+                "event": event,
+                "pattern": pattern,
+                "from": {"fact": "generic_fact", "expr": source_symbol},
+                "to": {"fact": "generic_fact", "expr": target_access, "access_path": target_access,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0),
+                             "code": observed.get("code"),
+                             **({"write_line": observed.get("write_line"), "write_code": observed.get("write_code"),
+                                 "file_path": observed.get("file_path")} if observed.get("write_line") else {})},
+                "description": f"Static AST evidence supports the {operator} transfer in this source-to-sink path.",
+            })
         elif kind == "return_fact_from_argument":
             callee = str(obligation.get("callee") or "")
             index = obligation.get("argument_index")
@@ -1816,7 +1890,7 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
     if not graph:
         return {"available": False, "path_found": None, "covered": True, "missing": [], "reason": "legacy evidence has no static dataflow graph"}
     edges = (contract or {}).get("propagation_edges") or []
-    native_kinds = {"source_anchor", "assignment", "sink_argument"}
+    native_kinds = {"source_anchor", "assignment", "sink_argument", "return_value"}
     operator_pattern = {
         "call_argument_to_parameter": "method_argument_propagation",
         "mapping_key_argument_to_parameter": "method_argument_propagation",
@@ -1826,6 +1900,42 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
         "receiver_argument_to_parameter": "receiver_argument_propagation",
         "starred_tuple_argument_to_parameter": "starred_tuple_argument_propagation",
         "tuple_list_element": "tuple_list_element",
+        "tuple_unpack_assignment": "static_evidence_transfer",
+        "dict_constructor_keyword_value": "static_evidence_transfer",
+        "inline_mapping_iteration_value": "static_evidence_transfer",
+        "inline_mapping_iteration_key": "static_evidence_transfer",
+        "mapping_iteration_value": "static_evidence_transfer",
+        "mapping_iteration_key": "static_evidence_transfer",
+        "iterable_item": "static_evidence_transfer",
+        "iterable_tuple_item": "static_evidence_transfer",
+        "iterable_item_field": "static_evidence_transfer",
+        "mapping_value_to_container_values": "static_evidence_transfer",
+        "generator_yield_value": "static_evidence_transfer",
+        "generator_yield_tuple_item": "static_evidence_transfer",
+        "generator_yield_mapping_value": "static_evidence_transfer",
+        "generator_yield_mapping_values": "static_evidence_transfer",
+        "generator_yield_to_assignment": "static_evidence_transfer",
+        "callback_generator_result_to_assignment": "static_evidence_transfer",
+        "iterable_argument_to_parameter": "static_evidence_transfer",
+        "callback_argument_to_parameter": "static_evidence_transfer",
+        "file_content_to_execution": "static_evidence_transfer",
+        "dict_item_read": "static_evidence_transfer",
+        "dict_item_read_wildcard": "static_evidence_transfer",
+        "dict_constructor_argument_values": "static_evidence_transfer",
+        "closure_capture": "static_evidence_transfer",
+        "object_field_store": "static_evidence_transfer",
+        "object_field_load": "static_evidence_transfer",
+        "constructor_field_to_assignment": "static_evidence_transfer",
+        "attribute_read_assignment": "static_evidence_transfer",
+        "mapping_lookup_return": "static_evidence_transfer",
+        "tuple_item_to_container": "static_evidence_transfer",
+        "sequence_item_to_container": "static_evidence_transfer",
+        "collection_container_to_element": "static_evidence_transfer",
+        "collection_comprehension_element": "static_evidence_transfer",
+        "collection_pop_return": "static_evidence_transfer",
+        "mapping_value_argument_to_parameter": "static_evidence_transfer",
+        "kwargs_mapping_argument_to_parameter": "static_evidence_transfer",
+        "kwargs_mapping_key_argument_to_parameter": "static_evidence_transfer",
         "dict_literal_key": "dict_literal_key",
         "dict_literal_value": "dict_literal_value",
         "dict_item_value": "dict_item_value",
@@ -1855,12 +1965,14 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
         if kind in native_kinds:
             continue
         expected_pattern = operator_pattern.get(kind)
+        if kind == "call_return_to_assignment":
+            expected_pattern = "static_evidence_transfer"
         if not expected_pattern:
             missing.append({"edge_id": path_edge.get("edge_id"), "kind": kind, "reason": "no declared native or CTPC transfer operator"})
             continue
         evidence = path_edge.get("evidence") or {}
         required_evidence = path_edge.get("return_site") if kind in {
-            "call_return_to_assignment", "return_mapping_key_to_assignment", "return_sql_structure_to_assignment"
+            "return_mapping_key_to_assignment", "return_sql_structure_to_assignment"
         } else evidence
         required_evidence = required_evidence or evidence
         matched = False
@@ -1873,8 +1985,28 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
                 same_anchor = False
             if pattern.get("kind") != expected_pattern or not same_anchor:
                 continue
+            static_operator = "call_return_from_local" if kind == "call_return_to_assignment" else kind
+            if kind in {
+                "tuple_unpack_assignment", "dict_constructor_keyword_value", "inline_mapping_iteration_value",
+                "inline_mapping_iteration_key", "mapping_iteration_value", "mapping_iteration_key",
+                "iterable_item", "iterable_tuple_item", "iterable_item_field", "mapping_value_to_container_values",
+                "generator_yield_value", "generator_yield_tuple_item", "generator_yield_mapping_value",
+                "generator_yield_mapping_values", "generator_yield_to_assignment",
+                "callback_generator_result_to_assignment", "iterable_argument_to_parameter",
+                "callback_argument_to_parameter", "file_content_to_execution", "dict_item_read",
+                "dict_item_read_wildcard", "closure_capture", "object_field_store", "object_field_load",
+                "constructor_field_to_assignment", "attribute_read_assignment", "dict_constructor_argument_values",
+                "mapping_lookup_return",
+                "tuple_item_to_container",
+                "sequence_item_to_container", "collection_container_to_element",
+                "collection_comprehension_element", "collection_pop_return",
+                "mapping_value_argument_to_parameter", "kwargs_mapping_argument_to_parameter",
+                "kwargs_mapping_key_argument_to_parameter",
+                "call_return_to_assignment",
+            } and pattern.get("operator") != static_operator:
+                continue
             if kind in {"call_argument_to_parameter", "mapping_key_argument_to_parameter"}:
-                if int(pattern.get("argument_index", -1)) != int(path_edge.get("argument_index", -2)):
+                if int(pattern.get("argument_index") if pattern.get("argument_index") is not None else -1) != int(path_edge.get("argument_index") if path_edge.get("argument_index") is not None else -2):
                     continue
             if kind in {"keyword_argument_to_parameter", "mapping_key_keyword_to_parameter"}:
                 if str(pattern.get("keyword") or "") != str(path_edge.get("keyword") or ""):
@@ -1910,14 +2042,16 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
                 continue
             if kind == "sink_receiver_argument" and str(pattern.get("argument_index") or "") != "receiver":
                 continue
-            if kind in {"call_return_to_assignment", "return_mapping_key_to_assignment", "return_sql_structure_to_assignment",
-                        "dict_comprehension_key_preserved", "return_value", "return_sql_structure_value"}:
+            if expected_pattern == "return_fact_from_argument" and kind in {
+                "call_return_to_assignment", "return_mapping_key_to_assignment", "return_sql_structure_to_assignment",
+                "dict_comprehension_key_preserved", "return_value", "return_sql_structure_value"
+            }:
                 if str(pattern.get("callee") or "") != str(path_edge.get("callee") or ""):
                     continue
                 if path_edge.get("keyword"):
                     if str(pattern.get("keyword") or "") != str(path_edge.get("keyword") or ""):
                         continue
-                elif int(pattern.get("argument_index", -1)) != int(path_edge.get("argument_index", -2)):
+                elif int(pattern.get("argument_index") if pattern.get("argument_index") is not None else -1) != int(path_edge.get("argument_index") if path_edge.get("argument_index") is not None else -2):
                     continue
             matched = True
             break
