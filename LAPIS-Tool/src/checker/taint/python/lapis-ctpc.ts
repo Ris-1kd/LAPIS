@@ -275,7 +275,7 @@ function sourceFactForKwarg(facts: FileFacts, expression: string, keyword: strin
   // UAST call arguments may preserve ``**mapping`` or normalize it to the
   // underlying mapping identifier. Both forms name the same kwargs source.
   const parsedMapping = expression.match(/^\s*(?:\*\*\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*$/)?.[1]
-  const mapping = expectedMapping && textContainsSymbol(expression, expectedMapping) ? expectedMapping : parsedMapping
+  const mapping = expectedMapping || parsedMapping
   if (!mapping || !keyword) return undefined
   return allFacts(facts).find((fact) => fact.symbol === mapping && fact.mappingKey === keyword)
 }
@@ -452,6 +452,25 @@ function callArgsByName(callText: string): Record<string, string> {
   return result
 }
 
+function callArgumentText(info: any, positionalIndex?: number, keyword?: string, spreadMapping?: string): string | undefined {
+  const callArgs = info?.callInfo?.callArgs?.args || []
+  let argument: any
+  if (keyword) {
+    argument = callArgs.find((item: any) => item?.kind === 'keyword' && item?.name === keyword)
+  } else if (spreadMapping) {
+    argument = callArgs.find((item: any) => item?.kind === 'kwspread' &&
+      textContainsSymbol(pretty(item?.node?.argument || item?.node || ''), spreadMapping))
+  } else if (typeof positionalIndex === 'number' && Number.isInteger(positionalIndex)) {
+    const positional = callArgs.filter((item: any) => item?.kind === 'positional' || item?.kind === 'spread')
+    argument = positional[positionalIndex]
+  }
+  if (!argument) return undefined
+  const callNode = argument.node
+  const valueNode = callNode?.init || callNode?.argument || callNode?.value || callNode?.right || callNode
+  const text = pretty(valueNode)
+  return text && text !== '[object Object]' ? text : undefined
+}
+
 function calleeMatches(actual: string, expected: string | undefined): boolean {
   if (!expected) return false
   return actual === expected || actual.endsWith(`.${expected}`) || actual.split('.').pop() === expected
@@ -468,7 +487,9 @@ function factFromCallReturnSummary(facts: FileFacts, callText: string, node: any
     const pattern = summary.pattern || {}
     if (!calleeMatches(call.callee, pattern.callee)) continue
     const argIndex = Number.isInteger(pattern.argument_index) ? pattern.argument_index : 0
-    const argName = call.args[argIndex]
+    const argName = pattern.keyword
+      ? callArgsByName(callText)[String(pattern.keyword)]
+      : call.args[argIndex]
     const mapName = factMapName(summary.from?.fact)
     if (!mapName) continue
     const sourceFact = lookupFact(facts, mapName, argName)
@@ -536,8 +557,55 @@ function recordAssignment(analyzer: any, scope: any, node: any, state: any, info
   }
   recordDictLiteralKey(facts, target, rightText, node, evidence)
   recordDictLiteralValue(facts, target, rightText, node, evidence)
+  recordDictItemAssignment(facts, leftText, rightText, node, evidence)
   recordDictComprehensionKeyPreserved(facts, target, rightText, node, evidence)
   recordPercentFormatResult(facts, target, info?.rvalue, rightText, node, evidence)
+}
+
+function recordDictItemAssignment(
+  facts: FileFacts,
+  leftText: string,
+  rightText: string,
+  node: any,
+  evidence: string
+): void {
+  const match = leftText.match(/^\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\[\s*(.+)\s*\]\s*$/)
+  if (!match) return
+  const mapping = match[1]
+  const keyExpression = match[2].trim()
+  const literalKey = keyExpression.match(/^(?:['"])(.*)(?:['"])$/)?.[1]
+  if (hasPattern('assignment', 'dict_item_value')) {
+    const sourceFact = sourceFactForExpression(facts, rightText)
+    if (sourceFact) {
+      const mappingKey = literalKey || keyExpression
+      const propagated: AccessPathFact = {
+        fact: 'mapping_value',
+        symbol: mapping,
+        accessPath: `${mapping}[${literalKey ? `"${literalKey}"` : keyExpression}]`,
+        mappingKey,
+        riskKind: sourceFact.riskKind || riskKind('GENERIC_RISK'),
+        sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
+        sourceLine: sourceFact.sourceLine || lineOf(node),
+        evidence,
+      }
+      addGenericFact(facts, mapping, propagated)
+      addFact(facts.sqlStructureVars, mapping, propagated)
+    }
+  }
+  if (hasPattern('assignment', 'dict_item_key')) {
+    const sourceFact = sourceFactForExpression(facts, keyExpression)
+    if (sourceFact) {
+      addFact(facts.taintedDictKeys, mapping, {
+        fact: 'mapping_key',
+        symbol: mapping,
+        accessPath: `${mapping}.keys()[*]`,
+        riskKind: sourceFact.riskKind || riskKind(),
+        sourceFile: sourceFact.sourceFile || node?.loc?.sourcefile,
+        sourceLine: sourceFact.sourceLine || lineOf(node),
+        evidence,
+      })
+    }
+  }
 }
 
 function traceFromRuleEvidence(rule: any): any | null {
@@ -691,6 +759,8 @@ function recordGenericAssignment(
 
     const supported =
       kind === 'direct_assignment' ||
+      kind === 'mapping_key_alias' ||
+      kind === 'mapping_value_alias' ||
       kind === 'tuple_list_element' ||
       kind === 'constructor_keyword_capture' ||
       (kind === 'generator_tuple_index_join' && /\.join\s*\(/.test(rightText)) ||
@@ -711,6 +781,8 @@ function recordGenericAssignment(
       evidence,
     }
     addGenericFact(facts, key, propagated)
+    const targetMap = factMapName(factName)
+    if (targetMap) addFact(facts[targetMap], key, propagated)
     if (propagated.riskKind) {
       addFact(facts.sqlStructureVars, key, propagated)
     }
@@ -914,7 +986,9 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
   for (const rule of returnRules) {
     if (!calleeMatches(call.callee, rule.pattern?.callee)) continue
     const index = Number.isInteger(rule.pattern?.argument_index) ? rule.pattern.argument_index : 0
-    const argText = call.args[index] || ''
+    const argText = rule.pattern?.keyword
+      ? namedArgs[String(rule.pattern.keyword)] || ''
+      : call.args[index] || ''
     const inputMap = factMapName(factNameForSide(rule.from))
     const sourceFact = inputMap
       ? lookupFact(facts, inputMap, symbolNameFromText(argText) || argText)
@@ -955,10 +1029,63 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
     } else {
       sourceText = call.args.join(', ')
     }
+    const structuredSourceText = callArgumentText(
+      info,
+      Number.isInteger(rule.pattern?.argument_index) ? rule.pattern.argument_index : undefined,
+      String(rule.pattern?.keyword || '') || undefined,
+      String(rule.pattern?.mapping_variable || '') || undefined
+    )
+    if (structuredSourceText) sourceText = structuredSourceText
+    if (kind === 'receiver_argument_propagation') {
+      const receiverText = String(rule.pattern?.receiver || '')
+      const sourceFact = sourceFactForExpression(facts, receiverText)
+      const formalName = String(rule.pattern?.formal_parameter || '')
+      const bound = info?.callInfo?.boundCall?.params || []
+      const boundParam = bound.find((param: any) => param?.name === formalName)
+      if (!sourceFact || !boundParam?.name) continue
+      const factName = ruleFactName(rule.to, sourceFact.fact || 'tainted_symbol')
+      const propagated: AccessPathFact = {
+        ...sourceFact,
+        fact: factName,
+        symbol: boundParam.name,
+        accessPath: rule.to?.access_path || boundParam.name,
+        riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
+        evidence: callText,
+      }
+      addGenericFact(facts, boundParam.name, propagated)
+      const targetMap = factMapName(factName)
+      if (targetMap) addFact(facts[targetMap], boundParam.name, propagated)
+      continue
+    }
+    if (kind === 'kwargs_mapping_value_to_parameter') {
+      const sourceFact = sourceFactForKwarg(
+        facts,
+        sourceText || call.args.join(', ') || String(rule.pattern?.mapping_variable || ''),
+        String(rule.pattern?.mapping_key || ''),
+        String(rule.pattern?.mapping_variable || '')
+      )
+      const bound = info?.callInfo?.boundCall?.params || []
+      const formalName = String(rule.pattern?.formal_parameter || '')
+      const boundParam = bound.find((param: any) => param?.name === formalName)
+      if (!sourceFact || !boundParam?.name || boundParam.name === 'self') continue
+      const factName = factNameForSide(rule.to) || sourceFact.fact || 'mapping_value'
+      const propagated: AccessPathFact = {
+        ...sourceFact,
+        fact: factName,
+        symbol: boundParam.name,
+        accessPath: rule.to?.access_path || boundParam.name,
+        riskKind: ruleRiskKind(rule) || sourceFact.riskKind,
+        evidence: callText,
+      }
+      addGenericFact(facts, boundParam.name, propagated)
+      const targetMap = factMapName(factName)
+      if (targetMap) addFact(facts[targetMap], boundParam.name, propagated)
+      continue
+    }
     const sourceFact = sourceFactForExpression(facts, sourceText)
     if (!sourceFact) continue
 
-    if (kind === 'method_argument_propagation') {
+    if (kind === 'method_argument_propagation' || kind === 'keyword_argument_propagation') {
       const methodFact: AccessPathFact = {
         fact: ruleFactName(rule.to, 'tainted_symbol'),
         symbol: call.callee,
@@ -977,7 +1104,10 @@ function recordFunctionCall(analyzer: any, scope: any, node: any, state: any, in
       // ``"title " + title`` consume the fact rather than only seeing the
       // synthetic ``callee.arg0`` access path.
       const bound = info?.callInfo?.boundCall?.params || []
-      const boundParam = bound.find((param: any) => Array.isArray(param?.argIndexes) && param.argIndexes.includes(Number(rule.pattern?.argument_index || 0)))
+      const formalName = String(rule.pattern?.formal_parameter || rule.to?.access_path || '')
+      const boundParam = kind === 'keyword_argument_propagation' && formalName
+        ? bound.find((param: any) => param?.name === formalName)
+        : bound.find((param: any) => Array.isArray(param?.argIndexes) && param.argIndexes.includes(Number(rule.pattern?.argument_index || 0)))
       if (boundParam?.name && boundParam.name !== 'self') {
         const sourceMap = factMapName(sourceFact.fact)
         const boundFact = {

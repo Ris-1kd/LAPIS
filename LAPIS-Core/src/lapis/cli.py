@@ -539,6 +539,20 @@ def _build_static_dataflow_graph(
         targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
         function, file, line = str(record.get("function") or ""), str(record.get("file") or ""), int(record.get("line") or 0)
         target_texts = [_segment(code, target) for target in targets]
+        for target_node in targets:
+            if not isinstance(target_node, ast.Subscript):
+                continue
+            mapping = _segment(code, target_node.value)
+            key_node = target_node.slice.value if isinstance(target_node.slice, ast.Index) else target_node.slice
+            key_expression = _segment(code, key_node)
+            for value_name in sorted(_names_in(value)):
+                add_edge("dict_item_value", file, function, line, code, value_name,
+                         f"{mapping}[{key_expression}]", "value", "mapping_value",
+                         mapping_variable=mapping, mapping_key=key_expression)
+            for key_name in sorted(_names_in(target_node.slice)):
+                add_edge("dict_item_key", file, function, line, code, key_name,
+                         f"{mapping}.keys()[*]", "value", "mapping_key",
+                         mapping_variable=mapping, mapping_key=key_expression)
         if isinstance(value, ast.Dict):
             for target_text in target_texts:
                 for key, val in zip(value.keys, value.values):
@@ -578,8 +592,21 @@ def _build_static_dataflow_graph(
                                      f"{mapping}.keys()[*]", target_text, "mapping_key", "sql_structure_value",
                                      mapping_variable=mapping)
         for target_text in target_texts:
-            target_names = _names_in(next((target for target in targets if _segment(code, target) == target_text), targets[0]))
+            target_node = next((target for target in targets if _segment(code, target) == target_text), targets[0])
+            if isinstance(target_node, ast.Subscript):
+                continue
+            target_names = _names_in(target_node)
             for source_name in sorted(_names_in(value) - target_names):
+                if source_name in mapping_names and len(target_names) == 1:
+                    target_name = next(iter(target_names))
+                    add_edge("mapping_key_alias", file, function, line, code,
+                             f"{source_name}.keys()[*]", f"{target_name}.keys()[*]",
+                             "mapping_key", "mapping_key")
+                    add_edge("mapping_value_alias", file, function, line, code,
+                             f"{source_name}.values()[*]", f"{target_name}.values()[*]",
+                             "mapping_value", "mapping_value")
+                    mapping_names.add(target_name)
+                    continue
                 add_edge("assignment", file, function, line, code, source_name,
                          target_text, "value", "value")
 
@@ -631,6 +658,15 @@ def _build_static_dataflow_graph(
         for target in targets:
             params = [str(param) for param in (target.get("args") or [])]
             receiver_offset = 1 if isinstance(parsed.func, ast.Attribute) and target.get("owner_class") else 0
+            if receiver_offset and params and params[0] in {"self", "cls", "this"}:
+                receiver_expr = parsed.func.value if isinstance(parsed.func, ast.Attribute) else None
+                for receiver_name in sorted(_names_in(receiver_expr)) if receiver_expr is not None else []:
+                    add_cross_edge("receiver_argument_to_parameter", str(call.get("file") or ""), str(call.get("function") or ""),
+                                   str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                                   int(call.get("line") or 0), str(call.get("expr") or ""), receiver_name,
+                                   params[0], "value", "value", callee=name, receiver=receiver_name,
+                                   formal_parameter=params[0],
+                                   resolution="unique" if len(targets) == 1 else "ambiguous")
             for index, actual in enumerate(parsed.args):
                 formal_index = index + receiver_offset
                 if formal_index >= len(params):
@@ -653,7 +689,33 @@ def _build_static_dataflow_graph(
                                  formal_parameter=params[formal_index],
                                  resolution="unique" if len(targets) == 1 else "ambiguous")
             for keyword in parsed.keywords:
-                if keyword.arg is None or keyword.arg not in params:
+                if keyword.arg is None:
+                    mapping = _segment(str(call.get("expr") or ""), keyword.value)
+                    mapping_name = mapping.strip()
+                    for entry in edges:
+                        if entry.get("kind") not in {"dict_literal_value", "dict_item_value"}:
+                            continue
+                        entry_node = nodes.get(str(entry.get("to") or ""), {})
+                        source_node = nodes.get(str(entry.get("from") or ""), {})
+                        if entry_node.get("file") != call.get("file") or entry_node.get("function") != call.get("function"):
+                            continue
+                        entry_access = str(entry_node.get("access_path") or "")
+                        if not entry_access.startswith(f"{mapping_name}["):
+                            continue
+                        formal = str(entry.get("mapping_key") or "").strip().strip("'\"")
+                        if formal not in params:
+                            continue
+                        add_cross_edge("kwargs_mapping_value_to_parameter",
+                                       str(call.get("file") or ""), str(call.get("function") or ""),
+                                       str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
+                                       int(call.get("line") or 0), str(call.get("expr") or ""),
+                                       entry_access, formal,
+                                       "mapping_value", "value", callee=name, mapping_variable=mapping_name,
+                                       mapping_key=formal, formal_parameter=formal,
+                                       source_symbol=source_node.get("access_path"),
+                                       resolution="unique" if len(targets) == 1 else "ambiguous")
+                    continue
+                if keyword.arg not in params:
                     continue
                 for actual_name in sorted(_names_in(keyword.value)):
                     add_cross_edge("keyword_argument_to_parameter", str(call.get("file") or ""), str(call.get("function") or ""),
@@ -758,20 +820,23 @@ def _build_static_dataflow_graph(
                                        str(assignment.get("file") or ""), str(assignment.get("function") or ""),
                                        int(assignment.get("line") or 0), code, "$return.keys()[*]",
                                        f"{target_expr}.keys()[*]", "mapping_key", "mapping_key", callee=callee,
-                                       argument_index=binding.get("argument_index"), resolution=binding.get("resolution"),
+                                       argument_index=binding.get("argument_index"), keyword=binding.get("keyword"),
+                                       resolution=binding.get("resolution"),
                                        return_site=return_site)
                     else:
                         add_cross_edge("call_return_to_assignment", str(target.get("file") or assignment.get("file") or ""), callee,
                                        str(assignment.get("file") or ""), str(assignment.get("function") or ""),
                                        int(assignment.get("line") or 0), code, "$return", target_expr,
                                        "return_value", "value", callee=callee,
-                                       argument_index=binding.get("argument_index"), resolution=binding.get("resolution"),
+                                       argument_index=binding.get("argument_index"), keyword=binding.get("keyword"),
+                                       resolution=binding.get("resolution"),
                                        return_site=return_site)
                         add_cross_edge("return_sql_structure_to_assignment", str(target.get("file") or assignment.get("file") or ""), callee,
                                        str(assignment.get("file") or ""), str(assignment.get("function") or ""),
                                        int(assignment.get("line") or 0), code, "$return", target_expr,
                                        "sql_structure_value", "sql_structure_value", callee=callee,
-                                       argument_index=binding.get("argument_index"), resolution=binding.get("resolution"),
+                                       argument_index=binding.get("argument_index"), keyword=binding.get("keyword"),
+                                       resolution=binding.get("resolution"),
                                        return_site=return_site)
 
     source = evidence_case.get("source") or {}
@@ -813,7 +878,7 @@ def _build_static_dataflow_graph(
             mapping = _segment(sink_expr, keyword.value)
             mapping_entries = [
                 edge for edge in edges
-                if edge.get("kind") == "dict_literal_value"
+                if edge.get("kind") in {"dict_literal_value", "dict_item_value"}
                 and nodes.get(str(edge.get("to") or ""), {}).get("function") == sink_function
                 and nodes.get(str(edge.get("to") or ""), {}).get("access_path", "").startswith(f"{mapping}[")
             ]

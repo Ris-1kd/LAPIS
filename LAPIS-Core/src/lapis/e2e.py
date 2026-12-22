@@ -1393,6 +1393,92 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
                 "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
                 "description": "Source-linked call argument is bound to the statically resolved callee formal parameter.",
             })
+        elif kind == "keyword_argument_propagation":
+            callee = str(obligation.get("callee") or "")
+            keyword = str(obligation.get("keyword") or "")
+            formal = str(observed.get("to") or "")
+            source_symbol = str(observed.get("from") or "")
+            fact_name = str(obligation.get("from_fact") or "tainted_symbol")
+            if not callee or not keyword or not formal or not source_symbol:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-keyword-{observed.get('line')}-{keyword}",
+                "event": "function_call",
+                "pattern": {"kind": "keyword_argument_propagation", "callee": callee,
+                            "keyword": keyword, "formal_parameter": formal},
+                "from": {"fact": fact_name, "expr": source_symbol},
+                "to": {"fact": fact_name, "expr": formal, "access_path": formal,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "Source-linked keyword argument is bound to this statically resolved formal parameter.",
+            })
+        elif kind == "kwargs_mapping_value_to_parameter":
+            callee = str(observed.get("callee") or "")
+            mapping = str(observed.get("mapping_variable") or "")
+            key = str(observed.get("mapping_key") or "")
+            formal = str(observed.get("formal_parameter") or "")
+            if not callee or not mapping or not key or not formal:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-kwargs-param-{observed.get('line')}-{key}",
+                "event": "function_call",
+                "pattern": {"kind": "kwargs_mapping_value_to_parameter", "callee": callee,
+                            "mapping_variable": mapping, "mapping_key": key,
+                            "formal_parameter": formal},
+                "from": {"fact": "mapping_value", "expr": f'{mapping}["{key}"]'},
+                "to": {"fact": "mapping_value", "expr": formal, "access_path": formal,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "The source-bearing mapping value is expanded as a keyword and bound to this callee formal.",
+            })
+        elif kind == "receiver_argument_propagation":
+            callee = str(observed.get("callee") or "")
+            receiver = str(observed.get("receiver") or observed.get("from") or "")
+            formal = str(observed.get("formal_parameter") or "")
+            if not callee or not receiver or not formal:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-receiver-{observed.get('line')}-{receiver}",
+                "event": "function_call",
+                "pattern": {"kind": "receiver_argument_propagation", "callee": callee,
+                            "receiver": receiver, "formal_parameter": formal},
+                "from": {"fact": "tainted_symbol", "expr": receiver},
+                "to": {"fact": "tainted_symbol", "expr": formal, "access_path": formal,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "A source-reached receiver is bound to the statically resolved method receiver parameter.",
+            })
+        elif kind == "direct_assignment":
+            source_symbol = str(observed.get("from") or "")
+            target = str(observed.get("to") or "")
+            if not source_symbol or not target:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-alias-{observed.get('line')}-{source_symbol}-{target}",
+                "event": "assignment",
+                "pattern": {"kind": "direct_assignment"},
+                "from": {"fact": "tainted_symbol", "expr": source_symbol},
+                "to": {"fact": "tainted_symbol", "expr": target, "access_path": target,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "A source-linked local alias assignment is backed by this exact AST edge.",
+            })
+        elif kind in {"mapping_key_alias", "mapping_value_alias"}:
+            source_access = str(observed.get("from") or "")
+            target_access = str(observed.get("to") or "")
+            fact_name = str(obligation.get("from_fact") or ("mapping_key" if kind == "mapping_key_alias" else "mapping_value"))
+            if not source_access or not target_access:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-{kind}-{observed.get('line')}-{target_access}",
+                "event": "assignment",
+                "pattern": {"kind": kind},
+                "from": {"fact": fact_name, "expr": source_access},
+                "to": {"fact": fact_name, "expr": target_access, "access_path": target_access,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "The same typed mapping fact is carried through this source-located alias assignment.",
+            })
         elif kind == "dict_literal_value":
             source_symbol = str(observed.get("source_symbol") or "")
             target = str(observed.get("target") or "")
@@ -1409,6 +1495,39 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
                        "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
                 "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
                 "description": "A source-reached value is stored in the statically observed mapping consumed by the sink.",
+            })
+        elif kind == "dict_item_value":
+            source_symbol = str(observed.get("source_symbol") or "")
+            target = str(observed.get("target") or observed.get("mapping_variable") or "")
+            mapping_key = str(observed.get("mapping_key") or "")
+            if not source_symbol or not target or not mapping_key:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-dict-item-value-{observed.get('line')}-{mapping_key}",
+                "event": "assignment",
+                "pattern": {"kind": "dict_item_value", "mapping_variable": target, "mapping_key": mapping_key},
+                "from": {"fact": "tainted_symbol", "expr": source_symbol},
+                "to": {"fact": "mapping_value", "expr": f"{target}[{mapping_key}]",
+                       "access_path": f"{target}[{mapping_key}]",
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "A source-reached value is assigned into a statically observed indexed mapping entry.",
+            })
+        elif kind == "dict_item_key":
+            source_symbol = str(observed.get("source_symbol") or "")
+            target = str(observed.get("target") or "")
+            mapping_key = str(observed.get("mapping_key") or "")
+            if not source_symbol or not target or not mapping_key:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-dict-item-key-{observed.get('line')}-{mapping_key}",
+                "event": "assignment",
+                "pattern": {"kind": "dict_item_key", "mapping_variable": target, "mapping_key": mapping_key},
+                "from": {"fact": "tainted_symbol", "expr": source_symbol},
+                "to": {"fact": "mapping_key", "expr": target, "access_path": f"{target}.keys()[*]",
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "A source-derived index is written as a dictionary key at this observed subscript assignment.",
             })
         elif kind == "kwargs_mapping_value_to_sink":
             mapping = str(observed.get("mapping_variable") or "")
@@ -1431,14 +1550,16 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
         elif kind == "return_fact_from_argument":
             callee = str(obligation.get("callee") or "")
             index = obligation.get("argument_index")
+            keyword = str(obligation.get("keyword") or "")
             fact_name = str(obligation.get("from_fact") or "tainted_symbol")
-            if not callee or not isinstance(index, int) or not observed.get("file") or not observed.get("line") or not observed.get("code"):
+            if not callee or (not isinstance(index, int) and not keyword) or not observed.get("file") or not observed.get("line") or not observed.get("code"):
                 continue
             summaries = contract.setdefault("function_summaries", [])
             if any(
                 item.get("pattern", {}).get("kind") == "return_fact_from_argument"
                 and item.get("pattern", {}).get("callee") == callee
                 and int(item.get("pattern", {}).get("argument_index", -1)) == index
+                and str(item.get("pattern", {}).get("keyword") or "") == keyword
                 and str((item.get("from") or {}).get("fact") or "tainted_symbol") == fact_name
                 and (item.get("evidence") or {}).get("file") == observed.get("file")
                 and int((item.get("evidence") or {}).get("line") or 0) == int(observed.get("line") or 0)
@@ -1449,8 +1570,10 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
             summaries.append({
                 "summary_id": f"static-obligation-return-{callee}-{index}-{fact_name}-{observed['line']}",
                 "event": "return",
-                "pattern": {"kind": "return_fact_from_argument", "callee": callee, "argument_index": index},
-                "from": {"fact": fact_name, "expr": f"$arg{index}"},
+                "pattern": {"kind": "return_fact_from_argument", "callee": callee,
+                            **({"argument_index": index} if isinstance(index, int) else {}),
+                            **({"keyword": keyword} if keyword else {})},
+                "from": {"fact": fact_name, "expr": f"$arg{index}" if isinstance(index, int) else keyword},
                 "to": {"fact": fact_name, "expr": "$return", "access_path": target_access,
                        "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
                 "evidence": {"file": observed["file"], "line": int(observed["line"]), "code": observed["code"]},
@@ -1601,10 +1724,17 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
     operator_pattern = {
         "call_argument_to_parameter": "method_argument_propagation",
         "mapping_key_argument_to_parameter": "method_argument_propagation",
-        "keyword_argument_to_parameter": "method_argument_propagation",
-        "mapping_key_keyword_to_parameter": "method_argument_propagation",
+        "keyword_argument_to_parameter": "keyword_argument_propagation",
+        "mapping_key_keyword_to_parameter": "keyword_argument_propagation",
+        "kwargs_mapping_value_to_parameter": "kwargs_mapping_value_to_parameter",
+        "receiver_argument_to_parameter": "receiver_argument_propagation",
         "dict_literal_key": "dict_literal_key",
         "dict_literal_value": "dict_literal_value",
+        "dict_item_value": "dict_item_value",
+        "dict_item_key": "dict_item_key",
+        "assignment": "direct_assignment",
+        "mapping_key_alias": "mapping_key_alias",
+        "mapping_value_alias": "mapping_value_alias",
         "dict_comprehension_key_preserved": "return_fact_from_argument",
         "return_value": "return_fact_from_argument",
         "return_sql_structure_value": "return_fact_from_argument",
@@ -1647,6 +1777,36 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
             if kind in {"call_argument_to_parameter", "mapping_key_argument_to_parameter"}:
                 if int(pattern.get("argument_index", -1)) != int(path_edge.get("argument_index", -2)):
                     continue
+            if kind in {"keyword_argument_to_parameter", "mapping_key_keyword_to_parameter"}:
+                if str(pattern.get("keyword") or "") != str(path_edge.get("keyword") or ""):
+                    continue
+            if kind == "receiver_argument_to_parameter":
+                if str(pattern.get("receiver") or "") != str(path_edge.get("receiver") or ""):
+                    continue
+                if str(pattern.get("formal_parameter") or "") != str(path_edge.get("formal_parameter") or ""):
+                    continue
+                if str(pattern.get("formal_parameter") or "") != str(path_edge.get("formal_parameter") or ""):
+                    continue
+            if kind == "kwargs_mapping_value_to_parameter":
+                if str(pattern.get("mapping_variable") or "") != str(path_edge.get("mapping_variable") or ""):
+                    continue
+            if kind in {"dict_item_value", "dict_item_key"}:
+                if str(pattern.get("mapping_variable") or "") != str(path_edge.get("mapping_variable") or ""):
+                    continue
+            if kind == "assignment" and (
+                str(pattern.get("kind") or "") != "direct_assignment"
+                or str((contract_edge.get("from") or {}).get("expr") or "") != str(path_edge.get("from") or "")
+                or str((contract_edge.get("to") or {}).get("expr") or "") != str(path_edge.get("to") or "")
+            ):
+                continue
+            if kind in {"mapping_key_alias", "mapping_value_alias"} and str(pattern.get("kind") or "") != kind:
+                continue
+                if str(pattern.get("mapping_key") or "").strip("'\"") != str(path_edge.get("mapping_key") or "").strip("'\""):
+                    continue
+                if str(pattern.get("mapping_key") or "").strip("'\"") != str(path_edge.get("mapping_key") or "").strip("'\""):
+                    continue
+                if str(pattern.get("formal_parameter") or "") != str(path_edge.get("formal_parameter") or ""):
+                    continue
                 if str(pattern.get("callee") or "").split(".")[-1] != str(path_edge.get("callee") or ""):
                     continue
             if kind == "kwargs_mapping_value_to_sink" and str(pattern.get("mapping_key") or "").strip("'\"") != str(path_edge.get("mapping_key") or "").strip("'\""):
@@ -1655,7 +1815,10 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
                         "dict_comprehension_key_preserved", "return_value", "return_sql_structure_value"}:
                 if str(pattern.get("callee") or "") != str(path_edge.get("callee") or ""):
                     continue
-                if int(pattern.get("argument_index", -1)) != int(path_edge.get("argument_index", -2)):
+                if path_edge.get("keyword"):
+                    if str(pattern.get("keyword") or "") != str(path_edge.get("keyword") or ""):
+                        continue
+                elif int(pattern.get("argument_index", -1)) != int(path_edge.get("argument_index", -2)):
                     continue
             matched = True
             break

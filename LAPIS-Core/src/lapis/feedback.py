@@ -109,18 +109,41 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
         target_node = nodes.get(str(edge.get("to") or {}), {})
         source_access = str(source_node.get("access_path") or "")
         target_access = str(target_node.get("access_path") or "")
-        if kind in {"call_argument_to_parameter", "mapping_key_argument_to_parameter",
-                    "keyword_argument_to_parameter", "mapping_key_keyword_to_parameter"}:
+        if kind == "receiver_argument_to_parameter":
+            result.append({
+                "pattern": "receiver_argument_propagation",
+                "callee": edge.get("callee"), "formal_parameter": edge.get("formal_parameter"),
+                "reason": "the source-reached receiver binds to the resolved method receiver parameter",
+                "evidence": {**evidence, "from": source_access, "receiver": edge.get("receiver"),
+                             "callee": edge.get("callee"), "formal_parameter": edge.get("formal_parameter"),
+                             "resolution": edge.get("resolution")},
+            })
+        elif kind == "kwargs_mapping_value_to_parameter":
+            result.append({
+                "pattern": "kwargs_mapping_value_to_parameter",
+                "callee": edge.get("callee"), "formal_parameter": edge.get("formal_parameter"),
+                "reason": "the mapping entry is expanded as a keyword and bound to this resolved formal",
+                "evidence": {**evidence, "mapping_variable": edge.get("mapping_variable"),
+                             "mapping_key": edge.get("mapping_key"), "callee": edge.get("callee"),
+                             "formal_parameter": edge.get("formal_parameter"),
+                             "source_symbol": edge.get("source_symbol"),
+                             "resolution": edge.get("resolution")},
+            })
+        elif kind in {"call_argument_to_parameter", "mapping_key_argument_to_parameter",
+                      "keyword_argument_to_parameter", "mapping_key_keyword_to_parameter"}:
             fact_name = "mapping_key" if kind.startswith("mapping_key") else "tainted_symbol"
             source_symbol = source_access.split(".", 1)[0].split("[", 1)[0]
+            keyword_binding = kind in {"keyword_argument_to_parameter", "mapping_key_keyword_to_parameter"}
             result.append({
-                "pattern": "method_argument_propagation",
+                "pattern": "keyword_argument_propagation" if keyword_binding else "method_argument_propagation",
                 "callee": edge.get("callee"), "argument_index": edge.get("argument_index"),
+                "keyword": edge.get("keyword"),
                 "reason": "source-to-sink graph resolves this actual argument to the callee formal",
                 "from_fact": fact_name,
                 "evidence": {**evidence, "from": source_symbol,
                              "to": edge.get("formal_parameter") or target_access,
                              "callee": edge.get("callee"), "argument_index": edge.get("argument_index"),
+                             "keyword": edge.get("keyword"),
                              "resolution": edge.get("resolution")},
             })
         elif kind == "dict_literal_key":
@@ -131,6 +154,37 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
             result.append({"pattern": "dict_literal_value", "reason": "source-to-sink graph stores the source in this mapping entry",
                            "evidence": {**evidence, "source_symbol": source_access, "target": target,
                                         "mapping_key": str(edge.get("mapping_key") or "").strip("'\"")}})
+        elif kind == "dict_item_value":
+            target = target_access.split("[", 1)[0]
+            result.append({"pattern": "dict_item_value", "reason": "source-to-sink graph writes the source into this indexed mapping entry",
+                           "evidence": {**evidence, "source_symbol": source_access,
+                                        "target": target, "mapping_variable": edge.get("mapping_variable"),
+                                        "mapping_key": str(edge.get("mapping_key") or "").strip("'\"")}})
+        elif kind == "dict_item_key":
+            result.append({"pattern": "dict_item_key", "reason": "source-to-sink graph writes a source-derived key into this mapping",
+                           "evidence": {**evidence, "source_symbol": source_access,
+                                        "target": edge.get("mapping_variable"),
+                                        "mapping_key": str(edge.get("mapping_key") or "").strip("'\"")}})
+        elif kind == "assignment":
+            if source_access and target_access and source_access != target_access:
+                result.append({"pattern": "direct_assignment",
+                               "reason": "the source-to-sink graph observes this local alias assignment",
+                               "evidence": {**evidence, "from": source_access, "to": target_access}})
+        elif kind in {"mapping_key_alias", "mapping_value_alias"}:
+            fact_name = "mapping_key" if kind == "mapping_key_alias" else "mapping_value"
+            result.append({"pattern": kind, "from_fact": fact_name,
+                           "reason": "the source-to-sink graph records this typed mapping alias",
+                           "evidence": {**evidence, "from": source_access, "to": target_access}})
+        elif kind in {"mapping_key_alias", "mapping_value_alias"}:
+            fact_name = "mapping_key" if kind == "mapping_key_alias" else "mapping_value"
+            result.append({"pattern": kind, "from_fact": fact_name,
+                           "reason": "the source-to-sink graph records this typed mapping alias",
+                           "evidence": {**evidence, "from": source_access, "to": target_access}})
+        elif kind == "assignment":
+            if source_access and target_access and source_access != target_access:
+                result.append({"pattern": "direct_assignment",
+                               "reason": "the source-to-sink graph observes this local alias assignment",
+                               "evidence": {**evidence, "from": source_access, "to": target_access}})
         elif kind == "kwargs_mapping_value_to_sink":
             result.append({"pattern": "kwargs_mapping_value_to_sink",
                            "reason": "the source-bearing mapping entry is expanded into the sink call",
@@ -160,12 +214,14 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
             result.append({
                 "pattern": "return_fact_from_argument",
                 "callee": edge.get("callee"), "argument_index": edge.get("argument_index"),
+                "keyword": edge.get("keyword"),
                 "from_fact": fact_name,
                 "reason": "the source-reachable formal reaches this statically observed return value",
                 "evidence": {**return_site, "callsite_file": evidence.get("file"),
                              "callsite_line": evidence.get("line"),
                              "callee": edge.get("callee"),
                              "argument_index": edge.get("argument_index"),
+                             "keyword": edge.get("keyword"),
                              "resolution": edge.get("resolution")},
             })
         elif kind == "percent_mapping_key":
