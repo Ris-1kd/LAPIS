@@ -37,9 +37,9 @@
 
 | Benchmark | 闭环 | 初判 | 备注 |
 |---|---:|---|---|
-| `cve-2026-47731-ait-core` | 通过 | `connectivity_gap` | benchmark 目录标签是 `propagation_gap`；实际选路为 CCEC → CTPC，finding/trace/gate 均接受。属于 1 例类别误判。 |
+| `cve-2026-47731-ait-core` | 通过 | `connectivity_gap` | 已按 CCEC → CTPC 的实际复合缺口重分类为 `mixed_case`；finding/trace/gate 均接受。初判仍偏向 connectivity。 |
 | `cve-2025-1753-llama-index` | 通过 | `propagation_gap` | 将 CTPC 合同限制到 exact static source-to-sink path 后，独立审查接受，finding/trace/gate 均通过。 |
 
-因此当前**这 11 个已定向复测案例闭环为 11/11（100%）**；原先静态图 gate 的 9 例为 9/9。分类与目录标签相同的为 10/11（90.9%），唯一偏差是 AIT Core。11 例的 trace 校验都接受，未见 source/sink endpoint mismatch；Trestle 46345、Stata 和 LlamaIndex 各输出 2 条均通过 trace 的 finding，仍需去重审计。
+因此当前**这 11 个已定向复测案例闭环为 11/11（100%）**；原先静态图 gate 的 9 例为 9/9。按当前 benchmark 标签比较初判，10/11（90.9%）一致，AIT Core 被预测为 connectivity 而现归为 mixed。11 例的 trace 校验都接受，未见 source/sink endpoint mismatch；Trestle 46345、Stata 和 LlamaIndex 各输出 2 条均通过 trace 的 finding，仍需去重审计。
 
 这个 100% 只覆盖上述定向案例，不代表 23 个 propagation_gap benchmark 全量通过率；尚未对全量 23 例重跑。
