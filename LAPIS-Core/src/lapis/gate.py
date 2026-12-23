@@ -396,8 +396,96 @@ def _callgraph_connectivity_candidates(
     return candidates
 
 
+def _endpoint_outer_starts(
+    dataset_dir: Path, side: str, anchor: dict[str, Any], frozen: dict[str, Any],
+) -> set[int] | None:
+    """Return outer function lines for a verified local endpoint, or None if unverified."""
+    if not anchor.get("matches_anchor") or not anchor.get("file"):
+        return None
+    if any(anchor.get(key) != frozen.get(key) for key in ("file", "line")):
+        return None
+    try:
+        path = (dataset_dir / anchor["file"]).resolve()
+        if not path.is_relative_to(dataset_dir.resolve()) or path.suffix != ".py":
+            return None
+        line = int(anchor.get("line") or 0)
+        module = ast.parse(path.read_bytes())
+    except (OSError, SyntaxError, ValueError, TypeError, RuntimeError, RecursionError):
+        return None
+
+    owners = [
+        node for node in ast.walk(module)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.lineno <= line <= (node.end_lineno or node.lineno)
+    ]
+    if not owners:
+        return None
+    owner = max(owners, key=lambda node: node.lineno)
+    expected = str(anchor.get("function") or "").rsplit(".", 1)[-1]
+    if expected and owner.name != expected:
+        return None
+    if side == "source":
+        symbol = anchor.get("symbol")
+        if not symbol or not any(
+            getattr(node, "lineno", None) == line
+            and (getattr(node, "id", None) or getattr(node, "arg", None)) == symbol
+            for node in ast.walk(owner)
+        ):
+            return None
+    else:
+        name = str(anchor.get("callee") or "").rsplit(".", 1)[-1]
+        if not name or not any(
+            isinstance(node, ast.Call) and node.lineno <= line <= (node.end_lineno or node.lineno)
+            and (getattr(node.func, "attr", None) or getattr(node.func, "id", None)) == name
+            for node in ast.walk(owner)
+        ):
+            return None
+    return {node.lineno for node in owners if node is not owner}
+
+
+def _unmapped_local_endpoint(
+    corridor: dict[str, Any], evidence: dict[str, Any] | None, dataset_dir: Path | None,
+    case: dict[str, Any], matched_starts: dict[str, set[int]],
+) -> str | None:
+    """Check local function coverage without modifying the shared callgraph evidence."""
+    if not dataset_dir or not evidence or not corridor.get("available"):
+        return None
+    if not any(matched_starts.values()):
+        return None
+    for side, starts in matched_starts.items():
+        if starts and not corridor.get("path_exists"):
+            continue
+        outer = _endpoint_outer_starts(
+            dataset_dir, side, evidence.get(side) or {}, case.get(side) or {},
+        )
+        # No node, or only enclosing definitions. Executing a factory
+        # does not establish that its nested callback was invoked.
+        if outer is not None and starts.issubset(outer):
+            return side
+    return None
+
+
+def _staged_endpoint_copy(dataset_dir: Path, filename: str) -> str | None:
+    """Recognize a duplicated dataset prefix only for byte-identical local copies."""
+    path = Path(filename)
+    if len(path.parts) < 2 or path.parts[0] != dataset_dir.name or ".." in path.parts:
+        return None
+    shorter = Path(*path.parts[1:])
+    try:
+        root = dataset_dir.resolve()
+        original = (root / path).resolve()
+        copy = (root / shorter).resolve()
+        if original.is_relative_to(root) and copy.is_relative_to(root):
+            if original.is_file() and copy.is_file() and original.read_bytes() == copy.read_bytes():
+                return str(shorter)
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
 def _callgraph_corridor(
-    case: dict[str, Any], dataset_dir: Path | None, callgraph_path: Path | None
+    case: dict[str, Any], dataset_dir: Path | None, callgraph_path: Path | None,
+    *, matched_starts: dict[str, set[int]] | None = None,
 ) -> dict[str, Any]:
     """Measure the observed callgraph corridor between frozen endpoint anchors.
 
@@ -425,6 +513,9 @@ def _callgraph_corridor(
     source_file, source_line = str(source.get("file") or ""), int(source.get("line") or 0)
     sink_file, sink_line = str(sink.get("file") or ""), int(sink.get("line") or 0)
     source_nodes, sink_nodes = set(), set()
+    # Aliases are weak coverage evidence only. Never seed graph traversal with them.
+    source_copy = _staged_endpoint_copy(dataset_dir, source_file)
+    sink_copy = _staged_endpoint_copy(dataset_dir, sink_file)
     symbolic = set()
     for node_id, node in nodes.items():
         if not isinstance(node, dict):
@@ -437,6 +528,11 @@ def _callgraph_corridor(
             source_nodes.add(str(node_id))
         if relative == sink_file and start <= sink_line <= max(start, end):
             sink_nodes.add(str(node_id))
+        if matched_starts is not None and relative:
+            if relative in (source_file, source_copy) and start <= source_line <= max(start, end):
+                matched_starts["source"].add(start)
+            if relative in (sink_file, sink_copy) and start <= sink_line <= max(start, end):
+                matched_starts["sink"].add(start)
     if not source_nodes or not sink_nodes:
         return {**empty, "available": True, "source_node_count": len(source_nodes), "sink_node_count": len(sink_nodes)}
     adjacency: dict[str, list[str]] = {}
@@ -592,7 +688,8 @@ def build_evidence_gate_report(
     evidence = load_json(evidence_file) if evidence_file and evidence_file.exists() else None
     cg_file = callgraph_path or _resolve_case_file(case_dir, case.get("callgraph"))
     callgraph_summary = summarize_callgraph(cg_file)
-    corridor = _callgraph_corridor(case, dataset_file, cg_file)
+    matched_starts: dict[str, set[int]] = {"source": set(), "sink": set()}
+    corridor = _callgraph_corridor(case, dataset_file, cg_file, matched_starts=matched_starts)
     frontier = _source_frontier(evidence, callgraph_summary)
     backward = _sink_backward(evidence)
     local = _local_structure(evidence)
@@ -647,6 +744,9 @@ def build_evidence_gate_report(
             "callgraph": callgraph_summary,
         },
         "callgraph_corridor": corridor,
+        "unmapped_local_endpoint": _unmapped_local_endpoint(
+            corridor, evidence, dataset_file, case, matched_starts,
+        ),
         "local_structure_evidence": local,
         "negative_evidence": negatives,
         "explosion_risk": risk,

@@ -97,3 +97,41 @@ class BenchmarkPromotionTests(TestCase):
         self.assertFalse(Path(case["dataset_dir"]).is_absolute())
         self.assertFalse(Path(case["rule_file"]).is_absolute())
         self.assertFalse(Path(case["promotion"]["benchmark_dir"]).is_absolute())
+
+    def test_nested_dataset_keeps_one_driver_and_exact_anchor_paths(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            benchmark = root / "sample"
+            dataset = benchmark / "dataset"
+            for folder in ("source", "poc", "other"):
+                (dataset / folder).mkdir(parents=True)
+            (dataset / "source/service.py").write_text("display(value)\n")
+            (dataset / "other/service.py").write_text("unrelated()\n")
+            (dataset / "helper.py").write_text("value = 1\n")
+            (dataset / "poc/driver.py").write_text("def run():\n    return 1\n")
+            (benchmark / "rules.json").write_text(json.dumps([{
+                "checkerIds": ["sample_checker"],
+                "entrypoints": [{"filePath": "/poc/driver.py", "functionName": "run"}],
+            }]))
+            for prefix in ("", "dataset/"):
+                with self.subTest(prefix=prefix):
+                    manifest = {
+                        "case_id": "sample", "project": "sample", "gap_type": "connectivity_gap",
+                        "repair_branch": "ccec", "rule_file": "rules.json",
+                        "source_dir": "dataset", "poc_dir": "dataset/poc",
+                        "source": {"file": prefix + "poc/driver.py", "line": 1},
+                        "sink": {"file": prefix + "source/service.py", "line": 1},
+                    }
+                    (benchmark / "manifest.json").write_text(json.dumps(manifest))
+                    path, _ = promote_benchmark_manifest(benchmark, root / "promoted")
+                    case = json.loads(path.read_text())
+                    staged = path.parent / case["dataset_dir"]
+                    self.assertEqual(case["source"]["file"], "poc/driver.py")
+                    self.assertEqual(case["sink"]["file"], "source/service.py")
+                    self.assertEqual(case["sink"]["expr"], "display(value)")
+                    self.assertEqual(list(staged.rglob("driver.py")), [staged / "poc/driver.py"])
+                    self.assertTrue((staged / "helper.py").is_file())
+                    rules = json.loads((path.parent / case["rule_file"]).read_text())
+                    entry = rules[0]["entrypoints"][0]
+                    self.assertEqual(entry["funcLocStart"], 1)
+                    self.assertEqual(staged / entry["filePath"].lstrip("/"), staged / case["source"]["file"])

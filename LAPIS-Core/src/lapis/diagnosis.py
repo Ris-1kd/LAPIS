@@ -324,7 +324,10 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     }
     candidates = _strong_connectivity_candidates(gate)
     corridor = gate.get("callgraph_corridor") or {}
-    corridor_anchored = bool(corridor.get("available") and corridor.get("anchors_resolved"))
+    corridor_anchored = bool(
+        corridor.get("available") and corridor.get("anchors_resolved")
+        and not gate.get("unmapped_local_endpoint")
+    )
     corridor_path = corridor.get("path_exists") if corridor_anchored else None
     source_rooted_connectivity = any(
         isinstance(item, dict) and _candidate_is_source_rooted(gate, item)
@@ -355,9 +358,12 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         and int(corridor.get("source_frontier_dangling_count", 0) or 0) > 0
         and source_rooted_connectivity
     )
-    call_context_reachable = bool(corridor_path) if corridor_anchored else bool(
-        baseline.get("call_context_reachable", baseline.get("call_context_related"))
-    )
+    # Global counters only establish that the scan saw both endpoint kinds.
+    # Preserve the older input format for callers without a corridor report.
+    explicit_context = baseline.get("call_context_reachable")
+    if explicit_context is None and "callgraph_corridor" not in gate:
+        explicit_context = baseline.get("call_context_related")
+    call_context_reachable = bool(corridor_path) if corridor_anchored else bool(explicit_context)
     explicit_corridor_open = bool(
         corridor.get("available") and not corridor_path_proven
     )
@@ -365,7 +371,7 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         not corridor.get("available")
         and baseline.get("source_hit")
         and baseline.get("sink_hit")
-        and baseline.get("call_context_reachable", baseline.get("call_context_related"))
+        and explicit_context
         and not source_rooted_connectivity
         and not path_relevant_symbolic
     )
@@ -389,6 +395,7 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         "source_rooted_connectivity_candidate": source_rooted_connectivity,
         "path_relevant_symbolic_callee": path_relevant_symbolic,
         "corridor_anchored": corridor_anchored,
+        "unmapped_local_endpoint": gate.get("unmapped_local_endpoint"),
         "corridor_path_exists": corridor_path,
         "callgraph_path_proven": callgraph_path_supported,
         "callgraph_path_support_basis": (
@@ -429,10 +436,9 @@ def _score_evidence(features: dict[str, Any]) -> tuple[dict[str, int], list[str]
         and features["source_hit"]
         and features["sink_hit"]
         and not features["complete_taint_path_found"]
-        and (
-            (features["symbolic_or_dangling_callee"] and not features["call_context_reachable"])
-            or not features["call_context_reachable"]
-        )
+        # Missing graph coverage is unknown. Only a measured disconnection
+        # can add this extra score to an existing connectivity candidate.
+        and features.get("corridor_path_exists") is False
     ):
         connectivity += 3
         reasons.append("a source-rooted call-edge candidate remains on an unresolved call context")
@@ -483,6 +489,9 @@ def _deferred_prediction(
         kind, basis = con, "Sink was not observed. Endpoint configuration remains a possible cause."
     elif features["corridor_path_exists"] is False:
         kind, basis = con, "Both endpoints were located but no connecting call path was observed."
+    elif features.get("unmapped_local_endpoint") and not features["corridor_anchored"]:
+        side = features["unmapped_local_endpoint"]
+        kind, basis = con, f"The local {side} function has no matching graph node. Coverage is uncertain."
     elif features["callgraph_path_proven"] or features["call_context_reachable"]:
         kind, basis = pro, "A call context is reachable but no propagation gap was established."
     elif scores["propagation"] > scores["connectivity"]:
