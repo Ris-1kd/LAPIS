@@ -3181,7 +3181,12 @@ def _manifest_case_file(value: str, source_dir: Path, benchmark_dir: Path | None
     # staged root. Keep real subdirectories such as dataset/source intact.
     if benchmark_dir is not None:
         raw = benchmark_dir / path
-        if raw.is_relative_to(source_dir) and raw.is_file():
+        try:
+            raw.relative_to(source_dir)
+            raw_is_in_source = True
+        except ValueError:
+            raw_is_in_source = False
+        if raw_is_in_source and raw.is_file():
             return str(raw.relative_to(source_dir))
     if (source_dir / path).is_file():
         return str(path)
@@ -3233,8 +3238,11 @@ def _stage_manifest_dataset(benchmark_dir: Path, source_dir: Path, case_dir: Pat
             shutil.copy2(child, target)
     poc_source = benchmark_dir / poc_dir
     # A driver inside the source tree was already copied with the tree.
-    if poc_source.is_relative_to(source_dir):
+    try:
+        poc_source.relative_to(source_dir)
         return staging
+    except ValueError:
+        pass
     poc_target = staging / poc_dir
     if poc_source.is_dir() and not poc_target.exists():
         shutil.copytree(poc_source, poc_target)

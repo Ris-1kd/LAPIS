@@ -12,6 +12,14 @@ from typing import Any
 from .trace_validation import validate_finding_trace
 
 
+def _is_relative_to(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 def load_json(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as handle:
         return json.load(handle)
@@ -406,7 +414,7 @@ def _endpoint_outer_starts(
         return None
     try:
         path = (dataset_dir / anchor["file"]).resolve()
-        if not path.is_relative_to(dataset_dir.resolve()) or path.suffix != ".py":
+        if not _is_relative_to(path, dataset_dir.resolve()) or path.suffix != ".py":
             return None
         line = int(anchor.get("line") or 0)
         module = ast.parse(path.read_bytes())
@@ -475,7 +483,7 @@ def _staged_endpoint_copy(dataset_dir: Path, filename: str) -> str | None:
         root = dataset_dir.resolve()
         original = (root / path).resolve()
         copy = (root / shorter).resolve()
-        if original.is_relative_to(root) and copy.is_relative_to(root):
+        if _is_relative_to(original, root) and _is_relative_to(copy, root):
             if original.is_file() and copy.is_file() and original.read_bytes() == copy.read_bytes():
                 return str(shorter)
     except (OSError, RuntimeError, ValueError):

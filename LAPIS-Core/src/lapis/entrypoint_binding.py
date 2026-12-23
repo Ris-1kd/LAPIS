@@ -13,6 +13,14 @@ from pathlib import Path
 from urllib.parse import quote
 
 
+def _is_relative_to(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True)
 class _Candidate:
     file: str
@@ -94,7 +102,7 @@ def _candidates(root, rules, checker_ids):
         if len(entries) != 1 or not entry.get("funcLocStart") or entry.get("funcReceiverType"):
             continue
         path = root / rel
-        if not path.resolve().is_relative_to(root) or not path.is_file():
+        if not _is_relative_to(path.resolve(), root) or not path.is_file():
             continue
         raw = path.read_bytes()
         if b"overload" not in raw:
@@ -159,7 +167,7 @@ def _prepare(root, rules, checker_ids, probe, temp, audit):
         audit["status"] = "already_correct"
         return root
     copy = temp / "input" / root.name
-    if copy.is_relative_to(root) or any(p.is_symlink() for p in root.rglob("*")):
+    if _is_relative_to(copy, root) or any(p.is_symlink() for p in root.rglob("*")):
         audit["status"] = "unsafe_copy"
         return root
     shutil.copytree(root, copy)
