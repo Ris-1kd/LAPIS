@@ -37,9 +37,9 @@
 
 | Benchmark | 闭环 | 初判 | 备注 |
 |---|---:|---|---|
-| `cve-2026-47731-ait-core` | 通过 | `connectivity_gap` | 已按 CCEC → CTPC 的实际复合缺口重分类为 `mixed_case`；finding/trace/gate 均接受。初判仍偏向 connectivity。 |
+| `cve-2026-47731-ait-core` | 通过 | `propagation_gap` | CTPC-only 消融（不加载 CCEC）仍产出 finding，source/sink trace 接受；先前仅按执行顺序判成 mixed 不充分，已改回 propagation_gap。PR 12.23 证据重诊断也预测 propagation_gap。 |
 | `cve-2025-1753-llama-index` | 通过 | `propagation_gap` | 将 CTPC 合同限制到 exact static source-to-sink path 后，独立审查接受，finding/trace/gate 均通过。 |
 
-因此当前**这 11 个已定向复测案例闭环为 11/11（100%）**；原先静态图 gate 的 9 例为 9/9。按当前 benchmark 标签比较初判，10/11（90.9%）一致，AIT Core 被预测为 connectivity 而现归为 mixed。11 例的 trace 校验都接受，未见 source/sink endpoint mismatch；Trestle 46345、Stata 和 LlamaIndex 各输出 2 条均通过 trace 的 finding，仍需去重审计。
+因此当前**这 11 个已定向复测案例均有闭环 finding/trace 证据**；原先静态图 gate 的 9 例为 9/9。AIT Core 和 LlamaIndex 在 PR 12.23 下的 evidence-only 重新诊断都预测 propagation_gap。AIT Core 的 CTPC-only 消融产出 1 条 finding，source/sink trace 接受；其旧的完整 E2E 记录先执行了 CCEC，但不能据此认定 CCEC 必需。11 例 trace 均未报告 endpoint mismatch；Trestle 46345、Stata 和 LlamaIndex 各输出 2 条通过 trace 的 finding，仍需去重审计。
 
 这个 100% 只覆盖上述定向案例，不代表 23 个 propagation_gap benchmark 全量通过率；尚未对全量 23 例重跑。

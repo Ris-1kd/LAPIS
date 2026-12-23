@@ -27,7 +27,7 @@
 | PraisonAI 39306 | propagation_gap | error | 未通过 | CTPC LLM-B accepted，但 post-CTPC YASA scan 超时，未得到 finding |
 | Poetry | propagation_gap | finding | 通过 | — |
 | PraisonAI 44340 | propagation_gap | error | 未通过 | CTPC LLM-B accepted，但 post-CTPC YASA scan 超时，未得到 finding |
-| MindSQL | connectivity_gap | finding | 通过 | 本批运行时仍位于 propagation_gap；后经 CCEC accepted、CCEC 重扫 no-finding、CTPC finding 的顺序核实为 mixed_case |
+| MindSQL | connectivity_gap | finding | 通过 | 本批运行时位于 propagation_gap；后续 CTPC-only ablation（不加载 CCEC）仍 finding 且 trace accepted，证明 CCEC 非必需，现归回 propagation_gap |
 | Trestle 46345 | propagation_gap | finding | 通过 | — |
 | Trestle 46439 | propagation_gap | finding | 通过 | — |
 | Glances | connectivity_gap | no_finding | 未通过 | 低置信 CCEC defer；source-rooted 候选/callgraph corridor 不足 |
@@ -46,4 +46,4 @@
 
 本批完整 suite 运行时，Ray 被 gate 拦截，PraisonAI 两例超时。此前在定向复测中，Ray 曾闭环通过；该差异表示 full-suite 路由/证据生成仍有复现问题，不能用单例通过覆盖本次 22 例的失败记录。
 
-本批完成后，AIT Core 和 MindSQL 都根据双阶段 CCEC → CTPC 证据重分类到 `mixed_case`。当前 manifest 统计为 `propagation_gap` 21、`mixed_case` 24、`connectivity_gap` 22、no-gap-control 合计 33（`no_gap_control` 8 + `safe` 25），总数 100。表格保留本次运行时的 22 例快照；重分类不改写本批历史输出。
+本批运行时 AIT Core 在 `mixed_case`，MindSQL 在 `propagation_gap`。后续 CTPC-only ablation 证明 AIT Core、MindSQL 即使不加载 CCEC 也各自能产出 finding 且 source/sink trace 接受；因此两者都应归为 `propagation_gap`，不能用“流程执行过 CCEC→CTPC”单独证明 mixed。当前 manifest 统计为 `propagation_gap` 23、`mixed_case` 22、`connectivity_gap` 22、no-gap-control 合计 33（`no_gap_control` 8 + `safe` 25），总数 100。本批 22 例快照不含 AIT Core，故当前类别的完整 fresh E2E 率还需补测该例。
