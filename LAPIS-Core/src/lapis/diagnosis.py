@@ -22,6 +22,7 @@ def _has_symbolic_callee(gate: dict[str, Any]) -> bool:
 
 def _connectivity_candidates(gate: dict[str, Any]) -> list[dict[str, Any]]:
     local = gate.get("local_structure_evidence") or {}
+    static_graph = gate.get("static_dataflow_graph") or {}
     items = local.get("items") or {}
     candidates = items.get("connectivity_candidates") or []
     return candidates if isinstance(candidates, list) else []
@@ -184,6 +185,39 @@ def _candidate_is_source_rooted(gate: dict[str, Any], candidate: dict[str, Any])
         candidate_file = candidate_file[len("source/") :]
     if not source_file:
         return False
+    # A callback registration can be the missing edge *into* the configured
+    # source function.  Such a candidate is necessarily upstream of the sink,
+    # so it cannot have a sink-reaching definition yet.  Accept it only when
+    # the observed callback target is the exact configured source anchor.
+    callback_to_source = False
+    suggested_edges = candidate.get("suggested_materialized_edges") or []
+    for edge in suggested_edges if isinstance(suggested_edges, list) else []:
+        if not isinstance(edge, dict):
+            continue
+        if edge.get("semantic_role") != "callback" and edge.get("callee_kind") != "callback":
+            continue
+        target = edge.get("target") or {}
+        if not isinstance(target, dict):
+            continue
+        target_file = str(target.get("file") or "").lstrip("/")
+        if target_file.startswith("source/"):
+            target_file = target_file[len("source/") :]
+        target_line = int(target.get("line") or 0)
+        target_function = str(target.get("function") or "")
+        source_function_name = str(source.get("function") or source.get("name") or "")
+        callback_to_source = (
+            target_file == source_file
+            and target_line == int(source.get("line") or 0)
+            and (
+                not source_function_name
+                or target_function.rsplit(".", 1)[-1] == source_function_name.rsplit(".", 1)[-1]
+            )
+        )
+        if callback_to_source:
+            break
+    if callback_to_source:
+        return True
+
     sink_reaching = any(
         isinstance(definition, dict) and bool(definition.get("sink_path"))
         for definition in (candidate.get("sink_reaching_definitions") or [])
@@ -195,6 +229,29 @@ def _candidate_is_source_rooted(gate: dict[str, Any], candidate: dict[str, Any])
     frontier = gate.get("source_forward_frontier") or {}
     source_names.update(str(name) for name in (frontier.get("reached") or []))
     source_names.discard("")
+
+    # A uniquely typed builtin ``str(value)`` call is a concrete Python
+    # dispatch boundary. When the source-forward analysis also reaches that
+    # exact receiver and the selected __str__ definition has a sink path, the
+    # boundary is source-rooted even though the source value is stored inside
+    # the receiver object rather than passed as the dunder's ``self`` formal.
+    # Keep this limited to type-resolved dispatch candidates; name-only
+    # ``str`` matches remain insufficient.
+    if candidate.get("kind") == "builtin_str_to_dunder_str_dispatch":
+        args = callsite.get("args") or []
+        argument_names = {
+            name
+            for value in args
+            for name in re.findall(r"\b[A-Za-z_]\w*\b", str(value))
+        }
+        resolved_type = str(candidate.get("dispatch_type") or "")
+        target_owners = {
+            str(definition.get("owner_class") or "")
+            for definition in (candidate.get("sink_reaching_definitions") or [])
+            if isinstance(definition, dict) and definition.get("sink_path")
+        }
+        if source_names.intersection(argument_names) and resolved_type and target_owners:
+            return True
 
     dataset_dir = Path(str(case.get("dataset_dir") or "."))
     source_path = dataset_dir / source_file
@@ -259,6 +316,54 @@ def _candidate_is_source_rooted(gate: dict[str, Any], candidate: dict[str, Any])
         if _candidate_binds_source_to_sink_parameter(candidate, source_names):
             return True
 
+    # A returned object can carry the source value without the source symbol
+    # appearing in the later virtual-dispatch call's arguments.  For example,
+    # a source function may return an instance of ``ResponseType`` and a
+    # caller may later invoke ``response.send_body(...)``.  The old check only
+    # inspected the later call arguments, so it rejected this valid
+    # source-to-dispatch relation and deferred CCEC before synthesis.
+    #
+    # Require both pieces of concrete evidence: the source function's return
+    # annotation or return expression names a type, and the candidate's
+    # sink-reaching definition belongs to that type.  This is a generic
+    # object-return binding, not a benchmark-specific class or file rule.
+    def type_names(node: ast.AST | None) -> set[str]:
+        if node is None:
+            return set()
+        result: set[str] = set()
+        for item in ast.walk(node):
+            if isinstance(item, ast.Name):
+                result.add(item.id)
+            elif isinstance(item, ast.Attribute):
+                result.add(item.attr)
+        return result
+
+    returned_type_names = type_names(getattr(source_function, "returns", None))
+    for returned in ast.walk(source_function) if source_function is not None else []:
+        if isinstance(returned, ast.Return):
+            value = returned.value
+            if isinstance(value, ast.Call):
+                returned_type_names.update(type_names(value.func))
+            else:
+                returned_type_names.update(type_names(value))
+    candidate_owner_names = {
+        str(definition.get("owner_class") or "")
+        for definition in (candidate.get("sink_reaching_definitions") or [])
+        if isinstance(definition, dict)
+    }
+    candidate_owner_names.discard("")
+    receiver_type_names = {
+        str(value)
+        for value in (
+            candidate.get("receiver_types")
+            or candidate.get("returned_object_types")
+            or []
+        )
+        if value
+    }
+    if returned_type_names.intersection(candidate_owner_names | receiver_type_names):
+        return True
+
     # Dynamic factories often create a callback-bearing object before the
     # source value is supplied. Accept that relation only when the factory's
     # result is later called with a source-derived value in the same function.
@@ -307,9 +412,63 @@ def _candidate_is_source_rooted(gate: dict[str, Any], candidate: dict[str, Any])
     return False
 
 
+def _reviewed_ccec_path_joined(static_graph: dict[str, Any]) -> bool:
+    """Join an accepted, runtime-applied CCEC dispatch to the static value path.
+
+    CCEC application proves a call target was materialized; it does not prove
+    that a tainted value reaches the sink.  This check only contributes when
+    the independent static graph already has a complete source-to-sink path,
+    and every applied dispatch is represented by a call transfer on that path.
+    """
+    if static_graph.get("path_found") is not True:
+        return False
+    path_edges = static_graph.get("path_edges") or []
+    dispatches = static_graph.get("reviewed_ccec_dispatches") or []
+    if not path_edges or not dispatches:
+        return False
+    call_transfer_kinds = {
+        "call_argument_to_parameter", "keyword_argument_to_parameter",
+        "mapping_key_argument_to_parameter", "mapping_key_keyword_to_parameter",
+        "receiver_argument_to_parameter", "callback_argument_to_parameter",
+        "iterable_argument_to_parameter", "call_result_to_assignment",
+        "nested_call_return",
+    }
+
+    def normalized(value: Any) -> str:
+        return str(value or "").replace("\\", "/").lstrip("/")
+
+    for dispatch in dispatches:
+        if not isinstance(dispatch, dict) or int(dispatch.get("runtime_match_count", 0) or 0) < 1:
+            return False
+        dispatch_file = normalized(dispatch.get("callsite_file"))
+        try:
+            dispatch_line = int(dispatch.get("callsite_line") or 0)
+        except (TypeError, ValueError):
+            return False
+        if not dispatch_file or dispatch_line <= 0:
+            return False
+        on_static_path = False
+        for edge in path_edges:
+            if not isinstance(edge, dict) or edge.get("kind") not in call_transfer_kinds:
+                continue
+            evidence = edge.get("evidence") or {}
+            edge_file = normalized(evidence.get("file") or edge.get("file"))
+            try:
+                edge_line = int(evidence.get("line") or edge.get("line") or 0)
+            except (TypeError, ValueError):
+                continue
+            if edge_line == dispatch_line and (edge_file == dispatch_file or edge_file.endswith("/" + dispatch_file)):
+                on_static_path = True
+                break
+        if not on_static_path:
+            return False
+    return True
+
+
 def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     baseline = gate.get("baseline_status") or {}
     local = gate.get("local_structure_evidence") or {}
+    static_graph = gate.get("static_dataflow_graph") or {}
     backward = gate.get("sink_backward_dependency") or {}
     frontier = gate.get("source_forward_frontier") or {}
     local_kinds = set(local.get("kinds", []) or [])
@@ -329,6 +488,11 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         and not gate.get("unmapped_local_endpoint")
     )
     corridor_path = corridor.get("path_exists") if corridor_anchored else None
+    reviewed_ccec_path_joined = bool(
+        baseline.get("source_hit") and baseline.get("sink_hit")
+        and corridor_anchored and corridor_path is True
+        and _reviewed_ccec_path_joined(static_graph)
+    )
     source_rooted_connectivity = any(
         isinstance(item, dict) and _candidate_is_source_rooted(gate, item)
         for item in candidates
@@ -375,13 +539,17 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         and not source_rooted_connectivity
         and not path_relevant_symbolic
     )
-    callgraph_path_supported = bool(corridor_path_proven or baseline_path_supported)
+    callgraph_path_supported = bool(
+        corridor_path_proven or baseline_path_supported or reviewed_ccec_path_joined
+    )
     callgraph_complete = bool(
         baseline.get("source_hit")
         and baseline.get("sink_hit")
         and callgraph_path_supported
-        and not path_relevant_symbolic
-        and not source_rooted_connectivity
+        and (
+            reviewed_ccec_path_joined
+            or (not path_relevant_symbolic and not source_rooted_connectivity)
+        )
     )
     return {
         "source_hit": bool(baseline.get("source_hit")),
@@ -399,17 +567,22 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         "corridor_path_exists": corridor_path,
         "callgraph_path_proven": callgraph_path_supported,
         "callgraph_path_support_basis": (
-            "anchored_corridor" if corridor_path_proven
+            "reviewed_ccec_static_path" if reviewed_ccec_path_joined
+            else "anchored_corridor" if corridor_path_proven
             else "baseline_context_without_source_rooted_gap" if baseline_path_supported
             else "unproven"
         ),
-        "explicit_corridor_open": explicit_corridor_open,
+        "reviewed_ccec_path_joined": reviewed_ccec_path_joined,
+        "reviewed_ccec_path_dispatch_count": len(static_graph.get("reviewed_ccec_dispatches") or []) if reviewed_ccec_path_joined else 0,
+        "explicit_corridor_open": bool(corridor.get("available") and not callgraph_path_supported),
         "source_frontier_dangling": corridor_break,
         "callgraph_complete_for_taint_path": callgraph_complete,
         "forward_frontier_available": bool(frontier.get("available")),
         "sink_backward_dependency_available": bool(backward.get("available")),
         "propagation_structure_kinds": sorted(local_kinds.intersection(propagation_kinds)),
         "negative_evidence_count": len(gate.get("negative_evidence") or []),
+        "static_dataflow_path_proven": bool(static_graph.get("path_found")),
+        "static_dataflow_path_edge_count": int(static_graph.get("path_edge_count", 0) or 0),
     }
 
 
@@ -569,6 +742,24 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
         )
 
     scores, reasons = _score_evidence(features)
+    local_reviews = (gate.get("call_boundary_diagnostics") or {}).get("local_ccec_review_requests") or []
+    if features["source_hit"] and local_reviews:
+        # Review a source-reachable local discontinuity without demanding
+        # proof of the still-broken downstream corridor. This authorizes
+        # synthesis/review only, never automatic edge consumption.
+        features["local_ccec_review_count"] = len(local_reviews)
+        features["callgraph_complete_for_taint_path"] = False
+        return _result(
+            "connectivity_gap", scores=scores, features=features,
+            confidence="low", confirmed_gap_type=None,
+            primary_gap="connectivity_gap", secondary_gap=None,
+            next_step="run_ccec", needs_post_ccec_rediagnosis=True,
+            rediagnosis_after="post_ccec_rerun",
+            reason=reasons + [
+                "source-reachable local binding/callback evidence requires CCEC review; "
+                "existing graph pairs and unresolved semantics must be checked before adding edges",
+            ],
+        )
     connectivity = scores["connectivity"] >= 3
     propagation = scores["propagation"] >= 3
 
@@ -657,6 +848,39 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
                 "A concrete unresolved call-edge candidate is present without an observed propagation structure",
             ],
         )
+    if propagation and features.get("static_dataflow_path_proven") and not hard_connectivity:
+        # A Core AST path proves that the value can flow in the source, but it
+        # does not prove that YASA's call graph has connected the same path.
+        # The agreed order is therefore CCEC first; only the post-CCEC
+        # evidence may authorize CTPC.
+        if not features.get("callgraph_path_proven") or not features.get("callgraph_complete_for_taint_path"):
+            return _result(
+                "connectivity_gap",
+                scores=scores,
+                features=features,
+                confirmed_gap_type="connectivity_gap",
+                primary_gap="connectivity_gap",
+                secondary_gap="propagation_gap",
+                next_step="run_ccec_first",
+                needs_post_ccec_rediagnosis=True,
+                rediagnosis_after="post_ccec_rerun",
+                reason=reasons + [
+                    "the Core static evidence graph is complete, but the analyzer callgraph corridor is not proven; repair connectivity before CTPC",
+                ],
+            )
+        return _result(
+            "propagation_gap",
+            scores=scores,
+            features=features,
+            confirmed_gap_type="propagation_gap",
+            primary_gap="propagation_gap",
+            secondary_gap=None,
+            next_step="run_ctpc",
+            needs_post_ccec_rediagnosis=False,
+            reason=reasons + [
+                "the Core static evidence graph and analyzer callgraph corridor are complete; remaining failure is analyzer propagation",
+            ],
+        )
     if propagation and not hard_connectivity:
         if not features.get("callgraph_complete_for_taint_path"):
             return _deferred_prediction(
@@ -713,6 +937,15 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
 def build_gap_diagnosis_report(gate_path: Path, out_path: Path) -> dict[str, Any]:
     gate = load_json(gate_path)
     diagnosis = diagnose_gap(gate)
+    boundaries = gate.get("call_boundary_diagnostics") or {}
+    diagnosis["diagnostic_actions"] = boundaries.get("diagnostic_actions") or []
+    diagnosis["call_boundary_summary"] = {
+        "available": bool(boundaries.get("available")),
+        "counts": boundaries.get("counts") or {},
+        "graph_location_anomalies": len(boundaries.get("graph_anomalies") or []),
+        "local_ccec_review_count": len(boundaries.get("local_ccec_review_requests") or []),
+        "proves_taint_propagation": False,
+    }
     report = {
         "schema_version": "lapis.gap_diagnosis.v2",
         "case_id": gate.get("case_id"),

@@ -9,12 +9,29 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .contract_observations import ccec_observations
+from .trace_validation import has_validated_finding
+
 
 def contract_fingerprint(contract: dict[str, Any]) -> str:
-    """Return a stable digest for duplicate detection and experiment auditing."""
+    """Return the complete artifact digest for experiment auditing."""
 
     payload = json.dumps(contract, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def ccec_execution_fingerprint(contract: dict[str, Any]) -> str:
+    """Identify the executable CCEC proposal within one fixed-input run.
+
+    Explanation-only fields must not trigger another engine run. Preserve
+    edge order (the consumer selects the first match), targets, arguments,
+    conditions, effects and unknown edge fields. Full artifact hashes remain
+    available separately. Rejected or failed runs are not execution-cache hits.
+    """
+    descriptive_fields = {"edge_id", "confidence", "evidence", "ccec_location_source", "engine_compatibility"}
+    edges = [{key: value for key, value in edge.items() if key not in descriptive_fields}
+             for edge in contract.get("candidate_edges", [])]
+    return contract_fingerprint({"candidate_edges": edges})
 
 
 def build_feedback_chain_report(
@@ -27,6 +44,8 @@ def build_feedback_chain_report(
 
     executed = [item for item in attempts if item.get("run_result") is not None]
     accepted = [item for item in attempts if item.get("validation_status") == "accepted"]
+    successful = [item for item in executed if item.get("run_result") == "finding"
+                  and (item.get("feedback") or {}).get("failure_kind") == "complete_trace"]
     return {
         "schema_version": "lapis.feedback_chain.v1",
         "repair_kind": "ccec",
@@ -35,11 +54,8 @@ def build_feedback_chain_report(
         "attempts_generated": len(attempts),
         "attempts_executed": len(executed),
         "contracts_accepted": len(accepted),
-        "success": any(item.get("run_result") == "finding" for item in executed),
-        "pass_at": next(
-            (item.get("attempt") for item in executed if item.get("run_result") == "finding"),
-            None,
-        ),
+        "success": bool(successful),
+        "pass_at": successful[0].get("attempt") if successful else None,
         "termination_reason": termination_reason,
         "attempts": attempts,
     }
@@ -188,6 +204,15 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
                 result.append({"pattern": "direct_assignment",
                                "reason": "the source-to-sink graph observes this local alias assignment",
                                "evidence": {**evidence, "from": source_access, "to": target_access}})
+        elif kind == "filesystem_path_assignment":
+            result.append({
+                "pattern": "filesystem_path_assignment",
+                "reason": "a Path-typed source parameter is normalized into this assigned path value",
+                "evidence": {**evidence, "from": source_access, "to": target_access,
+                             "transfer_operator": edge.get("transfer_operator"),
+                             "source_annotation": edge.get("source_annotation"),
+                             "resolution": edge.get("resolution")},
+            })
         elif kind in {"mapping_key_alias", "mapping_value_alias"}:
             fact_name = "mapping_key" if kind == "mapping_key_alias" else "mapping_value"
             result.append({"pattern": kind, "from_fact": fact_name,
@@ -218,7 +243,7 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
         elif kind == "sink_receiver_argument":
             result.append({"pattern": "receiver_sink_argument", "callee": edge.get("callee"),
                            "reason": "the declared sink consumes the source-reached receiver object",
-                           "evidence": {**evidence, "receiver": edge.get("receiver"),
+                           "evidence": {**evidence, "receiver": edge.get("receiver") or source_access,
                                         "callee": edge.get("callee"), "argument": "receiver"}})
         elif kind == "sink_receiver_argument":
             result.append({"pattern": "receiver_sink_argument", "callee": edge.get("callee"),
@@ -292,6 +317,10 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
             "collection_comprehension_element", "collection_pop_return",
             "mapping_value_argument_to_parameter", "kwargs_mapping_argument_to_parameter",
             "kwargs_mapping_key_argument_to_parameter",
+            "sequence_subclass_constructor", "keyword_argument_to_kwargs_value",
+            "kwargs_mapping_entry_forward", "constructor_field_to_object",
+            "constructor_result_to_return", "nested_call_return",
+            "call_result_to_assignment",
         }:
             result.append({
                 "pattern": "static_evidence_transfer",
@@ -441,6 +470,7 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
             })
             break
 
+    has_endpoint_scope = bool(source.get("file") or sink.get("file"))
     relevant_comprehensions = []
     format_observations = scoped.get("percent_operations") or []
     for item in scoped.get("dict_comprehensions") or []:
@@ -454,6 +484,11 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
         exact = any(obs.get("file") == item.get("file") and int(obs.get("line") or 0) == int(item.get("line") or 0) for obs in sink_observations)
         if referenced or exact:
             relevant_comprehensions.append(item)
+    if not has_endpoint_scope and not relevant_comprehensions:
+        # Older evidence packs may not carry endpoint file anchors. Preserve
+        # their scoped comprehension obligations until a source/sink slice is
+        # available to distinguish unrelated project code.
+        relevant_comprehensions = list(scoped.get("dict_comprehensions") or [])
 
     relevant_key_literals = [
         item for item in scoped.get("dict_literals") or []
@@ -476,7 +511,6 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
     # When endpoint anchors exist, retain only operations in the frozen source
     # or sink file/function. Legacy evidence packs without anchors may use the
     # prior dict-comprehension co-evidence fallback.
-    has_endpoint_scope = bool(source.get("file") or sink.get("file"))
     percent_ops = scoped.get("percent_operations") or []
     relevant_percent = [
         item for item in percent_ops
@@ -569,26 +603,47 @@ def build_runtime_feedback(
     report_dir = Path(run_report.get("report_dir") or ".")
     consumption = (run_report.get("contract_consumption") or {}).get(repair_kind) or {}
     result = run_report.get("result")
+    verified_finding = has_validated_finding(run_report)
+    validation = (run_report.get("trace_quality") or {}).get("endpointValidation") or {}
+    trace_feedback = {
+        "available": bool(validation), "accepted": validation.get("accepted") is True,
+        "expected_source": validation.get("expected_source"),
+        "expected_sink": validation.get("expected_sink"),
+        "failed_flows": [
+            {"finding_index": finding.get("index"),
+             "thread_flow_index": flow.get("thread_flow_index"),
+             "failures": flow.get("failures"),
+             "reported_origin": next((x for x in flow.get("locations", []) if x.get("source_label")),
+                                     next(iter(flow.get("locations", [])), None))}
+            for finding in validation.get("findings", [])
+            for flow in finding.get("thread_flows", []) if not flow.get("accepted")
+        ][:10],
+    }
     if repair_kind == "ccec":
         diagnostics = _jsonl(report_dir / "lapis-ccec-diagnostics.jsonl")
         materialized = _jsonl(report_dir / "lapis-ccec-materialized-diagnostics.jsonl")
-        # The full-CVE report is authoritative. Diagnostic actions such as
-        # "skip" or "reject" are observations, not materialized call edges.
+        # Raw totals are telemetry only. Verify actual callsites before
+        # using any record as evidence of application or progress.
         checker_matched = int(consumption.get("checkerMatched", 0) or 0)
         materialized_matched = int(consumption.get("materializedMatched", 0) or 0)
         diagnostic_matches = [row for row in diagnostics + materialized if row.get("matched") is True]
         matched_count = max(checker_matched + materialized_matched, len(diagnostic_matches))
-        contract_materialized = matched_count > 0
-        # A complete emitted finding is authoritative evidence that the
-        # source-to-sink frontier closed, even if an older analyzer omits the
-        # auxiliary postCcecSinkReached telemetry bit.
-        frontier_advanced = result == "finding" or bool(consumption.get("postCcecSinkReached"))
-        if result == "finding":
+        observations = ccec_observations(report_dir, contract or {})
+        reliable = observations["application_reliable"]
+        contract_materialized = reliable and observations["verified_materialized_edge_count"] > 0
+        # A finding from a misapplied or unverified contract cannot establish
+        # progress, even when the engine reports no auxiliary match records.
+        frontier_advanced = True if reliable and (verified_finding or consumption.get("postCcecSinkReached")) else None
+        if not reliable and (matched_count or result == "finding"):
+            failure_kind = "unreliable_ccec_application"
+        elif verified_finding:
             failure_kind = "complete_trace"
+        elif result == "finding":
+            failure_kind = "finding_trace_unverified"
         elif not contract_materialized:
             failure_kind = "runtime_not_materialized"
         elif not frontier_advanced:
-            failure_kind = "frontier_not_advanced"
+            failure_kind = "sink_not_reached_after_ccec"
         else:
             failure_kind = "propagation_gap_after_ccec"
         result_payload = {
@@ -600,12 +655,10 @@ def build_runtime_feedback(
             "frontier_advanced": frontier_advanced,
             "matched_count": matched_count,
             "diagnostic_count": len(diagnostics) + len(materialized),
-            "failed_boundaries": [
-                {"file": row.get("file"), "line": row.get("line"), "reason": row.get("reason")}
-                for row in diagnostics
-                if row.get("matched") is False
-            ][:20],
+            **observations,
+            "progress_note": "An unreached sink does not establish whether an individual local repair advanced. Use per-edge records; do not assign aggregate counts to edges.",
             "analyzer_consumption": consumption,
+            "trace_validation": trace_feedback,
         }
         if evidence is not None:
             result_payload["static_obligations"] = derive_pattern_obligations(evidence, repair_kind)
@@ -696,8 +749,10 @@ def build_runtime_feedback(
             for key, values in scope.items():
                 if isinstance(values, list) and values:
                     fact_names.add(key)
-    if result == "finding":
+    if verified_finding:
         failure_kind = "complete_trace"
+    elif result == "finding":
+        failure_kind = "finding_trace_unverified"
     elif suppressed:
         failure_kind = "intermediate_fact_gap"
     else:
@@ -713,6 +768,7 @@ def build_runtime_feedback(
         "observed_fact_families": sorted(fact_names),
         "sink_reasons": sorted({str(row.get("reason")) for row in suppressed if row.get("reason")}),
         "analyzer_consumption": consumption,
+        "trace_validation": trace_feedback,
     }
     if evidence is not None:
         obligations = derive_pattern_obligations(evidence, repair_kind)
@@ -744,10 +800,10 @@ def build_revision_prompt(base_prompt: str, previous: dict[str, Any], feedback: 
         + "\n```\n\nRuntime feedback from the analyzer:\n```json\n"
         + json.dumps(feedback, indent=2, ensure_ascii=False)
         + "\n```\n\nRevision rules:\n"
-        + "- Preserve an edge only when runtime evidence shows that it materialized, is supported by static evidence, and advanced the source-to-sink frontier.\n"
-        + "- Remove or revise boundaries/patterns that did not materialize.\n"
-        + "- When `unmaterialized_source_candidates` is present, add the evidence-backed source-rooted boundary edges it lists; do not keep only a downstream helper edge.\n"
-        + "- When `unmaterialized_bridge_candidates` is present, add the listed immediate helper boundary from the source candidate's sink_path before adding downstream same-name helpers.\n"
+        + "- Generate only a revised contract from the supplied evidence; Core owns diagnosis, evidence collection and execution.\n"
+        + "- Use per_edge_application to distinguish observed, unreliable, not_observed and rejected. A wrong or unverifiable actual callsite invalidates application evidence; do not use that run to claim graph completion. Never allocate aggregate match counts to individual edges.\n"
+        + "- Not observed, unknown target entry and an unreached sink are not proof that an edge is wrong. Retain independently supported edges unless exact evidence contradicts them.\n"
+        + "- Candidate lists are hypotheses, not mandatory edges. Add a candidate only when its exact receiver, arguments and guards are supported.\n"
         + "- If a structural rejection names target/effect consistency, make `callee`, `target`, and every add_call_edge effect `to` identical before returning the replacement.\n"
         + "- Repair only the first runtime-supported gap; do not add a direct or virtual source-to-sink shortcut.\n"
         + "- Do not use benchmark labels, expected results, hidden oracles, or pre-authored contracts.\n"

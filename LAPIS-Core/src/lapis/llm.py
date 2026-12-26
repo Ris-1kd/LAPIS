@@ -9,6 +9,7 @@ import socket
 import ssl
 import sys
 import http.client
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -25,6 +26,9 @@ DEFAULT_LLM_MODEL = "gpt-5"
 SUPPORTED_LLM_MODELS = (DEFAULT_LLM_MODEL,)
 DOH_RESOLVER_IPS = ("8.8.8.8", "1.1.1.1")
 LOCAL_LLM_ENV_FILE = ".lapis-llm.env"
+DIRECT_CONNECT_TIMEOUT_SECONDS = 10
+DIRECT_CONNECT_ATTEMPTS = 2
+DIRECT_CONNECT_RETRY_DELAY_SECONDS = 0.25
 
 
 @dataclass(frozen=True)
@@ -321,6 +325,69 @@ def _open_json_request(
         return json.loads(response.read().decode("utf-8"))
 
 
+class _RetryingHTTPSConnection(http.client.HTTPSConnection):
+    """Retry transient connection setup before an HTTP request is sent."""
+
+    def __init__(
+        self,
+        host: str,
+        *,
+        connect_timeout_seconds: int,
+        max_connect_attempts: int,
+        retry_delay_seconds: float = DIRECT_CONNECT_RETRY_DELAY_SECONDS,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(host, **kwargs)
+        self._connect_timeout_seconds = connect_timeout_seconds
+        self._max_connect_attempts = max_connect_attempts
+        self._retry_delay_seconds = retry_delay_seconds
+
+    def connect(self) -> None:
+        request_timeout = self.timeout
+        connect_timeout = self._connect_timeout_seconds
+        if request_timeout is not None:
+            connect_timeout = min(connect_timeout, request_timeout)
+
+        for attempt in range(self._max_connect_attempts):
+            self.timeout = connect_timeout
+            try:
+                super().connect()
+            except (TimeoutError, ConnectionError, socket.gaierror):
+                failed_socket = self.sock
+                self.sock = None
+                if failed_socket is not None:
+                    failed_socket.close()
+                if attempt + 1 >= self._max_connect_attempts:
+                    raise
+                time.sleep(self._retry_delay_seconds)
+            else:
+                if self.sock is not None:
+                    self.sock.settimeout(request_timeout)
+                return
+            finally:
+                self.timeout = request_timeout
+
+
+class _RetryingHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, request: urllib.request.Request):
+        def connection_factory(host: str, **kwargs: Any) -> _RetryingHTTPSConnection:
+            return _RetryingHTTPSConnection(
+                host,
+                connect_timeout_seconds=DIRECT_CONNECT_TIMEOUT_SECONDS,
+                max_connect_attempts=DIRECT_CONNECT_ATTEMPTS,
+                **kwargs,
+            )
+
+        return self.do_open(connection_factory, request, context=self._context)
+
+
+def _direct_retrying_opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _RetryingHTTPSHandler(),
+    )
+
+
 def _post_json(url: str, payload: dict[str, Any], config: LLMConfig) -> dict[str, Any]:
     data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
@@ -333,7 +400,8 @@ def _post_json(url: str, payload: dict[str, Any], config: LLMConfig) -> dict[str
         method="POST",
     )
     try:
-        return _open_json_request(request, config.timeout_seconds)
+        opener = None if _proxy_configured_for(url) else _direct_retrying_opener()
+        return _open_json_request(request, config.timeout_seconds, opener)
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"LLM API HTTP {exc.code}: {body[:1000]}") from exc
@@ -346,7 +414,7 @@ def _post_json(url: str, payload: dict[str, Any], config: LLMConfig) -> dict[str
             # outage. The explicit empty ProxyHandler prevents urllib from
             # re-reading HTTP(S)_PROXY for this retry.
             try:
-                direct_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                direct_opener = _direct_retrying_opener()
                 return _open_json_request(request, config.timeout_seconds, direct_opener)
             except urllib.error.HTTPError as direct_exc:
                 body = direct_exc.read().decode("utf-8", errors="replace")

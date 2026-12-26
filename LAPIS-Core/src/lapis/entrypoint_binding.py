@@ -13,14 +13,6 @@ from pathlib import Path
 from urllib.parse import quote
 
 
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-        return True
-    except ValueError:
-        return False
-
-
 @dataclass(frozen=True)
 class _Candidate:
     file: str
@@ -102,7 +94,7 @@ def _candidates(root, rules, checker_ids):
         if len(entries) != 1 or not entry.get("funcLocStart") or entry.get("funcReceiverType"):
             continue
         path = root / rel
-        if not _is_relative_to(path.resolve(), root) or not path.is_file():
+        if not path.resolve().is_relative_to(root) or not path.is_file():
             continue
         raw = path.read_bytes()
         if b"overload" not in raw:
@@ -147,19 +139,21 @@ def _prepare(root, rules, checker_ids, probe, temp, audit):
     expected = before.copy()
     changes = []
     for group in candidates:
-        locations = [span for path, name, span in before.elements()
-                     if (path, name) == (group.file, group.name)]
-        if len(locations) != 1:
+        location_keys = [key for key, count in before.items()
+                         if count and key[:2] == (group.file, group.name)]
+        if len(location_keys) != 1:
             audit["status"] = "ambiguous_entry"
             return root
-        observed = locations[0]
+        location_key = location_keys[0]
+        observed = location_key[2]
+        observed_count = before[location_key]
         if observed == group.implementation:
             continue
         if not group.matches_stub(observed):
             audit["status"] = "unexpected_location"
             return root
-        del expected[group.file, group.name, observed]
-        expected[group.file, group.name, group.implementation] += 1
+        del expected[location_key]
+        expected[group.file, group.name, group.implementation] += observed_count
         changes.append(group)
         audit["entries"].append(dict(file=group.file, function=group.name,
                                      observed=list(observed), expected=list(group.implementation)))
@@ -167,7 +161,7 @@ def _prepare(root, rules, checker_ids, probe, temp, audit):
         audit["status"] = "already_correct"
         return root
     copy = temp / "input" / root.name
-    if _is_relative_to(copy, root) or any(p.is_symlink() for p in root.rglob("*")):
+    if copy.is_relative_to(root) or any(p.is_symlink() for p in root.rglob("*")):
         audit["status"] = "unsafe_copy"
         return root
     shutil.copytree(root, copy)

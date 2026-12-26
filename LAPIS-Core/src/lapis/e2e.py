@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import hashlib
 import json
 import os
@@ -11,12 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from .cases import discover_cases
-from .contract_review import review_contract
+from .contract_review import _matching_runtime_source_assignment, review_contract
+from .ccec_execution import runtime_callback_binding_from_probe
 from .ccec import (
     _import_alias_map,
     _evidence_pack_candidates,
     build_ccec_candidates,
     normalize_ccec_callsites,
+    adapt_ccec_callback_targets,
     validate_ccec_candidates,
 )
 from .diagnosis import build_gap_diagnosis_report
@@ -25,13 +28,15 @@ from .feedback import (
     build_revision_prompt,
     build_runtime_feedback,
     contract_fingerprint,
+    ccec_execution_fingerprint,
     derive_pattern_obligations,
 )
 from .gate import build_evidence_gate_report
 from .llm import LLMConfig, chat_text, extract_json_object, write_llm_artifacts
 from .prompt import build_ctpc_prompt
 from .prompt import build_ccec_prompt
-from .trace_validation import validate_finding_trace
+from .trace_validation import has_validated_finding, validate_finding_trace
+from .runtime_probe import run_python_runtime_probe
 from .yasa_runner import run_yasa_case
 
 
@@ -108,9 +113,20 @@ def _build_ccec_validation_feedback(
                 "failed_checks": failed_checks,
                 "confidence": result.get("confidence"),
                 "rejected_edge": edge_by_id.get(result.get("edge_id")),
+                "execution_checks": {key: checks[key] for key in ("engine_callsite_scope", "callback_arguments") if key in checks},
             }
         )
     path_completeness = validation.get("path_completeness") or {}
+    normalization_rejections = (contract or {}).get("normalization_rejections") or []
+    reported_ids = {item.get("edge_id") for item in failed_edges}
+    for rejected in normalization_rejections:
+        if rejected.get("edge_id") not in reported_ids:
+            failed_edges.append({
+                "edge_id": rejected.get("edge_id"),
+                "missing": [rejected.get("reason") or "normalization_rejection"],
+                "failed_checks": {"normalization": rejected.get("reason")},
+                "rejected_edge": rejected.get("rejected_edge"),
+            })
     return {
         "schema_version": "lapis.ccec_validation_feedback.v1",
         "repair_kind": "ccec",
@@ -118,11 +134,18 @@ def _build_ccec_validation_feedback(
         "failure_kind": "structure_rejected",
         "validation_status": validation.get("status"),
         "failed_edges": failed_edges,
+        "normalization_rejections": normalization_rejections,
+        "model_notes": (contract or {}).get("notes") or [],
+        "empty_candidate_set": not bool((contract or {}).get("candidate_edges")),
         "missing_bridges": path_completeness.get("missing_bridges", []),
         "instruction": (
             "Replace the rejected edge(s). Do not connect an explicit standard-library callee "
             "such as json.load to an unrelated project function with the same name. "
-            "Use the observed receiver callsite, target owner/module, and source evidence."
+            "Use the observed receiver callsite, target owner/module, and source evidence. "
+            "Use callsite for the call expression and boundary_callsite for "
+            "relative/file.py:line:enclosing_function:exact_call_expression. "
+            "A location format error does not justify changing the semantic target or guards. "
+            "If evidence is insufficient, retain an empty candidate set and explain what is missing."
             " Every missing source-path bridge listed by the validator must be emitted before downstream helpers."
         ),
     }
@@ -429,6 +452,87 @@ def _enforce_ccec_path_completeness(
     return validation
 
 
+def _prune_ccec_to_static_path(contract: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+    """Keep only CCEC edges whose callsite is on the proven source-sink path.
+
+    The model sees a project-wide connectivity list.  A same-name call in a
+    different method is still a valid-looking CCEC edge, but sending it to the
+    unchanged engine can make the engine apply the edge at the wrong callsite.
+    The static path is the evidence boundary for this contract, so unrelated
+    candidates are removed before validation and execution.
+    """
+    graph = evidence.get("static_dataflow_graph") or {}
+    if graph.get("path_found") is not True:
+        return contract
+    path_locations = set()
+    for path_edge in graph.get("path_edges") or []:
+        cited = path_edge.get("evidence") or {}
+        try:
+            line = int(cited.get("line") or 0)
+        except (TypeError, ValueError):
+            line = 0
+        file_name = str(cited.get("file") or "").replace("\\", "/")
+        if file_name and line > 0:
+            path_locations.add((file_name, line))
+    if not path_locations:
+        return contract
+    connectivity_locations = set()
+    for candidate in (
+        (evidence.get("local_structure_evidence") or {}).get("connectivity_candidates") or []
+    ):
+        boundary = candidate.get("boundary_callsite") or {}
+        try:
+            candidate_line = int(boundary.get("line") or 0)
+        except (TypeError, ValueError):
+            candidate_line = 0
+        candidate_file = str(boundary.get("file") or "").replace("\\", "/")
+        if candidate_file and candidate_line > 0:
+            connectivity_locations.add((candidate_file, candidate_line))
+
+    kept = []
+    removed = []
+    for edge in contract.get("candidate_edges") or []:
+        boundary = edge.get("boundary_callsite") or {}
+        if isinstance(boundary, dict):
+            file_name = str(boundary.get("file") or "").replace("\\", "/")
+            try:
+                line = int(boundary.get("line") or 0)
+            except (TypeError, ValueError):
+                line = 0
+        else:
+            match = re.search(r"([^:\s]+\.py):(\d+)", str(boundary))
+            file_name = match.group(1).replace("\\", "/") if match else ""
+            line = int(match.group(2)) if match else 0
+        on_path = any(
+            line == path_line and (file_name.endswith(path_file) or path_file.endswith(file_name))
+            for path_file, path_line in path_locations
+        )
+        # CCEC repairs call-graph dispatch, while the static path contains
+        # data-transfer locations.  Keep an edge when its callsite is an
+        # explicitly extracted connectivity candidate even if that callsite
+        # is not itself a data-transfer edge.
+        on_connectivity_candidate = any(
+            line == candidate_line
+            and (file_name.endswith(candidate_file) or candidate_file.endswith(file_name))
+            for candidate_file, candidate_line in connectivity_locations
+        )
+        if on_path or on_connectivity_candidate:
+            kept.append(edge)
+        else:
+            removed.append(str(edge.get("edge_id") or "unnamed"))
+    if removed:
+        contract = dict(contract)
+        contract["candidate_edges"] = kept
+        contract["path_pruned_edge_ids"] = removed
+        notes = list(contract.get("notes") or [])
+        notes.append(
+            "Removed CCEC candidates outside the exact static source-to-sink path before validation: "
+            + ", ".join(removed)
+        )
+        contract["notes"] = notes
+    return contract
+
+
 def _build_llm_b_review_feedback(
     review: dict[str, Any], repair_kind: str
 ) -> dict[str, Any]:
@@ -641,11 +745,20 @@ def _normalize_ctpc_sink_contract(contract: dict[str, Any], evidence: dict[str, 
     """Bind CTPC risk semantics and patterns to the frozen final Sink."""
     sink = evidence.get("sink") or {}
     callee = str(sink.get("callee") or "")
+    static_graph = evidence.get("static_dataflow_graph") or {}
+    path_typed_flow = any(
+        edge.get("kind") == "filesystem_path_assignment"
+        for edge in (static_graph.get("path_edges") or [])
+    )
     if callee in {"os.system", "os.popen"} or callee.startswith("subprocess."):
         risk_kind = "command_injection"
     elif any(token in callee.lower() for token in ("execute", "executemany", "query")):
         risk_kind = "sql_injection"
-    elif callee in {"open", "os.open"} or callee.endswith(".open"):
+    elif (
+        callee in {"open", "os.open"}
+        or callee.endswith(".open")
+        or (path_typed_flow and callee.endswith((".stat", ".lstat")))
+    ):
         risk_kind = "filesystem_path"
     elif any(token in callee.lower() for token in ("urlopen", "request", "http")):
         risk_kind = "ssrf"
@@ -789,6 +902,9 @@ def _summary_from_run(run_report: dict[str, Any]) -> Path | None:
 
 
 def _callgraph_from_run(run_report: dict[str, Any]) -> Path | None:
+    consumption = (run_report.get("contract_consumption") or {}).get("ccec") or {}
+    if consumption.get("provided") and consumption.get("applicationReliable") is not True:
+        return None
     report_dir = run_report.get("report_dir")
     if not report_dir:
         return None
@@ -861,279 +977,53 @@ def _llm_generate_ccec(
 def _normalize_materialized_ccec_targets(
     response: dict[str, Any], dataset_dir: Path, evidence: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Turn symbolic factory answers into concrete definitions when source evidence exposes them.
+    """Canonicalize source locations and consumer lookup names, never retarget.
 
-    LLMs often correctly identify a dynamic boundary but repeat the PoC callsite
-    as ``target``.  YASA can only materialize a CCEC edge when that target is a
-    real function definition, so resolve the two common Python factory shapes
-    from the checked-in source instead of silently accepting a no-op contract.
+    Factory alternatives and same-name sink-reaching definitions cannot replace
+    the model's target or its guards. Semantic questions belong to validation
+    and independent review of callsite-specific binding evidence.
     """
-    response = normalize_ccec_callsites(response, evidence)
+    from .python_binding import definition_identity
+
+    response = normalize_ccec_callsites(response, evidence, dataset_root=dataset_dir)
     edges = response.get("candidate_edges")
     if not isinstance(edges, list):
         return response
-
-    def _source_file(relative: str) -> Path | None:
-        direct = dataset_dir / relative
-        if direct.is_file():
-            return direct
-        # Promoted benchmark datasets may expose the package through a
-        # directory symlink; Path.rglob intentionally does not always descend
-        # into such links, so check the resolved tree as a fallback.
-        resolved = dataset_dir.resolve()
-        candidate = resolved / relative
-        if candidate.is_file():
-            return candidate
-        suffix = relative.replace("/", os.sep)
-        return next((item for item in resolved.rglob(Path(relative).name) if str(item).endswith(suffix)), None)
-
+    retained = []
     for edge in edges:
         if not isinstance(edge, dict):
             continue
-        callee = str(edge.get("callee") or "")
-        boundary = str(edge.get("boundary_callsite") or edge.get("callsite") or "")
-        target = edge.get("target") if isinstance(edge.get("target"), dict) else {}
-        target_function = str(target.get("function") or "")
-        if "." in target_function:
-            # Contract identity may include its owner class/module, while the
-            # YASA fclos registry stores the concrete leaf function name.
-            # Keep the fully qualified identity in `callee`; normalize only
-            # the consumer lookup field after the target file/line is present.
-            target["function"] = target_function.rsplit(".", 1)[-1]
-        if "__array__" in callee:
-            netref = _source_file("rpyc/core/netref.py")
-            if netref and netref.is_file():
-                lines = netref.read_text(encoding="utf-8", errors="ignore").splitlines()
-                line_no = next((i for i, line in enumerate(lines, 1) if "def __array__(self" in line), None)
-                if line_no:
-                    edge["callee_kind"] = "real_function"
-                    edge["target"] = {"file": str(netref.relative_to(dataset_dir)).replace("\\", "/"), "line": line_no, "function": "__array__", "args": ["self"]}
-        elif "PoolManager" in callee and "request" in callee:
-            connection = _source_file("src/urllib3/connection.py")
-            if connection and connection.is_file():
-                lines = connection.read_text(encoding="utf-8", errors="ignore").splitlines()
-                line_no = next((i for i, line in enumerate(lines, 1) if line.startswith("    def request(") or line.startswith("    def request (")), None)
-                if line_no:
-                    edge["callee_kind"] = "real_function"
-                    edge["target"] = {"file": str(connection.relative_to(dataset_dir)).replace("\\", "/"), "line": line_no, "function": "request", "args": ["self", "method", "url"]}
-        # The evidence gate exposes concrete definitions for source-rooted
-        # symbolic callgraph edges.  Preserve that evidence when an LLM
-        # repeats the symbolic target or leaves its line as zero: the CCEC
-        # contract must name the actual definition for structural validation
-        # and for YASA's materialized-edge consumer.
-        if isinstance(evidence, dict):
-            structure = evidence.get("local_structure_evidence") or {}
-            boundary_match = re.match(r"^(?P<file>.+?\.py):(?P<line>\d+)", boundary)
-            boundary_file = boundary_match.group("file") if boundary_match else ""
-            boundary_line = int(boundary_match.group("line")) if boundary_match else 0
-            factory_targets = {
-                str(item.get("target_class") or "")
-                for item in (structure.get("factory_resolved_targets") or [])
-                if item.get("target_class")
-                and str((item.get("callsite") or {}).get("file") or "") == boundary_file
-                and int((item.get("callsite") or {}).get("line") or 0) == boundary_line
-            }
-            binding = next((
-                item for item in (structure.get("inherited_receiver_bindings") or [])
-                if boundary_file
-                and str((item.get("callsite") or {}).get("file") or "") == boundary_file
-                and int((item.get("callsite") or {}).get("line") or 0) == boundary_line
-            ), None)
-            if binding and binding.get("default_target"):
-                factory_targets.add(str(binding["default_target"]))
-            if factory_targets and target.get("file") and target.get("line"):
-                candidate_path = _source_file(str(target.get("file")))
-                try:
-                    tree = ast.parse(candidate_path.read_text(encoding="utf-8", errors="ignore")) if candidate_path else None
-                    owners = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef) and node.lineno <= int(target["line"]) <= getattr(node, "end_lineno", node.lineno)] if tree else []
-                    owner = min(owners, key=lambda node: getattr(node, "end_lineno", node.lineno) - node.lineno).name if owners else None
-                    if owner not in factory_targets:
-                        edge["_drop_from_contract"] = True
-                        response.setdefault("normalization_rejections", []).append({"edge_id": edge.get("edge_id"), "reason": "factory_target_owner_mismatch", "owner": owner, "expected": sorted(factory_targets)})
-                        continue
-                    if binding:
-                        raw_candidates = structure.get("connectivity_candidates") or (structure.get("items") or {}).get("connectivity_candidates") or []
-                        alternate_owners: set[str] = set()
-                        for candidate in raw_candidates:
-                            observed = candidate.get("boundary_callsite") or {}
-                            if (
-                                str(observed.get("file") or "") != str((binding.get("callsite") or {}).get("file") or "")
-                                or int(observed.get("line") or 0) != int((binding.get("callsite") or {}).get("line") or 0)
-                            ):
-                                continue
-                            alternate_owners.update(
-                                str(item.get("owner_class") or "")
-                                for item in (candidate.get("sink_reaching_definitions") or [])
-                                if item.get("owner_class")
-                            )
-                        guard_text = " ".join(str(item) for item in (edge.get("guards") or [])) + " " + " ".join(
-                            str((item.get("evidence") or {}).get("code") or "")
-                            for item in (edge.get("guard_evidence") or []) if isinstance(item, dict)
-                        )
-                        guard_text = re.sub(r"[^a-z0-9]+", " ", guard_text.lower())
-                        guard_compact = guard_text.replace(" ", "")
-
-                        def owner_terms(owner_name: str) -> set[str]:
-                            terms = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?=[A-Z]|$)", owner_name)
-                            return {term.lower() for term in terms if len(term) >= 4 and term.lower() not in {"serializer", "cache", "base"}}
-
-                        expected_terms = owner_terms(str(binding.get("default_target") or ""))
-                        expected_mentioned = any(term in guard_compact for term in expected_terms)
-                        foreign_mentioned = any(
-                            owner_name != binding.get("default_target")
-                            and any(term in guard_compact for term in owner_terms(owner_name))
-                            for owner_name in alternate_owners
-                        )
-                        if foreign_mentioned and not expected_mentioned:
-                            edge["_drop_from_contract"] = True
-                            response.setdefault("normalization_rejections", []).append({
-                                "edge_id": edge.get("edge_id"),
-                                "reason": "receiver_guard_owner_conflicts_with_inherited_default",
-                                "default_target": binding.get("default_target"),
-                                "candidate_owners": sorted(alternate_owners),
-                            })
-                            continue
-                except (OSError, SyntaxError, ValueError):
-                    pass
-            boundary = str(edge.get("boundary_callsite") or edge.get("callsite") or "")
-            match = re.match(r"^(?P<file>.+?\.py):(?P<line>\d+)", boundary)
-            if match:
-                boundary_file, boundary_line = match.group("file"), int(match.group("line"))
-                candidates = structure.get("connectivity_candidates") or (structure.get("items") or {}).get("connectivity_candidates") or []
-                for candidate in candidates:
-                    observed = candidate.get("boundary_callsite") or {}
-                    if str(observed.get("file") or "") != boundary_file or int(observed.get("line") or 0) != boundary_line:
-                        continue
-                    suggested = candidate.get("suggested_materialized_edges") or []
-                    if not suggested:
-                        continue
-                    # Prefer the evidence definition that actually reaches
-                    # the configured sink.  Same-name overloads are common;
-                    # taking the first suggestion previously selected
-                    # encrypted.py instead of the sink-reaching jsonplus.py
-                    # implementation in LangGraph.
-                    definitions = candidate.get("sink_reaching_definitions") or []
-                    direct_targets = {
-                        (str(item.get("file") or ""), int(item.get("line") or 0))
-                        for item in definitions
-                        if item.get("sink_calls") or item.get("sink_reachability") == "direct"
-                    }
-                    # A method name alone is not an identity.  Rank concrete
-                    # definitions using receiver/module evidence from the
-                    # observed callsite; taking ``suggested[0]`` previously
-                    # bound workbooks.validate to actions.validate and vcs
-                    # dispatch to fixed_vcs solely because names matched.
-                    method = str(observed.get("method_name") or "")
-                    expression = str(observed.get("expr") or "")
-                    receiver_match = re.search(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\." + re.escape(method) + r"\s*\(", expression)
-                    receiver_parts = set(receiver_match.group(1).split(".")) if receiver_match else set()
-                    # Calls such as ``factory(request).workbooks.validate``
-                    # contain a dynamic factory expression before the typed
-                    # receiver.  The final attribute is still useful owner
-                    # evidence even though the whole receiver is not a bare
-                    # dotted identifier.
-                    receiver_leaf = re.search(r"\.([A-Za-z_]\w*)\." + re.escape(method) + r"\s*\(", expression)
-                    if receiver_leaf:
-                        receiver_parts.add(receiver_leaf.group(1))
-                    boundary_stem = Path(boundary_file).stem
-                    imported_target = ""
-                    source_call_file = _source_file(boundary_file)
-                    if source_call_file:
-                        aliases = _import_alias_map(source_call_file, dataset_dir)
-                        try:
-                            source_tree = ast.parse(source_call_file.read_text(encoding="utf-8", errors="ignore"))
-                            line_number = int(boundary_line)
-                            matching_calls = [
-                                node for node in ast.walk(source_tree)
-                                if isinstance(node, ast.Call) and node.lineno == line_number
-                            ]
-                            if matching_calls and isinstance(matching_calls[0].func, ast.Name):
-                                imported_target = aliases.get(matching_calls[0].func.id, "")
-                        except (OSError, SyntaxError, ValueError):
-                            imported_target = ""
-
-                    def target_score(item: dict[str, Any]) -> int:
-                        target_item = item.get("target") or {}
-                        target_file = str(target_item.get("file") or "")
-                        target_stem = Path(target_file).stem
-                        score = 0
-                        target_relative = str(target_file).replace("\\", "/")
-                        target_module = target_relative[:-3].replace("/", ".") if target_relative.endswith(".py") else target_relative.replace("/", ".")
-                        target_identity = f"{target_module}.{target_item.get('function') or ''}".rstrip(".")
-                        if imported_target and (imported_target == target_identity or imported_target.endswith(f".{target_identity}")):
-                            score += 100
-                        if (target_file, int(target_item.get("line") or 0)) in direct_targets:
-                            score += 8
-                        if target_stem in receiver_parts:
-                            score += 12
-                        if target_file == boundary_file and "backend." in expression:
-                            score += 10
-                        if str(target_item.get("function") or "") == method:
-                            score += 2
-                        return score
-
-                    ranked = sorted(suggested, key=target_score, reverse=True)
-                    factory_targets = {
-                        str(item.get("target_class") or "")
-                        for item in (structure.get("factory_resolved_targets") or [])
-                        if item.get("target_class")
-                    }
-                    if factory_targets:
-                        def target_owner(item: dict[str, Any]) -> str | None:
-                            target_item = item.get("target") or {}
-                            target_path = _source_file(str(target_item.get("file") or ""))
-                            line = int(target_item.get("line") or 0)
-                            if not target_path or not line:
-                                return None
-                            try:
-                                tree = ast.parse(target_path.read_text(encoding="utf-8", errors="ignore"))
-                            except (OSError, SyntaxError):
-                                return None
-                            owners = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef) and node.lineno <= line <= getattr(node, "end_lineno", line)]
-                            return min(owners, key=lambda node: getattr(node, "end_lineno", line) - node.lineno).name if owners else None
-                        constrained = [item for item in ranked if target_owner(item) in factory_targets]
-                        if constrained:
-                            ranked = constrained
-                    best_score = target_score(ranked[0]) if ranked else 0
-                    tied = [item for item in ranked if target_score(item) == best_score]
-                    # A plain ``self.method`` with multiple external targets
-                    # needs type/override evidence.  Keep it out of a CCEC
-                    # contract rather than selecting a same-name method.
-                    ambiguous_self_dispatch = expression.lstrip().startswith("self.") and len(tied) > 1
-                    if not ranked or best_score <= 2 or ambiguous_self_dispatch:
-                        rejected = list(response.get("normalization_rejections") or [])
-                        rejected.append({
-                            "edge_id": edge.get("edge_id"),
-                            "reason": "receiver_target_ambiguous",
-                            "boundary": f"{boundary_file}:{boundary_line}",
-                            "candidate_targets": [item.get("target") for item in tied],
-                        })
-                        response["normalization_rejections"] = rejected
-                        edge["_drop_from_contract"] = True
-                        break
-                    chosen = ranked[0]
-                    concrete = chosen.get("target") or {}
-                    if concrete.get("file") and int(concrete.get("line") or 0) > 0:
-                        observed_function = str(observed.get("function") or "")
-                        if not re.fullmatch(r"[A-Za-z_]\w*", observed_function):
-                            observed_function = "call"
-                        observed_expr = str(observed.get("expr") or chosen.get("at") or "")
-                        edge["boundary_callsite"] = f"{boundary_file}:{boundary_line}:{observed_function}:{observed_expr}"
-                        edge["callsite"] = f"{boundary_file}:{boundary_line}"
-                        edge["target"] = concrete
-                        edge["callee"] = chosen.get("to") or edge.get("callee")
-                        edge["callee_kind"] = chosen.get("callee_kind") or "real_function"
-                        effects = ((edge.get("contract") or {}).get("effects") or [])
-                        for effect in effects:
-                            if isinstance(effect, dict) and effect.get("kind") == "add_call_edge":
-                                effect["to"] = edge["callee"]
-                                effect["at"] = observed_expr
-                    break
-    response["candidate_edges"] = [
-        edge for edge in edges
-        if isinstance(edge, dict) and not edge.pop("_drop_from_contract", False)
-    ]
-    return response
+        if edge.get("_drop_from_contract"):
+            rejections = response.setdefault("normalization_rejections", [])
+            rejected = next((r for r in rejections if r.get("edge_id") == edge.get("edge_id")), None)
+            if rejected is None:
+                rejected = {"edge_id": edge.get("edge_id"), "reason": "normalization_rejection"}
+                rejections.append(rejected)
+            rejected.setdefault("rejected_edge", copy.deepcopy(edge))
+            continue
+        target = edge.get("target") or {}
+        requested = str(target.get("function") or "").replace("::", ".")
+        if "." in requested and target.get("file") and target.get("line"):
+            path = (dataset_dir / str(target["file"])).resolve()
+            try:
+                relative = path.relative_to(dataset_dir.resolve()).as_posix()
+                tree = ast.parse(path.read_text(encoding="utf-8"))
+                definitions = [
+                    n for n in ast.walk(tree)
+                    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and n.lineno == int(target["line"])
+                    and (definition_identity(tree, n, relative) == requested.removeprefix("src.")
+                         or definition_identity(tree, n, relative).endswith("." + requested))
+                ]
+                if len(definitions) == 1:
+                    # The unchanged engine looks up a leaf name at the exact
+                    # file/line; keep the qualified identity in callee/effects.
+                    target["function"] = definitions[0].name
+            except (OSError, UnicodeError, SyntaxError, ValueError):
+                pass  # Structural validation rejects an unverified target.
+        retained.append(edge)
+    response["candidate_edges"] = retained
+    return adapt_ccec_callback_targets(response, dataset_dir)
 
 
 def _drop_redundant_concrete_sink_edges(
@@ -1223,11 +1113,10 @@ def _llm_generate_ctpc(
         prompt_text += (
             "\n\nThis is a post-CCEC complete-callgraph case: source and sink are observed, "
             "the sink is reached, and no finding remains. Ignore unrelated top_k_edges "
-            "that do not lie on the exposed source-to-sink dependency. Emit exactly one "
-            "evidence-backed sink propagation edge using pattern.kind=\"sink_argument\", "
-            "pattern.virtual_final_sink equal to the observed sink callee, argument_index=0, "
-            f"and the exact sink evidence file/line/code ({sink.get('file')}:{sink.get('line')}). "
-            "Do not emit json.load, dict-header, or other unrelated helper edges.\n"
+            "that do not lie on the exposed source-to-sink dependency. Repair only "
+            "demonstrated value-binding gaps with real propagation semantics. "
+            f"The observed sink location is {sink.get('file')}:{sink.get('line')}. "
+            "Do not use virtual_final_sink or manufacture a finding.\n"
         )
     if previous is not None and feedback is not None:
         prompt_text = build_revision_prompt(prompt_text, previous, feedback)
@@ -1235,6 +1124,77 @@ def _llm_generate_ctpc(
     response = extract_json_object(raw_text)
     write_llm_artifacts(out_path, response, raw_text)
     return response
+
+
+def _load_or_generate_ctpc(
+    *,
+    evidence_path: Path,
+    out_path: Path,
+    config: LLMConfig,
+    prepared_contract: Path | None = None,
+) -> dict[str, Any]:
+    """Load an explicit CTPC seed or generate the first candidate with the LLM."""
+    if prepared_contract is None:
+        return _llm_generate_ctpc(
+            evidence_path=evidence_path,
+            out_path=out_path,
+            config=config,
+        )
+    contract = load_json(prepared_contract.resolve())
+    if not isinstance(contract, dict):
+        raise ValueError("prepared CTPC contract must be a JSON object")
+    write_llm_artifacts(
+        out_path,
+        contract,
+        json.dumps(contract, indent=2, ensure_ascii=False),
+    )
+    return contract
+
+
+def _reuse_review_if_inputs_match(
+    *,
+    kind: str,
+    review_path: Path | None,
+    seed_contract_path: Path | None,
+    seed_evidence_path: Path | None,
+    contract: dict[str, Any],
+    evidence: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Reuse an accepted LLM-B result only for identical contract/evidence inputs."""
+    if review_path is None or seed_contract_path is None or seed_evidence_path is None:
+        return None
+    if not all(path.is_file() for path in (review_path, seed_contract_path, seed_evidence_path)):
+        return None
+
+    def digest(value: Any) -> str:
+        canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    try:
+        review = load_json(review_path)
+        seed_contract = load_json(seed_contract_path)
+        seed_evidence = load_json(seed_evidence_path)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return None
+    if not all(isinstance(value, dict) for value in (review, seed_contract, seed_evidence)):
+        return None
+    edge_key = "candidate_edges" if kind == "ccec" else "propagation_edges"
+    edge_ids = [str(edge.get("edge_id") or "") for edge in contract.get(edge_key) or []]
+    review_rows = review.get("reviews") or []
+    if not isinstance(review_rows, list) or any(not isinstance(item, dict) for item in review_rows):
+        return None
+    reviewed_ids = [str(item.get("edge_id") or "") for item in review_rows]
+    if (
+        review.get("kind") != kind
+        or review.get("status") != "accepted"
+        or digest(contract) != digest(seed_contract)
+        or digest(evidence) != digest(seed_evidence)
+        or not edge_ids
+        or reviewed_ids != edge_ids
+        or any(item.get("verdict") != "supported" for item in review_rows)
+    ):
+        return None
+    return review
 
 
 def _static_candidate_matches_kind(candidate: dict[str, Any]) -> bool:
@@ -1283,6 +1243,8 @@ def _deduplicate_ctpc_edges(edges: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 def _has_concrete_ctpc_evidence(edge: dict[str, Any]) -> bool:
+    if (edge.get("pattern") or {}).get("virtual_final_sink"):
+        return False
     evidence = edge.get("evidence") or {}
     if not isinstance(evidence, dict):
         return False
@@ -1297,7 +1259,9 @@ def _has_concrete_ctpc_evidence(edge: dict[str, Any]) -> bool:
     )
 
 
-def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+def _ensure_ctpc_from_static_candidates(
+    contract: dict[str, Any], evidence: dict[str, Any], *, case_dir: Path | None = None
+) -> dict[str, Any]:
     """Complete an LLM CTPC with blind static access-path obligations only."""
     graph = evidence.get("static_dataflow_graph") or {}
     path_anchors: list[tuple[str, int]] = []
@@ -1331,14 +1295,21 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
 
     source_anchor = evidence.get("source") or {}
     source_file = source_anchor.get("path")
-    source_edge = next((edge for edge in (graph.get("path_edges") or [])
-                        if edge.get("kind") == "source_anchor"), {})
-    source_evidence = source_edge.get("evidence") or {}
-    source_line = int(source_evidence.get("line") or source_anchor.get("line") or 0)
-    source_code = source_evidence.get("code") or source_anchor.get("expr")
+    source_line = int(source_anchor.get("line") or 0)
+    source_code = source_anchor.get("expr")
     if graph.get("path_found") and source_file and source_line > 0:
+        origin_path = Path(str(source_file))
+        if not origin_path.is_absolute():
+            if case_dir is None:
+                raise ValueError("relative source.path requires the case directory; refusing to resolve it against cwd")
+            origin_path = case_dir / origin_path
+        origin_path = origin_path.resolve()
+        if not origin_path.is_file():
+            raise ValueError(f"CTPC source origin file does not exist: {origin_path}")
+        if source_line > len(origin_path.read_text(encoding="utf-8").splitlines()):
+            raise ValueError(f"CTPC source origin line is outside the source file: {origin_path}:{source_line}")
         contract["source_origin"] = {
-            "file": str(Path(str(source_file)).resolve()),
+            "file": str(origin_path),
             "line": source_line,
             "symbol": str(source_anchor.get("symbol") or ""),
             "evidence": str(source_code or ""),
@@ -1380,6 +1351,10 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
     filesystem_sink = (
         sink_callee in {"open", "os.open", "Path.open", "pathlib.Path.open"}
         or sink_callee.endswith(".open")
+        or (
+            any(edge.get("kind") == "filesystem_path_assignment" for edge in (graph.get("path_edges") or []))
+            and sink_callee.endswith((".stat", ".lstat"))
+        )
         or bool(re.search(r"\b(?:open|os\.open)\s*\(", sink_expr))
     )
     # Do not allow a generic LLM response to attach filename-constructor
@@ -1393,6 +1368,7 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
     candidates = evidence.get("top_k_edges") or evidence.get("candidate_edges") or []
     supported = {
         "method_argument_propagation",
+        "filesystem_path_assignment",
         "dict_literal_value",
         "dict_literal_key",
         "dict_comprehension_key_preserved",
@@ -1467,6 +1443,21 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
                        "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
                 "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
                 "description": "Source-linked call argument is bound to the statically resolved callee formal parameter.",
+            })
+        elif kind == "filesystem_path_assignment":
+            source_symbol = str(observed.get("from") or "")
+            target = str(observed.get("to") or "")
+            if not source_symbol or not target:
+                continue
+            edges.append({
+                "edge_id": f"static-obligation-path-{observed.get('line')}-{source_symbol}-{target}",
+                "event": "assignment",
+                "pattern": {"kind": "filesystem_path_assignment"},
+                "from": {"fact": "tainted_symbol", "expr": source_symbol},
+                "to": {"fact": "tainted_symbol", "expr": target, "access_path": target,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "filesystem_path")},
+                "evidence": {"file": observed.get("file"), "line": int(observed.get("line") or 0), "code": observed.get("code")},
+                "description": "The Path-typed source is normalized into this assigned filesystem path.",
             })
         elif kind == "keyword_argument_propagation":
             callee = str(obligation.get("callee") or "")
@@ -1667,7 +1658,7 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
                 "edge_id": f"static-obligation-keyword-sink-{observed.get('line')}-{keyword}",
                 "event": "sink",
                 "pattern": {"kind": "keyword_sink_argument", "callee": callee, "keyword": keyword,
-                            "virtual_final_sink": callee},
+                            "argument_index": observed.get("argument_index")},
                 "from": {"fact": "tainted_symbol", "expr": source_symbol},
                 "to": {"fact": "sink_reached_value", "expr": source_symbol, "access_path": source_symbol,
                        "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
@@ -1683,7 +1674,7 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
                 "edge_id": f"static-obligation-receiver-sink-{observed.get('line')}-{receiver}",
                 "event": "sink",
                 "pattern": {"kind": "receiver_sink_argument", "callee": callee,
-                            "argument_index": "receiver", "virtual_final_sink": callee},
+                            "argument_index": "receiver"},
                 "from": {"fact": "tainted_symbol", "expr": receiver},
                 "to": {"fact": "sink_reached_value", "expr": receiver, "access_path": receiver,
                        "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
@@ -1812,9 +1803,9 @@ def _ensure_ctpc_from_static_candidates(contract: dict[str, Any], evidence: dict
     # emitted line-0 and unrelated file-path edges that independent review
     # could not verify. Filesystem obligations must come from concrete
     # source/sink-slice candidates above or from the reviewed LLM contract.
-    edges = _deduplicate_ctpc_edges(edges)
+    edges = _deduplicate_ctpc_edges([edge for edge in edges if _has_concrete_ctpc_evidence(edge)])
+    contract["propagation_edges"] = edges
     if edges:
-        contract["propagation_edges"] = edges
         contract["generation_fallback"] = "blind_static_candidate_only"
     return contract
 
@@ -1863,11 +1854,12 @@ def _runtime_requires_ctpc(
 
 
 def _ctpc_static_gate(diagnosis: dict[str, Any]) -> bool:
-    """Allow CTPC only after a complete source-to-sink callgraph path is proven."""
+    """Allow CTPC after Core proves the source-to-sink corridor."""
 
     features = diagnosis.get("evidence_features") or {}
     return bool(
-        diagnosis.get("predicted_gap_type") == "propagation_gap"
+        diagnosis.get("application_evidence_usable") is not False
+        and diagnosis.get("predicted_gap_type") == "propagation_gap"
         and diagnosis.get("next_step") != "defer"
         and features.get("source_hit")
         and features.get("sink_hit")
@@ -1885,14 +1877,358 @@ def _static_dataflow_path_proven(evidence_path: Path | None) -> bool:
     return graph.get("path_found") is True
 
 
+def _runtime_identity_path_proven(
+    probe: dict[str, Any] | None,
+    source: dict[str, Any] | None,
+    sink: dict[str, Any] | None,
+) -> bool:
+    """Require an accepted identity witness for the configured source and sink."""
+    probe = probe or {}
+    observed_source = probe.get("source") or {}
+    observed_sink = probe.get("sink") or {}
+    expected_source = source or {}
+    expected_sink = sink or {}
+    source_matches = (
+        observed_source.get("file") == expected_source.get("file")
+        and observed_source.get("line") == expected_source.get("line")
+    )
+    sink_matches = (
+        observed_sink.get("file") == expected_sink.get("file")
+        and observed_sink.get("line") == expected_sink.get("line")
+        and observed_sink.get("callee") == expected_sink.get("callee")
+    )
+    if expected_sink.get("argument"):
+        sink_matches = sink_matches and observed_sink.get("argument") == expected_sink.get("argument")
+    selector_requested = bool(observed_source.get("identity_selector"))
+    selector_ok = not selector_requested or observed_source.get("selected_identity_observed") is True
+    if observed_source.get("kind") == "entrypoint_parameter":
+        source_binding_ok = (
+            observed_source.get("parameter_binding_observed") is True
+            and observed_source.get("parameter_binding_matches_entrypoint_argument") is True
+        )
+    else:
+        source_binding_ok = (
+            observed_source.get("assignment_observed") is True
+            and observed_source.get("call_return_identity_matches_assignment") is True
+        )
+    source_value_reached = (
+        observed_sink.get("source_identity_at_argument") is True
+        or observed_sink.get("source_value_contained_at_argument") is True
+    )
+    path_observations = probe.get("identity_path_observations") or []
+    callback_observations = (observed_source.get("callback_stacks") or [])
+    route_observed = bool(path_observations or callback_observations)
+    return bool(
+        probe.get("accepted") is True
+        and probe.get("status") == "accepted"
+        and source_matches
+        and sink_matches
+        and source_binding_ok
+        and selector_ok
+        and source_value_reached
+        and int(observed_sink.get("invocation_count", 0) or 0) > 0
+        and route_observed
+    )
+
+def _runtime_proven_callback_contract(
+    contract: dict[str, Any], probe: dict[str, Any] | None, dataset_dir: Path
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Attach only callback bindings witnessed by the accepted runtime probe."""
+    updated = copy.deepcopy(contract)
+    bindings: list[dict[str, Any]] = []
+    for edge in updated.get("candidate_edges") or []:
+        if not isinstance(edge, dict) or edge.get("semantic_role") != "callback":
+            continue
+        proof = runtime_callback_binding_from_probe(edge, probe, dataset_dir)
+        if proof is None:
+            continue
+        edge["runtime_callback_binding"] = proof
+        try:
+            engine_call = ast.parse(str(proof.get("engine_callsite_expr") or ""), mode="eval").body
+            engine_callee = ast.unparse(engine_call.func) if isinstance(engine_call, ast.Call) else ""
+        except (SyntaxError, ValueError, TypeError):
+            engine_callee = ""
+        if not engine_callee:
+            continue
+        bindings.append({
+            "edge_id": edge.get("edge_id"),
+            "accepted": proof.get("accepted") is True,
+            "callsite": proof.get("callsite"),
+            "engine_callsite_expr": proof.get("engine_callsite_expr"),
+            "engine_callee": engine_callee,
+            "source_parameter": proof.get("source_parameter"),
+            "target_parameter": proof.get("target_parameter"),
+            "target": proof.get("target"),
+            "operator": "callback_argument_to_parameter",
+            "source_file_sha256": proof.get("source_file_sha256"),
+            "callback_invocation_observed": proof.get("callback_invocation_observed") is True,
+            "source_identity_at_source_parameter": proof.get("source_identity_at_source_parameter") is True,
+            "source_identity_at_callback_parameter": proof.get("source_identity_at_callback_parameter") is True,
+            "source_identity_at_sink_argument": proof.get("source_identity_at_sink_argument") is True,
+        })
+    return updated, bindings
+
+
+def _runtime_source_assignment_ctpc_edge(
+    probe: dict[str, Any] | None, dataset_dir: Path,
+) -> dict[str, Any] | None:
+    """Describe the configured source call-result assignment only when the probe proves it."""
+    if not isinstance(probe, dict) or probe.get("accepted") is not True or probe.get("status") != "accepted":
+        return None
+    source = probe.get("source") if isinstance(probe.get("source"), dict) else {}
+    if (
+        source.get("kind") != "assignment_call"
+        or source.get("assignment_observed") is not True
+        or source.get("call_return_identity_matches_assignment") is not True
+        or source.get("selected_identity_observed") is not True
+    ):
+        return None
+    file_name = str(source.get("file") or "").replace("\\", "/")
+    symbol = str(source.get("symbol") or "").strip()
+    expected_callee = str(source.get("call") or "").strip()
+    try:
+        line = int(source.get("line") or 0)
+        file_path = (dataset_dir / file_name).resolve()
+        file_path.relative_to(dataset_dir.resolve())
+        content = file_path.read_bytes()
+        if hashlib.sha256(content).hexdigest() != source.get("sha256"):
+            return None
+        lines = content.decode("utf-8").splitlines()
+    except (OSError, UnicodeError, TypeError, ValueError):
+        return None
+    if not symbol or not expected_callee or line < 1 or line > len(lines):
+        return None
+    code = lines[line - 1].strip()
+    try:
+        statements = ast.parse(code, mode="exec").body
+    except SyntaxError:
+        return None
+    assignments = [
+        statement for statement in statements
+        if isinstance(statement, (ast.Assign, ast.AnnAssign))
+    ]
+    if len(assignments) != 1:
+        return None
+    assignment = assignments[0]
+    value = assignment.value
+    targets = assignment.targets if isinstance(assignment, ast.Assign) else [assignment.target]
+    if (not isinstance(value, ast.Call)
+            or len(targets) != 1
+            or not isinstance(targets[0], ast.Name)
+            or targets[0].id != symbol):
+        return None
+
+    def render_call_name(node: ast.AST) -> str:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            prefix = render_call_name(node.value)
+            return f"{prefix}.{node.attr}" if prefix else node.attr
+        return ""
+
+    if render_call_name(value.func) != expected_callee:
+        return None
+    call_expr = ast.unparse(value)
+    edge_hash = hashlib.sha256(f"{file_name}:{line}:{symbol}".encode("utf-8")).hexdigest()[:12]
+    return {
+        "edge_id": f"runtime-source-assignment-{edge_hash}",
+        "event": "assignment",
+        "pattern": {
+            "kind": "static_evidence_transfer",
+            "operator": "call_result_to_assignment",
+            "source_symbol": call_expr,
+            "target_access_path": symbol,
+        },
+        "from": {"fact": "generic_fact", "expr": call_expr},
+        "to": {"fact": "generic_fact", "expr": symbol, "access_path": symbol, "risk_kind": "generic"},
+        "evidence": {"file": file_name, "line": line, "code": code},
+        "description": (
+            "The accepted runtime identity probe observed the selected source identity in the exact "
+            "call result and assignment target at this source location."
+        ),
+    }
+
+
+def _attach_runtime_probe_evidence(
+    evidence_path: Path | None,
+    probe: dict[str, Any] | None,
+    contract: dict[str, Any] | None,
+    dataset_dir: Path,
+) -> None:
+    if evidence_path is None or not evidence_path.is_file():
+        return
+    evidence = load_json(evidence_path)
+    evidence["runtime_probe"] = probe or {}
+    _, bindings = _runtime_proven_callback_contract(contract or {}, probe, dataset_dir)
+    evidence["runtime_callback_bindings"] = bindings
+    evidence_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+def _runtime_probe_joins_consumed_ccec(
+    probe: dict[str, Any] | None,
+    post_ccec_run: dict[str, Any] | None,
+) -> bool:
+    """Join an exactly consumed CCEC callsite to the observed identity path."""
+    probe = probe or {}
+    observations = probe.get("identity_path_observations") or []
+    if not observations:
+        stacks = ((probe.get("source") or {}).get("callback_stacks") or [])
+        observations = [site for stack in stacks for site in stack]
+    sites = {
+        (str(item.get("file") or "").replace("\\", "/"), int(item.get("line") or 0))
+        for item in observations if isinstance(item, dict)
+    }
+    for observation in ((probe.get("sink") or {}).get("observations") or []):
+        if not isinstance(observation, dict):
+            continue
+        for frame in observation.get("execution_stack") or []:
+            if isinstance(frame, dict):
+                try:
+                    sites.add((str(frame.get("file") or "").replace("\\", "/"), int(frame.get("line") or 0)))
+                except (TypeError, ValueError):
+                    continue
+    consumption = ((post_ccec_run or {}).get("contract_consumption") or {}).get("ccec") or {}
+    dispatches = (consumption.get("applicationObservations") or {}).get("per_edge_application") or []
+    for dispatch in dispatches:
+        exact_records = [record for record in (dispatch.get("records") or [])
+                         if record.get("callsite_check") == "exact"]
+        if not exact_records:
+            continue
+        for record in exact_records:
+            call_file = str(record.get("file") or "").replace("\\", "/")
+            try:
+                call_line = int(record.get("line") or 0)
+            except (TypeError, ValueError):
+                continue
+            if any(line == call_line and (path == call_file or call_file.endswith("/" + path) or path.endswith("/" + call_file))
+                   for path, line in sites):
+                return True
+    return False
+
+
+def _runtime_ctpc_admissible(
+    probe: dict[str, Any] | None,
+    inference_case: dict[str, Any],
+    post_ccec_run: dict[str, Any] | None,
+    ccec_review: dict[str, Any] | None,
+) -> bool:
+    """Admit CTPC when a proven runtime path joins a reliable consumed CCEC edge."""
+    consumption = ((post_ccec_run or {}).get("contract_consumption") or {}).get("ccec") or {}
+    consumed = (
+        consumption.get("status") in {"materialized_call_edge_consumed", "virtual_boundary_consumed"}
+        and consumption.get("applicationReliable") is True
+        and int(consumption.get("verifiedMaterializedEdgeCount", 0) or 0) > 0
+    )
+    return bool(
+        consumed
+        and (ccec_review or {}).get("status") == "accepted"
+        and _runtime_identity_path_proven(probe, inference_case.get("source"), inference_case.get("sink"))
+        and _runtime_probe_joins_consumed_ccec(probe, post_ccec_run)
+    )
+
+
+def _runtime_probe_ccec_admissible(
+    enabled: bool,
+    inference_case: dict[str, Any],
+    evidence_gate: dict[str, Any],
+    diagnosis_report: dict[str, Any],
+) -> bool:
+    """Route an explicitly configured runtime witness through CCEC when static routing defers."""
+    invocation = inference_case.get("runtime_probe_invocation") or {}
+    diagnosis = diagnosis_report.get("diagnosis") or {}
+    features = diagnosis.get("evidence_features") or {}
+    baseline = evidence_gate.get("baseline_status") or {}
+    return bool(
+        enabled
+        and isinstance(invocation, dict)
+        and str(invocation.get("entrypoint") or "").strip()
+        and (inference_case.get("source") or {}).get("file")
+        and (inference_case.get("sink") or {}).get("file")
+        and evidence_gate.get("gate_status") == "candidate_fn"
+        and diagnosis.get("next_step") == "defer"
+        and diagnosis.get("predicted_gap_type") == "connectivity_gap"
+        and baseline.get("source_hit") is True
+        and baseline.get("sink_hit") is True
+        and features.get("source_hit") is True
+        and features.get("sink_hit") is True
+        and features.get("explicit_corridor_open") is True
+        and features.get("complete_taint_path_found") is False
+        and features.get("static_dataflow_path_proven") is False
+        and features.get("callgraph_path_proven") is False
+    )
+
+
+def _run_runtime_probe_for_case(
+    *, case_path: Path, inference_case: dict[str, Any], summary_path: Path | None,
+    out_path: Path, timeout_seconds: int,
+) -> dict[str, Any]:
+    """Run the configured stop-at-sink identity probe against unchanged source files."""
+    dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
+    source = dict(inference_case.get("source") or {})
+    sink = dict(inference_case.get("sink") or {})
+    invocation = dict(inference_case.get("runtime_probe_invocation") or {})
+    probe_dataset_dir = Path(str(invocation.get("dataset_dir") or dataset_dir)).resolve()
+    summary = load_json(summary_path) if summary_path and summary_path.is_file() else {}
+    configured_entrypoints = [
+        entry
+        for rule in summary.get("ruleConfig") or []
+        for entry in rule.get("entrypoints") or []
+        if Path(str(entry.get("filePath") or "")).name == Path(str(source.get("file") or "")).name
+        and entry.get("functionName")
+    ]
+    explicit_entrypoint = str(invocation.get("entrypoint") or "").strip()
+    entrypoint = explicit_entrypoint or (
+        str(configured_entrypoints[0]["functionName"]) if len(configured_entrypoints) == 1 else ""
+    )
+    endpoint_file_mismatches = []
+    if probe_dataset_dir != dataset_dir:
+        for anchor in (source, sink):
+            relative = str(anchor.get("file") or "")
+            case_file = (dataset_dir / relative).resolve()
+            probe_file = (probe_dataset_dir / relative).resolve()
+            if (
+                not case_file.is_file()
+                or not probe_file.is_file()
+                or case_file.read_bytes() != probe_file.read_bytes()
+            ):
+                endpoint_file_mismatches.append(relative)
+    if not entrypoint or endpoint_file_mismatches:
+        result = {
+            "schema_version": "lapis.runtime_identity_probe.v1",
+            "status": "blocked",
+            "accepted": False,
+            "reason": (
+                "runtime probe endpoint source differs from the inference dataset"
+                if endpoint_file_mismatches
+                else "no unique configured runtime entrypoint is available"
+            ),
+            "configured_entrypoint_count": len(configured_entrypoints),
+            "explicit_entrypoint": explicit_entrypoint or None,
+            "endpoint_file_mismatches": endpoint_file_mismatches,
+        }
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return result
+    return run_python_runtime_probe(
+        dataset_dir=probe_dataset_dir,
+        source=source,
+        sink=sink,
+        entrypoint=entrypoint,
+        out_path=out_path,
+        timeout_seconds=timeout_seconds,
+        invocation=invocation,
+        python_executable=invocation.get("python_executable"),
+    )
+
+
 def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str, Any] | None) -> dict[str, Any]:
     """Check that every non-native transfer on the AST path has a consumable CTPC edge."""
     if not graph:
-        return {"available": False, "path_found": None, "covered": True, "missing": [], "reason": "legacy evidence has no static dataflow graph"}
+        return {"available": False, "path_found": None, "covered": False, "missing": [], "reason": "static dataflow graph is missing"}
     edges = (contract or {}).get("propagation_edges") or []
     native_kinds = {"source_anchor", "assignment", "sink_argument", "return_value"}
     operator_pattern = {
         "call_argument_to_parameter": "method_argument_propagation",
+        "filesystem_path_assignment": "filesystem_path_assignment",
         "mapping_key_argument_to_parameter": "method_argument_propagation",
         "keyword_argument_to_parameter": "keyword_argument_propagation",
         "mapping_key_keyword_to_parameter": "keyword_argument_propagation",
@@ -1936,6 +2272,13 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
         "mapping_value_argument_to_parameter": "static_evidence_transfer",
         "kwargs_mapping_argument_to_parameter": "static_evidence_transfer",
         "kwargs_mapping_key_argument_to_parameter": "static_evidence_transfer",
+        "sequence_subclass_constructor": "static_evidence_transfer",
+        "keyword_argument_to_kwargs_value": "static_evidence_transfer",
+        "kwargs_mapping_entry_forward": "static_evidence_transfer",
+        "constructor_field_to_object": "static_evidence_transfer",
+        "constructor_result_to_return": "static_evidence_transfer",
+        "nested_call_return": "static_evidence_transfer",
+        "call_result_to_assignment": "static_evidence_transfer",
         "dict_literal_key": "dict_literal_key",
         "dict_literal_value": "dict_literal_value",
         "dict_item_value": "dict_item_value",
@@ -1963,6 +2306,15 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
     for path_edge in graph.get("path_edges") or []:
         kind = str(path_edge.get("kind") or "")
         if kind in native_kinds:
+            continue
+        # The evidence builder marks this edge only after proving that the
+        # source-rooted function returns the same class whose constructor
+        # writes the field and whose sink method reads it.  It is therefore a
+        # static object-identity transfer, not an unresolved receiver guess.
+        if (
+            kind == "object_field_persistence"
+            and path_edge.get("resolution") == "same_constructor_object"
+        ):
             continue
         expected_pattern = operator_pattern.get(kind)
         if kind == "call_return_to_assignment":
@@ -2002,6 +2354,10 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
                 "collection_comprehension_element", "collection_pop_return",
                 "mapping_value_argument_to_parameter", "kwargs_mapping_argument_to_parameter",
                 "kwargs_mapping_key_argument_to_parameter",
+                "sequence_subclass_constructor", "keyword_argument_to_kwargs_value",
+                "kwargs_mapping_entry_forward", "constructor_field_to_object",
+                "constructor_result_to_return", "nested_call_return",
+                "call_result_to_assignment",
                 "call_return_to_assignment",
             } and pattern.get("operator") != static_operator:
                 continue
@@ -2083,6 +2439,8 @@ def _validate_closed_loop(
     out_dir: Path,
     ccec_review: dict[str, Any] | None = None,
     ctpc_review: dict[str, Any] | None = None,
+    runtime_probe_report: dict[str, Any] | None = None,
+    post_ccec_run: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Apply the paper-level acceptance gate to a blind inference result."""
 
@@ -2091,32 +2449,81 @@ def _validate_closed_loop(
     raw_result = final_run.get("result")
     checks: dict[str, bool] = {
         "oracle_accessed_false": oracle_accessed is False,
+        "analysis_process_completed": final_run.get("returncode") == 0,
         "final_finding": raw_result == "finding",
-        "ccec_materialized_when_required": (not ccec_required) or int(ccec.get("materializedMatched", 0) or 0) > 0,
+        "ccec_materialized_when_required": (not ccec_required) or int(ccec.get("verifiedMaterializedEdgeCount", 0) or 0) > 0,
+        "ccec_application_reliable_when_required": (not ccec_required) or ccec.get("applicationReliable") is True,
         "ctpc_forced_when_required": (not ctpc_required) or int(ctpc.get("forcedFindings", 0) or 0) > 0,
         "ccec_llm_b_review_when_required": (not ccec_required) or (ccec_review or {}).get("status") == "accepted",
         "ctpc_llm_b_review_when_required": (not ctpc_required) or (ctpc_review or {}).get("status") == "accepted",
     }
     static_graph_coverage = _ctpc_static_graph_coverage(static_dataflow_graph, ctpc_contract)
-    checks["ctpc_static_path_proven_when_required"] = (not ctpc_required) or static_graph_coverage.get("covered") is True
+    post_ccec_summary_path = _summary_from_run(post_ccec_run or {})
+    post_ccec_summary = load_json(post_ccec_summary_path) if post_ccec_summary_path else {}
+    post_ccec_consumption = ((post_ccec_run or {}).get("contract_consumption") or {}).get("ccec") or {}
+    observations = (post_ccec_consumption.get("applicationObservations") or {}).get("per_edge_application") or []
+    ccec_dispatches = []
+    for observation in observations:
+        records = observation.get("records") or []
+        exact = next((record for record in records if record.get("callsite_check") == "exact"), None)
+        if exact:
+            ccec_dispatches.append({
+                "edge_id": observation.get("edge_id"),
+                "callsite_file": exact.get("file"),
+                "callsite_line": exact.get("line"),
+                "runtime_match_count": observation.get("match_record_count"),
+            })
+    runtime_identity_path_proven = _runtime_identity_path_proven(
+        runtime_probe_report,
+        inference_case.get("source"),
+        inference_case.get("sink"),
+    )
+    runtime_probe_ccec_joined = _runtime_probe_joins_consumed_ccec(runtime_probe_report, post_ccec_run)
+    ccec_consumption_for_route = post_ccec_consumption
+    runtime_dynamic_path_proven = bool(
+        runtime_identity_path_proven
+        and runtime_probe_ccec_joined
+        and (ccec_review or {}).get("status") == "accepted"
+        and ccec_consumption_for_route.get("applicationReliable") is True
+        and int(ccec_consumption_for_route.get("verifiedMaterializedEdgeCount", 0) or 0) > 0
+        and ccec_consumption_for_route.get("postCcecSinkReached") is True
+    )
+    checks["ctpc_path_proven_by_static_or_runtime_when_required"] = (
+        (not ctpc_required)
+        or static_graph_coverage.get("covered") is True
+        or runtime_dynamic_path_proven
+    )
+    runtime_path_evidence = {
+        "runtime_probe": runtime_probe_report or {},
+        "static_dataflow_path_proven": bool((static_dataflow_graph or {}).get("path_found")),
+        "ctpc_static_path_covered": static_graph_coverage.get("covered") is True,
+        "runtime_identity_path_proven": runtime_identity_path_proven,
+        "runtime_probe_ccec_joined": runtime_probe_ccec_joined,
+        "runtime_dynamic_path_proven": runtime_dynamic_path_proven,
+        "static_path_edges": (static_dataflow_graph or {}).get("path_edges") or [],
+        "ccec_review_accepted": (ccec_review or {}).get("status") == "accepted",
+        "ccec_application_reliable": post_ccec_consumption.get("applicationReliable") is True,
+        "ccec_verified_materialized_edge_count": int(post_ccec_consumption.get("verifiedMaterializedEdgeCount", 0) or 0),
+        "reviewed_ccec_path_joined": bool(ccec_dispatches),
+        "ccec_dispatches": ccec_dispatches,
+        "yasa_source_count": int(post_ccec_summary.get("markedSourceCount", 0) or 0),
+        "yasa_sink_count": int(post_ccec_summary.get("matchedSinkCount", 0) or 0),
+        "yasa_post_ccec_sink_reached": post_ccec_consumption.get("postCcecSinkReached") is True,
+        "ctpc_review_accepted": (ctpc_review or {}).get("status") == "accepted",
+        "ctpc_forced_findings": int(ctpc.get("forcedFindings", 0) or 0),
+        "ctpc_final_run_finding": raw_result == "finding",
+    }
     trace_path = Path(final_run.get("report_dir") or "") / "report.sarif"
     trace_report: dict[str, Any] | None = None
     if trace_path.exists():
         dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
         expected_source = dict(inference_case.get("source") or {})
-        source_anchor_edge = next((edge for edge in ((static_dataflow_graph or {}).get("path_edges") or [])
-                                   if edge.get("kind") == "source_anchor"), {})
-        graph_source_evidence = source_anchor_edge.get("evidence") or {}
-        if graph_source_evidence.get("file") and int(graph_source_evidence.get("line") or 0) > 0:
-            expected_source["file"] = graph_source_evidence["file"]
-            expected_source["line"] = int(graph_source_evidence["line"])
-            if graph_source_evidence.get("code"):
-                expected_source["expr"] = graph_source_evidence["code"]
         trace_report = validate_finding_trace(
             trace_path,
             dataset_dir,
             expected_source=expected_source,
             expected_sink=inference_case.get("sink"),
+            runtime_path_evidence=runtime_path_evidence,
         )
         trace_out = out_dir / "trace_validation.json"
         trace_out.write_text(json.dumps(trace_report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -2133,12 +2540,210 @@ def _validate_closed_loop(
         "ccec_required": ccec_required,
         "ctpc_required": ctpc_required,
         "static_dataflow_graph_coverage": static_graph_coverage,
+        "ctpc_path_proof_basis": (
+            "static_dataflow_graph"
+            if static_graph_coverage.get("covered") is True
+            else "runtime_identity_plus_reviewed_consumed_ccec"
+            if runtime_dynamic_path_proven
+            else None
+        ),
         "ccec_materializedMatched": int(ccec.get("materializedMatched", 0) or 0),
+        "ccec_verifiedMaterializedEdgeCount": int(ccec.get("verifiedMaterializedEdgeCount", 0) or 0),
         "ctpc_forcedFindings": int(ctpc.get("forcedFindings", 0) or 0),
+        "runtime_path_probe": runtime_probe_report,
         "trace_validation": trace_report,
         "ccec_llm_b_review": ccec_review,
         "ctpc_llm_b_review": ctpc_review,
     }
+
+
+def _ccec_application_reliable(run: dict[str, Any]) -> bool:
+    return ((run.get("contract_consumption") or {}).get("ccec") or {}).get("applicationReliable") is True
+
+
+def _remember_accepted_contract_execution(
+    previous: dict[str, Any] | None,
+    review: dict[str, Any] | None,
+    contract: dict[str, Any] | None,
+    run: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Keep the accepted review/contract pair that actually produced a run."""
+    if (
+        (review or {}).get("status") == "accepted"
+        and contract is not None
+        and run is not None
+        and run.get("returncode") == 0
+    ):
+        return {"review": review, "contract": contract, "run": run}
+    return previous
+
+
+def _accepted_ccec_runtime_base(execution: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return the saved accepted CCEC/review/run tuple, independent of later failed attempts."""
+    if not isinstance(execution, dict):
+        return None
+    review = execution.get("review")
+    contract = execution.get("contract")
+    run = execution.get("run")
+    if (
+        not isinstance(review, dict) or review.get("status") != "accepted"
+        or not isinstance(contract, dict)
+        or not isinstance(run, dict) or run.get("returncode") != 0
+        or not _ccec_application_reliable(run)
+        or int(
+            ((run.get("contract_consumption") or {}).get("ccec") or {}).get(
+                "verifiedMaterializedEdgeCount", 0
+            ) or 0
+        ) <= 0
+    ):
+        return None
+    return execution
+
+
+def _apply_verified_ccec_dispatches(evidence: dict[str, Any], contract: dict[str, Any] | None,
+                                    validation: dict[str, Any] | None,
+                                    review: dict[str, Any] | None,
+                                    run: dict[str, Any]) -> dict[str, Any]:
+    """Add only reviewed, exactly consumed CCEC targets to the static value graph."""
+    consumption = ((run.get("contract_consumption") or {}).get("ccec") or {})
+    if (
+        (validation or {}).get("status") != "accepted"
+        or (review or {}).get("status") != "accepted"
+        or consumption.get("applicationReliable") is not True
+        or not int(consumption.get("verifiedMaterializedEdgeCount", 0) or 0)
+    ):
+        return {"applied": [], "skipped": "review_or_runtime_application_not_accepted"}
+
+    observations = consumption.get("applicationObservations") or {}
+    per_edge = {
+        str(item.get("edge_id") or ""): item
+        for item in (observations.get("per_edge_application") or [])
+    }
+    structure = evidence.get("local_structure_evidence") or {}
+    scoped = structure.get("scoped_function_evidence") or {}
+    functions = scoped.get("functions") or []
+    calls = scoped.get("calls") or []
+    applied: list[dict[str, Any]] = []
+    for edge in (contract or {}).get("candidate_edges") or []:
+        edge_id = str(edge.get("edge_id") or "")
+        target = edge.get("target") or {}
+        boundary = str(edge.get("boundary_callsite") or "")
+        parts = boundary.split(":", 2)
+        if len(parts) < 2:
+            continue
+        relative_file = parts[0].replace("\\", "/").lstrip("/")
+        try:
+            line = int(parts[1])
+            target_line = int(target.get("line") or 0)
+        except (TypeError, ValueError):
+            continue
+        target_file = str(target.get("file") or "").replace("\\", "/").lstrip("/")
+        target_name = str(target.get("function") or "")
+        target_functions = [
+            item for item in functions
+            if str(item.get("file") or "").replace("\\", "/").lstrip("/") == target_file
+            and int(item.get("line") or 0) == target_line
+            and str(item.get("name") or "") == target_name
+        ]
+        if len(target_functions) != 1:
+            continue
+        actual = per_edge.get(edge_id) or {}
+        records = actual.get("records") or []
+        exact_runtime_matches = [
+            record for record in records
+            if record.get("callsite_check") == "exact"
+            and int(record.get("line") or 0) == line
+            and str(record.get("callsite") or "") == str(edge.get("callsite") or "")
+            and str(record.get("file") or "").replace("\\", "/").endswith("/" + relative_file)
+        ]
+        if actual.get("application_status") != "observed" or not exact_runtime_matches:
+            continue
+        matching_calls = [
+            item for item in calls
+            if str(item.get("file") or "").replace("\\", "/").lstrip("/") == relative_file
+            and int(item.get("line") or 0) == line
+            and str(item.get("expr") or "") == str(edge.get("callsite") or "")
+        ]
+        if len(matching_calls) != 1:
+            continue
+        matching_calls[0]["resolved_callee_identity"] = str(target_functions[0].get("definition_identity") or "")
+        applied.append({
+            "edge_id": edge_id,
+            "callsite_file": relative_file,
+            "callsite_line": line,
+            "target_identity": target_functions[0].get("definition_identity"),
+            "runtime_match_count": len(exact_runtime_matches),
+        })
+
+    if applied:
+        from .cli import _build_static_dataflow_graph
+        evidence["static_dataflow_graph"] = _build_static_dataflow_graph(
+            evidence, scoped, evidence.get("sink_backward_slice") or {},
+        )
+        evidence["static_dataflow_graph"]["reviewed_ccec_dispatches"] = applied
+    evidence["post_ccec_dispatch_evidence"] = {
+        "applied": applied,
+        "source": "accepted_contract_and_exact_materialized_runtime_callsite",
+        "proves_taint_propagation": False,
+    }
+    return {"applied": applied, "skipped": None if applied else "no_exact_verified_dispatch_match"}
+
+
+def _refresh_ccec_evidence(case_path: Path, run: dict[str, Any], directory: Path,
+                           ccec_contract: dict[str, Any] | None = None,
+                           ccec_validation: dict[str, Any] | None = None,
+                           ccec_review: dict[str, Any] | None = None):
+    """Diagnose each actual rerun before constructing the next LLM request."""
+    from .cli import build_evidence
+
+    summary = _summary_from_run(run)
+    if summary is None:
+        raise RuntimeError("post-CCEC run has no scan summary; stale evidence is forbidden")
+    evidence_path = directory / "evidence_pack.json"
+    build_evidence(case_path, evidence_path, baseline_summary_path=summary)
+    evidence = load_json(evidence_path)
+    dispatch_evidence = _apply_verified_ccec_dispatches(
+        evidence, ccec_contract, ccec_validation, ccec_review, run,
+    )
+    if dispatch_evidence.get("applied"):
+        evidence_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    gate_path = directory / "evidence_gate.json"
+    gate = build_evidence_gate_report(
+        case_path=case_path, out_path=gate_path, evidence_path=evidence_path,
+        callgraph_path=_callgraph_from_run(run), baseline_summary_path=summary,
+    )
+    diagnosis = build_gap_diagnosis_report(gate_path, directory / "gap_diagnosis.json")
+    if not _ccec_application_reliable(run):
+        # Preserve the raw report for inspection, but never advance from a
+        # graph affected by a wrong/unverified contract application.
+        diagnosis["diagnosis"].update({"predicted_gap_type": "connectivity_gap", "next_step": "run_ccec",
+                                       "callgraph_complete_for_taint_path": False,
+                                       "application_evidence_usable": False})
+        diagnosis["diagnosis"].setdefault("reason", []).append("CCEC actual callsite application is unverified; this run cannot prove graph completion")
+        (directory / "gap_diagnosis.json").write_text(json.dumps(diagnosis, indent=2) + chr(10))
+    return evidence_path, gate, diagnosis
+
+
+def _refresh_ccec_attempt_evidence(
+    case_path: Path,
+    run: dict[str, Any],
+    directory: Path,
+    *,
+    ccec_contract: dict[str, Any],
+    ccec_validation: dict[str, Any],
+    ccec_review: dict[str, Any],
+):
+    """Refresh a retry using the accepted CCEC evidence that produced its run."""
+    if ccec_validation.get("status") != "accepted" or ccec_review.get("status") != "accepted":
+        raise ValueError("retry evidence refresh requires accepted CCEC validation and review")
+    return _refresh_ccec_evidence(
+        case_path,
+        run,
+        directory,
+        ccec_contract=ccec_contract,
+        ccec_validation=ccec_validation,
+        ccec_review=ccec_review,
+    )
 
 
 def run_end_to_end_case(
@@ -2148,10 +2753,18 @@ def run_end_to_end_case(
     out_dir: Path,
     uast_sdk_path: Path,
     timeout_seconds: int = 180,
-    checker_ids: str = "taint_flow_python_input_inner",
+    checker_ids: str | None = None,
     llm_config: LLMConfig | None = None,
     max_attempts: int = 3,
     prepared_baseline_report: Path | None = None,
+    dependency_source_dirs: list[Path] | None = None,
+    runtime_probe_enabled: bool = False,
+    prepared_ccec_contract: Path | None = None,
+    prepared_ctpc_contract: Path | None = None,
+    prepared_ccec_review: Path | None = None,
+    prepared_ccec_review_evidence: Path | None = None,
+    prepared_ctpc_review: Path | None = None,
+    prepared_ctpc_review_evidence: Path | None = None,
 ) -> dict[str, Any]:
     """Run evidence-only inference. Hidden oracles are forbidden in this stage."""
 
@@ -2161,6 +2774,9 @@ def run_end_to_end_case(
     out_dir = out_dir.resolve()
     inference_case_path = _write_inference_case(case_path, out_dir / "inputs" / "case.inference.json")
     inference_case = load_json(inference_case_path)
+    if dependency_source_dirs:
+        inference_case["dependency_source_dirs"] = [str(p.resolve()) for p in dependency_source_dirs]
+        inference_case_path.write_text(json.dumps(inference_case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     evidence_dir = out_dir / "evidence"
     ccec_dir = out_dir / "ccec"
     runs_dir = out_dir / "runs"
@@ -2220,19 +2836,99 @@ def run_end_to_end_case(
     ctpc_review: dict[str, Any] | None = None
     ctpc_response: dict[str, Any] | None = None
     post_ccec_run: dict[str, Any] | None = None
+    runtime_probe_report: dict[str, Any] | None = None
     post_ccec_diagnosis: dict[str, Any] | None = None
+    ccec_execution: dict[str, Any] | None = None
+    ctpc_execution: dict[str, Any] | None = None
+    current_ccec_gate, current_ccec_diagnosis = initial_gate, initial_diagnosis
+    ccec_initial_diagnosis = initial_diagnosis
     next_step = initial_diagnosis["diagnosis"].get("next_step")
+    runtime_probe_ccec_route = _runtime_probe_ccec_admissible(
+        runtime_probe_enabled, inference_case, initial_gate, initial_diagnosis
+    )
+    if runtime_probe_ccec_route:
+        ccec_initial_diagnosis = json.loads(json.dumps(initial_diagnosis))
+        ccec_initial_diagnosis["diagnosis"]["next_step"] = "run_ccec"
+        ccec_initial_diagnosis["diagnosis"]["needs_post_ccec_rediagnosis"] = True
+        ccec_initial_diagnosis["diagnosis"].setdefault("reason", []).append(
+            "explicitly configured runtime source-to-sink probe requires a reviewed CCEC run before runtime verification"
+        )
+        next_step = "run_ccec"
+        stages.append({
+            "name": "runtime_probe_ccec_routing",
+            "status": "admitted",
+            "reason": "configured runtime witness with open source/sink corridor and no proven static path",
+        })
+    pre_ccec_probe_admitted = bool(
+        runtime_probe_enabled
+        and (runtime_probe_ccec_route or next_step in {"run_ccec", "run_ccec_first"})
+    )
+    if pre_ccec_probe_admitted:
+        runtime_probe_report = _run_runtime_probe_for_case(
+            case_path=case_path,
+            inference_case=inference_case,
+            summary_path=baseline_summary,
+            out_path=evidence_dir / "runtime_path_probe.pre-ccec.json",
+            timeout_seconds=timeout_seconds,
+        )
+        runtime_evidence_pack = load_json(current_evidence_path)
+        runtime_evidence_pack["runtime_probe"] = runtime_probe_report
+        runtime_evidence_pack["runtime_callback_bindings"] = []
+        current_evidence_path.write_text(
+            json.dumps(runtime_evidence_pack, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        artifacts["pre_ccec_runtime_probe"] = str(evidence_dir / "runtime_path_probe.pre-ccec.json")
+        stages.append({
+            "name": "pre_ccec_runtime_source_to_sink_probe",
+            "status": runtime_probe_report.get("status"),
+            "accepted": runtime_probe_report.get("accepted") is True,
+        })
+    prepared_ccec_path = prepared_ccec_contract.resolve() if prepared_ccec_contract is not None else None
+    if prepared_ccec_path is not None:
+        if not prepared_ccec_path.is_file():
+            raise FileNotFoundError(f"prepared CCEC contract does not exist: {prepared_ccec_path}")
+        next_step = "run_ccec"
+        stages.append({
+            "name": "prepared_ccec_routing",
+            "status": "admitted",
+            "reason": "explicitly supplied previously reviewed CCEC contract",
+            "contract": str(prepared_ccec_path),
+        })
+    if runtime_probe_ccec_route:
+        current_ccec_diagnosis = ccec_initial_diagnosis
     if next_step in {"run_ccec", "run_ccec_first"}:
         ccec_attempts: list[dict[str, Any]] = []
         ccec_termination_reason = "initializing"
         ccec_path = ccec_dir / "candidate_edges.json"
-        ccec_report = build_ccec_candidates(inference_case_path, ccec_path, evidence_path=current_evidence_path)
+        if prepared_ccec_path is not None:
+            ccec_report = load_json(prepared_ccec_path)
+            ccec_path = ccec_dir / "candidate_edges.prepared.json"
+            ccec_report = _normalize_materialized_ccec_targets(
+                ccec_report,
+                (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
+                load_json(current_evidence_path),
+            )
+            ccec_report = _drop_redundant_concrete_sink_edges(ccec_report, load_json(current_evidence_path))
+            ccec_report = _prune_ccec_to_static_path(ccec_report, load_json(current_evidence_path))
+            ccec_report["dataset_dir"] = str((case_path.parent / str(inference_case["dataset_dir"])).resolve())
+            write_llm_artifacts(ccec_path, ccec_report)
+            ccec_report = _materialize_contract_evidence_paths(
+                ccec_report, (case_path.parent / str(inference_case["dataset_dir"])).resolve(), ccec_path
+            )
+        else:
+            ccec_report = build_ccec_candidates(inference_case_path, ccec_path, evidence_path=current_evidence_path)
+        ccec_prompt_path = ccec_dir / "synthesis_prompt.txt"
+        ccec_prompt_path.write_text(build_ccec_prompt(inference_case, initial_gate, ccec_initial_diagnosis, oracle_safe=True), encoding="utf-8")
+        artifacts["ccec_synthesis_prompt"] = str(ccec_prompt_path)
+        if ccec_report.get("llm_required") and not llm_config:
+            stages.append({"name": "llm_ccec_generation", "status": "blocked",
+                           "reason": "llm_not_configured", "prompt": str(ccec_prompt_path)})
         if llm_config and (ccec_report.get("llm_required") or not ccec_report.get("candidate_edges")):
             ccec_path = ccec_dir / "candidate_edges.llm.json"
             ccec_report = _llm_generate_ccec(
                 case=inference_case,
                 gate=initial_gate,
-                diagnosis=initial_diagnosis,
+                diagnosis=ccec_initial_diagnosis,
                 out_path=ccec_path,
                 config=llm_config,
             )
@@ -2242,6 +2938,9 @@ def run_end_to_end_case(
                 load_json(current_evidence_path),
             )
             ccec_report = _drop_redundant_concrete_sink_edges(
+                ccec_report, load_json(current_evidence_path)
+            )
+            ccec_report = _prune_ccec_to_static_path(
                 ccec_report, load_json(current_evidence_path)
             )
             ccec_report["dataset_dir"] = str((case_path.parent / str(inference_case["dataset_dir"])).resolve())
@@ -2256,6 +2955,21 @@ def run_end_to_end_case(
                     "candidate_count": len(ccec_report.get("candidate_edges", []) or []),
                 }
             )
+        if runtime_probe_report and runtime_probe_report.get("accepted") is True:
+            dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
+            ccec_report, runtime_bindings = _runtime_proven_callback_contract(
+                ccec_report, runtime_probe_report, dataset_dir
+            )
+            if runtime_bindings:
+                ccec_path.write_text(json.dumps(ccec_report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                _attach_runtime_probe_evidence(
+                    current_evidence_path, runtime_probe_report, ccec_report, dataset_dir
+                )
+                stages.append({
+                    "name": "pre_ccec_runtime_callback_bindings",
+                    "status": "attached",
+                    "edge_ids": [item.get("edge_id") for item in runtime_bindings],
+                })
         ccec_validation_path = ccec_dir / "validation_report.json"
         ccec_validation = validate_ccec_candidates(ccec_path, ccec_validation_path)
         ccec_validation = _enforce_ccec_path_completeness(
@@ -2276,16 +2990,34 @@ def run_end_to_end_case(
                 "reason": "ccec_validation_rejected",
             }
         elif llm_config:
-            try:
-                ccec_review = review_contract(
-                    kind="ccec",
-                    contract=ccec_report,
-                    evidence=load_json(current_evidence_path),
-                    config=llm_config,
-                    out_path=ccec_dir / "llm_b_review.json",
-                )
-            except Exception as exc:
-                ccec_review = {"status": "error", "error": str(exc)}
+            current_ccec_evidence = load_json(current_evidence_path)
+            ccec_review = _reuse_review_if_inputs_match(
+                kind="ccec",
+                review_path=prepared_ccec_review,
+                seed_contract_path=prepared_ccec_path,
+                seed_evidence_path=prepared_ccec_review_evidence,
+                contract=ccec_report,
+                evidence=current_ccec_evidence,
+            )
+            if ccec_review is not None:
+                write_llm_artifacts(ccec_dir / "llm_b_review.json", ccec_review)
+                stages.append({
+                    "name": "ccec_review_seed_reuse",
+                    "status": "reused_exact_inputs",
+                    "review": str(prepared_ccec_review.resolve()) if prepared_ccec_review else None,
+                    "evidence": str(prepared_ccec_review_evidence.resolve()) if prepared_ccec_review_evidence else None,
+                })
+            else:
+                try:
+                    ccec_review = review_contract(
+                        kind="ccec",
+                        contract=ccec_report,
+                        evidence=current_ccec_evidence,
+                        config=llm_config,
+                        out_path=ccec_dir / "llm_b_review.json",
+                    )
+                except Exception as exc:
+                    ccec_review = {"status": "error", "error": str(exc)}
         else:
             ccec_review = {"status": "unknown", "reason": "llm_b_not_configured"}
         if ccec_validation.get("status") == "accepted" and llm_config and ccec_review.get("status") != "accepted":
@@ -2342,8 +3074,18 @@ def run_end_to_end_case(
                 checker_ids=checker_ids,
                 dump_cg=True,
             )
+            ccec_execution = _remember_accepted_contract_execution(
+                ccec_execution, ccec_review, ccec_report, post_ccec_run,
+            )
             stages.append({"name": "post_ccec_rerun", "status": post_ccec_run["status"], "result": post_ccec_run["result"]})
             artifacts["post_ccec_run"] = str(runs_dir / "post-ccec_full_cve_report.json")
+            current_evidence_path, current_ccec_gate, post_ccec_diagnosis = _refresh_ccec_evidence(
+                inference_case_path, post_ccec_run, evidence_dir / "post-ccec-1",
+                ccec_contract=ccec_report,
+                ccec_validation=ccec_validation,
+                ccec_review=ccec_review,
+            )
+            current_ccec_diagnosis = post_ccec_diagnosis
             initial_feedback = build_runtime_feedback(
                 post_ccec_run,
                 "ccec",
@@ -2375,6 +3117,7 @@ def run_end_to_end_case(
             "attempt": 1,
             "contract": str(ccec_path),
             "contract_sha256": contract_fingerprint(ccec_report),
+            "execution_sha256": ccec_execution_fingerprint(ccec_report),
             "validation": str(ccec_validation_path),
             "validation_status": ccec_validation.get("status"),
             "run": initial_run_path,
@@ -2382,21 +3125,31 @@ def run_end_to_end_case(
             "run_result": initial_run_result,
             "feedback": initial_feedback,
         })
-        seen_contracts = {ccec_attempts[0]["contract_sha256"]}
+        executed_contracts = {}
+        if post_ccec_run and post_ccec_run.get("returncode") == 0:
+            executed_contracts[ccec_attempts[0]["execution_sha256"]] = 1
         last_validation = ccec_validation
         last_review = ccec_review
 
         for attempt in range(2, max_attempts + 1):
-            if post_ccec_run and post_ccec_run.get("result") == "finding":
+            if has_validated_finding(post_ccec_run):
                 ccec_termination_reason = "finding_recovered"
+                break
+            if prepared_ccec_path is not None:
+                ccec_termination_reason = (
+                    "prepared_contract_executed" if post_ccec_run is not None else "prepared_contract_not_executed"
+                )
                 break
             if not llm_config:
                 ccec_termination_reason = "llm_automation_disabled"
                 break
             feedback = ccec_attempts[-1]["feedback"]
-            if feedback.get("failure_kind") == "propagation_gap_after_ccec":
+            if post_ccec_diagnosis and _ctpc_static_gate(post_ccec_diagnosis["diagnosis"]):
                 ccec_termination_reason = "advance_to_ctpc"
                 break
+            feedback = dict(feedback or {})
+            feedback["current_gap_diagnosis"] = current_ccec_diagnosis["diagnosis"]
+            feedback["current_evidence_pack"] = str(current_evidence_path)
             attempt_dir = out_dir / "attempts" / f"ccec-{attempt - 1}"
             feedback_path = attempt_dir / "runtime_feedback.json"
             feedback_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2407,8 +3160,8 @@ def run_end_to_end_case(
             previous_review = last_review
             ccec_report = _llm_generate_ccec(
                 case=inference_case,
-                gate=initial_gate,
-                diagnosis=initial_diagnosis,
+                gate=current_ccec_gate,
+                diagnosis=current_ccec_diagnosis,
                 out_path=revised_path,
                 config=llm_config,
                 previous=ccec_report,
@@ -2420,6 +3173,9 @@ def run_end_to_end_case(
                 load_json(current_evidence_path),
             )
             ccec_report = _drop_redundant_concrete_sink_edges(
+                ccec_report, load_json(current_evidence_path)
+            )
+            ccec_report = _prune_ccec_to_static_path(
                 ccec_report, load_json(current_evidence_path)
             )
             ccec_report = _add_evidence_backed_ccec_bridges(
@@ -2440,10 +3196,12 @@ def run_end_to_end_case(
             )
             validation_path.write_text(json.dumps(validation, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             revised_sha256 = contract_fingerprint(ccec_report)
+            execution_sha256 = ccec_execution_fingerprint(ccec_report)
             attempt_record = {
                 "attempt": attempt,
                 "contract": str(revised_path),
                 "contract_sha256": revised_sha256,
+                "execution_sha256": execution_sha256,
                 "validation": str(validation_path),
                 "validation_status": validation.get("status"),
                 "prompt_feedback_from_attempt": attempt - 1,
@@ -2460,13 +3218,20 @@ def run_end_to_end_case(
                 last_review = {"status": "rejected"}
                 stages.append({"name": "ccec_attempt", "attempt": attempt, "status": "structure_rejected"})
                 continue
-            if revised_sha256 in seen_contracts:
+            if execution_sha256 in executed_contracts:
                 attempt_record["decision"] = "duplicate_contract"
+                attempt_record["duplicate_of_attempt"] = executed_contracts[execution_sha256]
+                attempt_record["feedback"] = {
+                    "failure_kind": "no_new_executable_repair",
+                    "reason": "Only non-executable metadata changed; the same ordered edges were already run.",
+                    "unresolved_gap_diagnosis": current_ccec_diagnosis["diagnosis"],
+                    "closure_proven": False,
+                }
                 ccec_attempts.append(attempt_record)
                 ccec_termination_reason = "duplicate_contract"
-                stages.append({"name": "ccec_attempt", "attempt": attempt, "status": "duplicate_contract"})
+                stages.append({"name": "ccec_attempt", "attempt": attempt, "status": "duplicate_contract",
+                               "duplicate_of_attempt": executed_contracts[execution_sha256]})
                 break
-            seen_contracts.add(revised_sha256)
             ccec_path = revised_path
             review_path = ccec_dir / f"llm_b_review.attempt-{attempt}.json"
             try:
@@ -2508,6 +3273,9 @@ def run_end_to_end_case(
                 checker_ids=checker_ids,
                 dump_cg=True,
             )
+            ccec_execution = _remember_accepted_contract_execution(
+                ccec_execution, ccec_review, ccec_report, post_ccec_run,
+            )
             stages.append({
                 "name": "ccec_attempt",
                 "attempt": attempt,
@@ -2515,6 +3283,15 @@ def run_end_to_end_case(
                 "status": post_ccec_run["status"],
                 "result": post_ccec_run["result"],
             })
+            current_evidence_path, current_ccec_gate, post_ccec_diagnosis = _refresh_ccec_attempt_evidence(
+                inference_case_path,
+                post_ccec_run,
+                evidence_dir / f"post-ccec-{attempt}",
+                ccec_contract=ccec_report,
+                ccec_validation=validation,
+                ccec_review=ccec_review,
+            )
+            current_ccec_diagnosis = post_ccec_diagnosis
             attempt_feedback = build_runtime_feedback(
                 post_ccec_run,
                 "ccec",
@@ -2529,10 +3306,12 @@ def run_end_to_end_case(
                 "feedback": attempt_feedback,
             })
             ccec_attempts.append(attempt_record)
+            if post_ccec_run.get("returncode") == 0:
+                executed_contracts[execution_sha256] = attempt
             artifacts[f"ccec_attempt_{attempt}"] = str(revised_path)
 
         if ccec_termination_reason == "initializing":
-            if post_ccec_run and post_ccec_run.get("result") == "finding":
+            if has_validated_finding(post_ccec_run):
                 ccec_termination_reason = "finding_recovered"
             elif len(ccec_attempts) >= max_attempts:
                 ccec_termination_reason = "max_attempts_exhausted"
@@ -2556,22 +3335,8 @@ def run_end_to_end_case(
         })
 
         if post_ccec_run is not None:
-            post_ccec_summary = _summary_from_run(post_ccec_run)
-            post_ccec_callgraph = _callgraph_from_run(post_ccec_run)
-            if post_ccec_summary is None:
-                raise RuntimeError("post-CCEC inference produced no scan_summary.json; stale artifacts are not allowed")
-            post_ccec_gate_path = evidence_dir / "post_ccec_evidence_gate.json"
-            post_ccec_evidence_path = evidence_dir / "post_ccec_evidence_pack.json"
-            build_evidence(inference_case_path, post_ccec_evidence_path, baseline_summary_path=post_ccec_summary)
-            build_evidence_gate_report(
-                case_path=inference_case_path,
-                out_path=post_ccec_gate_path,
-                evidence_path=post_ccec_evidence_path,
-                callgraph_path=post_ccec_callgraph,
-                baseline_summary_path=post_ccec_summary,
-            )
-            post_ccec_diagnosis_path = evidence_dir / "post_ccec_gap_diagnosis.json"
-            post_ccec_diagnosis = build_gap_diagnosis_report(post_ccec_gate_path, post_ccec_diagnosis_path)
+            post_ccec_evidence_path = current_evidence_path
+            post_ccec_diagnosis_path = current_evidence_path.parent / "gap_diagnosis.json"
             stages.append(
                 {
                     "name": "post_ccec_rediagnosis",
@@ -2589,6 +3354,229 @@ def run_end_to_end_case(
                 }
             )
 
+    if runtime_probe_enabled:
+        if post_ccec_run is None:
+            runtime_probe_report = {
+                "schema_version": "lapis.runtime_identity_probe.v1",
+                "status": "blocked",
+                "accepted": False,
+                "reason": "runtime source-to-sink probe requires a completed post-CCEC run",
+            }
+        else:
+            dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
+            source = dict(inference_case.get("source") or {})
+            sink = dict(inference_case.get("sink") or {})
+            probe_invocation = dict(inference_case.get("runtime_probe_invocation") or {})
+            probe_dataset_dir = Path(str(probe_invocation.get("dataset_dir") or dataset_dir)).resolve()
+            post_summary_path = _summary_from_run(post_ccec_run)
+            post_summary = load_json(post_summary_path) if post_summary_path else {}
+            configured_entrypoints = [
+                entry
+                for rule in post_summary.get("ruleConfig") or []
+                for entry in rule.get("entrypoints") or []
+                if Path(str(entry.get("filePath") or "")).name == Path(str(source.get("file") or "")).name
+                and entry.get("functionName")
+            ]
+            explicit_entrypoint = str(probe_invocation.get("entrypoint") or "").strip()
+            entrypoint = explicit_entrypoint or (
+                str(configured_entrypoints[0]["functionName"]) if len(configured_entrypoints) == 1 else ""
+            )
+            endpoint_files_match = True
+            endpoint_file_mismatches = []
+            if probe_dataset_dir != dataset_dir:
+                for anchor in (source, sink):
+                    relative = str(anchor.get("file") or "")
+                    case_file = (dataset_dir / relative).resolve()
+                    probe_file = (probe_dataset_dir / relative).resolve()
+                    if (
+                        not case_file.is_file()
+                        or not probe_file.is_file()
+                        or case_file.read_bytes() != probe_file.read_bytes()
+                    ):
+                        endpoint_files_match = False
+                        endpoint_file_mismatches.append(relative)
+            if entrypoint and endpoint_files_match:
+                runtime_probe_report = run_python_runtime_probe(
+                    dataset_dir=probe_dataset_dir,
+                    source=source,
+                    sink=sink,
+                    entrypoint=entrypoint,
+                    out_path=out_dir / "evidence" / "runtime_path_probe.json",
+                    timeout_seconds=timeout_seconds,
+                    invocation=probe_invocation,
+                    python_executable=probe_invocation.get("python_executable"),
+                )
+            else:
+                runtime_probe_report = {
+                    "schema_version": "lapis.runtime_identity_probe.v1",
+                    "status": "blocked",
+                    "accepted": False,
+                    "reason": (
+                        "runtime probe endpoint source differs from the inference dataset"
+                        if not endpoint_files_match
+                        else "the post-CCEC YASA run does not identify one configured entrypoint in the source module"
+                    ),
+                    "configured_entrypoint_count": len(configured_entrypoints),
+                    "explicit_entrypoint": explicit_entrypoint or None,
+                    "endpoint_file_mismatches": endpoint_file_mismatches,
+                }
+                (out_dir / "evidence").mkdir(parents=True, exist_ok=True)
+                (out_dir / "evidence" / "runtime_path_probe.json").write_text(
+                    json.dumps(runtime_probe_report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+                )
+            evidence_path = post_ccec_evidence_path if post_ccec_run else current_evidence_path
+            if evidence_path is not None and evidence_path.exists():
+                runtime_evidence_pack = load_json(evidence_path)
+                runtime_evidence_pack["runtime_probe"] = runtime_probe_report
+                evidence_path.write_text(
+                    json.dumps(runtime_evidence_pack, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+        artifacts["runtime_path_probe"] = str(out_dir / "evidence" / "runtime_path_probe.json")
+        stages.append({
+            "name": "runtime_source_to_sink_probe",
+            "status": runtime_probe_report.get("status"),
+            "accepted": runtime_probe_report.get("accepted") is True,
+        })
+
+    # A runtime identity witness can make a framework callback edge reviewable
+    # after the first CCEC pass. Keep the original first-pass contract and
+    # reports intact; only add callback edges whose target and formal binding
+    # are observed by the accepted probe.
+    accepted_ccec_base = _accepted_ccec_runtime_base(ccec_execution)
+    if (
+        runtime_probe_report and runtime_probe_report.get("accepted") is True
+        and accepted_ccec_base is not None
+        and llm_config is not None
+    ):
+        dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
+        seed_paths = [
+            prepared_ccec_path,
+            ccec_dir / "candidate_edges.llm.json",
+            ccec_dir / "candidate_edges.json",
+            ccec_path,
+        ]
+        callback_seed = None
+        for seed_path in seed_paths:
+            if seed_path is not None and seed_path.is_file():
+                try:
+                    candidate_seed = load_json(seed_path)
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if any(
+                    isinstance(edge, dict) and edge.get("semantic_role") == "callback"
+                    for edge in candidate_seed.get("candidate_edges") or []
+                ):
+                    callback_seed = candidate_seed
+                    break
+        if callback_seed is not None:
+            runtime_contract = copy.deepcopy(accepted_ccec_base["contract"])
+            runtime_contract["dataset_dir"] = str(dataset_dir)
+            existing_ids = {
+                str(edge.get("edge_id") or "")
+                for edge in runtime_contract.get("candidate_edges") or [] if isinstance(edge, dict)
+            }
+            proven_callback_edge_ids = []
+            for candidate in callback_seed.get("candidate_edges") or []:
+                if not isinstance(candidate, dict) or candidate.get("semantic_role") != "callback":
+                    continue
+                proof = runtime_callback_binding_from_probe(candidate, runtime_probe_report, dataset_dir)
+                if proof is None:
+                    continue
+                edge = copy.deepcopy(candidate)
+                edge["runtime_callback_binding"] = proof
+                edge_id = str(edge.get("edge_id") or "")
+                if edge_id and edge_id not in existing_ids:
+                    runtime_contract.setdefault("candidate_edges", []).append(edge)
+                    existing_ids.add(edge_id)
+                proven_callback_edge_ids.append(edge_id)
+
+            if proven_callback_edge_ids:
+                _attach_runtime_probe_evidence(
+                    current_evidence_path, runtime_probe_report, runtime_contract, dataset_dir
+                )
+                runtime_contract_path = ccec_dir / "candidate_edges.runtime-proven.json"
+                runtime_contract_path.write_text(
+                    json.dumps(runtime_contract, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+                )
+                runtime_validation_path = ccec_dir / "validation.runtime-proven.json"
+                runtime_validation = validate_ccec_candidates(runtime_contract_path, runtime_validation_path)
+                runtime_validation = _enforce_ccec_path_completeness(
+                    runtime_validation, runtime_contract, load_json(current_evidence_path)
+                )
+                runtime_validation_path.write_text(
+                    json.dumps(runtime_validation, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+                )
+                if runtime_validation.get("status") == "accepted":
+                    runtime_review_path = ccec_dir / "llm_b_review.runtime-proven.json"
+                    try:
+                        runtime_review = review_contract(
+                            kind="ccec", contract=runtime_contract,
+                            evidence=load_json(current_evidence_path), config=llm_config,
+                            out_path=runtime_review_path,
+                        )
+                    except Exception as exc:
+                        runtime_review = {"status": "error", "error": str(exc)}
+                    stages.append({
+                        "name": "runtime_callback_ccec_review",
+                        "status": runtime_review.get("status"),
+                        "candidate_edge_ids": proven_callback_edge_ids,
+                    })
+                    artifacts["ccec_runtime_callback_contract"] = str(runtime_contract_path)
+                    artifacts["ccec_runtime_callback_review"] = str(runtime_review_path)
+                    if runtime_review.get("status") == "accepted":
+                        runtime_callback_run = run_yasa_case(
+                            tool_dir=tool_dir,
+                            case_path=inference_case_path,
+                            out_dir=runs_dir,
+                            uast_sdk_path=uast_sdk_path,
+                            label="post-ccec-runtime-callback",
+                            timeout_seconds=timeout_seconds,
+                            ccec_file=runtime_contract_path,
+                            checker_ids=checker_ids,
+                            dump_cg=True,
+                        )
+                        stages.append({
+                            "name": "post_ccec_runtime_callback_rerun",
+                            "status": runtime_callback_run.get("status"),
+                            "result": runtime_callback_run.get("result"),
+                            "ccec_application_reliable": _ccec_application_reliable(runtime_callback_run),
+                            "post_ccec_sink_reached": bool(
+                                (((runtime_callback_run.get("contract_consumption") or {}).get("ccec") or {}).get("postCcecSinkReached"))
+                            ),
+                        })
+                        artifacts["post_ccec_run"] = str(
+                            runs_dir / "post-ccec-runtime-callback_full_cve_report.json"
+                        )
+                        ccec_report = runtime_contract
+                        ccec_path = runtime_contract_path
+                        ccec_validation = runtime_validation
+                        ccec_validation_path = runtime_validation_path
+                        ccec_review = runtime_review
+                        post_ccec_run = runtime_callback_run
+                        ccec_execution = _remember_accepted_contract_execution(
+                            ccec_execution, runtime_review, runtime_contract, runtime_callback_run
+                        )
+                        ccec_execution = _remember_accepted_contract_execution(
+                            ccec_execution, ccec_review, ccec_report, post_ccec_run
+                        )
+                        current_evidence_path, current_ccec_gate, post_ccec_diagnosis = _refresh_ccec_evidence(
+                            inference_case_path, post_ccec_run, evidence_dir / "post-ccec-runtime-callback",
+                            ccec_contract=ccec_report,
+                            ccec_validation=ccec_validation,
+                            ccec_review=ccec_review,
+                        )
+                        _attach_runtime_probe_evidence(
+                            current_evidence_path, runtime_probe_report, ccec_report, dataset_dir
+                        )
+                        post_ccec_evidence_path = current_evidence_path
+                        artifacts["ccec_candidates"] = str(ccec_path)
+                        artifacts["ccec_validation"] = str(ccec_validation_path)
+                        artifacts["ccec_llm_b_review"] = str(runtime_review_path)
+                        artifacts["post_ccec_diagnosis"] = str(
+                            current_evidence_path.parent / "gap_diagnosis.json"
+                        )
+
     # A case-local CTPC is a pre-authored reference repair and must never be
     # consumed during blind inference.
     ctpc_path: Path | None = None
@@ -2596,10 +3584,10 @@ def run_end_to_end_case(
     should_try_ctpc = False
     if post_ccec_diagnosis:
         diagnosis = post_ccec_diagnosis["diagnosis"]
-        # CTPC is only valid after the post-CCEC evidence proves that the
-        # taint-path call graph is complete.  A consumed CCEC edge by itself
-        # is not proof: unresolved call-edge candidates must keep the case on
-        # the CCEC path for another diagnosis/repair cycle.
+        # Static evidence remains the primary CTPC gate. A separately observed
+        # source-object identity path can admit CTPC only when it joins an
+        # accepted, consumed CCEC boundary and the post-CCEC run reached the
+        # configured sink.
         callgraph_complete = _ctpc_static_gate(diagnosis)
         static_flow_complete = _static_dataflow_path_proven(post_ccec_evidence_path)
         should_try_ctpc = callgraph_complete and (
@@ -2616,13 +3604,36 @@ def run_end_to_end_case(
         ) in {"materialized_call_edge_consumed", "virtual_boundary_consumed"}
         if callgraph_complete and static_flow_complete and post_trace_status == "post_ccec_sink_reached_taint_open" and post_ccec_consumed:
             should_try_ctpc = True
-        if static_flow_complete and diagnosis.get("next_step") != "defer" and _runtime_requires_ctpc(post_ccec_run, ccec_attempts):
+        if callgraph_complete and static_flow_complete and _runtime_requires_ctpc(post_ccec_run, ccec_attempts):
             should_try_ctpc = True
+        # Sink counters and a static value path cannot bypass the callgraph
+        # gate: they may come from independently analyzed entrypoints.
+        ccec_consumption = (post_ccec_run.get("contract_consumption") or {}).get("ccec") or {}
+        if (
+            callgraph_complete
+            and static_flow_complete
+            and ccec_consumption.get("applicationReliable") is True
+            and ccec_consumption.get("postCcecSinkReached") is True
+            and not has_validated_finding(post_ccec_run)
+        ):
+            should_try_ctpc = True
+        if _runtime_ctpc_admissible(runtime_probe_report, inference_case, post_ccec_run, ccec_review):
+            should_try_ctpc = True
+            stages.append({
+                "name": "ctpc_gate",
+                "status": "admitted",
+                "reason": "runtime_identity_path_joined_to_reviewed_consumed_ccec_and_post_ccec_sink",
+            })
     elif initial_diagnosis["diagnosis"].get("next_step") == "run_ctpc":
         should_try_ctpc = (
             _ctpc_static_gate(initial_diagnosis["diagnosis"])
             and _static_dataflow_path_proven(current_evidence_path)
         )
+
+    if post_ccec_run and not _ccec_application_reliable(post_ccec_run):
+        should_try_ctpc = False
+        stages.append({"name": "ctpc_gate", "status": "blocked",
+                       "reason": "ccec_application_not_verified_at_actual_callsite"})
 
     final_diagnosis = (post_ccec_diagnosis or initial_diagnosis)["diagnosis"]
     if not should_try_ctpc and final_diagnosis.get("predicted_gap_type") == "propagation_gap":
@@ -2641,41 +3652,107 @@ def run_end_to_end_case(
     if should_try_ctpc:
         if llm_config and current_evidence_path.exists():
             ctpc_dir = out_dir / "ctpc"
-            ctpc_path = ctpc_dir / "ctpc.llm.json"
-            ctpc_response = _llm_generate_ctpc(
+            ctpc_path = ctpc_dir / (
+                "ctpc.prepared.json" if prepared_ctpc_contract is not None else "ctpc.llm.json"
+            )
+            ctpc_response = _load_or_generate_ctpc(
                 evidence_path=(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
                 out_path=ctpc_path,
                 config=llm_config,
+                prepared_contract=prepared_ctpc_contract,
             )
             ctpc_response = _ensure_ctpc_from_static_candidates(
                 ctpc_response,
                 load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
+                case_dir=case_path.parent,
             )
             ctpc_response = _normalize_ctpc_sink_contract(ctpc_response, load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path))
             ctpc_response = _materialize_contract_evidence_paths(
                 ctpc_response, (case_path.parent / str(inference_case["dataset_dir"])).resolve(), ctpc_path
             )
+            ctpc_response["dataset_dir"] = str(
+                (case_path.parent / str(inference_case["dataset_dir"])).resolve()
+            )
+            source_assignment_edge = _runtime_source_assignment_ctpc_edge(
+                runtime_probe_report,
+                (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
+            )
+            source_dataset_dir = (case_path.parent / str(inference_case["dataset_dir"])).resolve()
+            existing_source_edges = [
+                edge for edge in ctpc_response.get("propagation_edges") or []
+                if isinstance(edge, dict)
+                and _matching_runtime_source_assignment(
+                    edge, {"runtime_probe": runtime_probe_report or {}}, source_dataset_dir,
+                ) is not None
+            ]
+            if source_assignment_edge is not None and not existing_source_edges:
+                ctpc_response.setdefault("propagation_edges", []).append(source_assignment_edge)
+                stages.append({
+                    "name": "runtime_source_assignment_ctpc_edge",
+                    "status": "attached",
+                    "edge_id": source_assignment_edge["edge_id"],
+                    "file": source_assignment_edge["evidence"]["file"],
+                    "line": source_assignment_edge["evidence"]["line"],
+                })
+            elif source_assignment_edge is not None:
+                stages.append({
+                    "name": "runtime_source_assignment_ctpc_edge",
+                    "status": "matched_existing",
+                    "edge_ids": [edge.get("edge_id") for edge in existing_source_edges],
+                    "file": source_assignment_edge["evidence"]["file"],
+                    "line": source_assignment_edge["evidence"]["line"],
+                })
             ctpc_response = _enforce_strict_contract(ctpc_response, ctpc_path)
-            try:
-                ctpc_review = review_contract(
-                    kind="ctpc",
-                    contract=ctpc_response,
-                    evidence=load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
-                    config=llm_config,
-                    out_path=ctpc_dir / "llm_b_review.json",
-                )
-            except Exception as exc:
-                ctpc_review = {"status": "error", "error": str(exc)}
+            active_ctpc_evidence_path = post_ccec_evidence_path if post_ccec_run else current_evidence_path
+            active_ctpc_evidence = load_json(active_ctpc_evidence_path)
+            ctpc_review = _reuse_review_if_inputs_match(
+                kind="ctpc",
+                review_path=prepared_ctpc_review,
+                seed_contract_path=prepared_ctpc_contract,
+                seed_evidence_path=prepared_ctpc_review_evidence,
+                contract=ctpc_response,
+                evidence=active_ctpc_evidence,
+            )
+            if ctpc_review is not None:
+                write_llm_artifacts(ctpc_dir / "llm_b_review.json", ctpc_review)
+                stages.append({
+                    "name": "ctpc_review_seed_reuse",
+                    "status": "reused_exact_inputs",
+                    "review": str(prepared_ctpc_review.resolve()) if prepared_ctpc_review else None,
+                    "evidence": str(prepared_ctpc_review_evidence.resolve()) if prepared_ctpc_review_evidence else None,
+                })
+            else:
+                try:
+                    ctpc_review = review_contract(
+                        kind="ctpc",
+                        contract=ctpc_response,
+                        evidence=active_ctpc_evidence,
+                        config=llm_config,
+                        out_path=ctpc_dir / "llm_b_review.json",
+                    )
+                except Exception as exc:
+                    ctpc_review = {"status": "error", "error": str(exc)}
             stages.append({"name": "ctpc_llm_b_review", "status": ctpc_review.get("status")})
             artifacts["ctpc_llm_b_review"] = str(ctpc_dir / "llm_b_review.json")
-            stages.append(
-                {
-                    "name": "llm_ctpc_generation",
-                    "model": llm_config.model,
+            if prepared_ctpc_contract is not None:
+                stages.append({
+                    "name": "prepared_ctpc_routing",
+                    "status": "admitted",
+                    "reason": "explicitly supplied CTPC seed; normalized and independently reviewed before rerun",
+                    "contract": str(prepared_ctpc_contract.resolve()),
+                    "review_status": ctpc_review.get("status"),
                     "schema_version": ctpc_response.get("schema_version"),
                     "propagation_edges": len(ctpc_response.get("propagation_edges", []) or []),
-                }
-            )
+                })
+            else:
+                stages.append(
+                    {
+                        "name": "llm_ctpc_generation",
+                        "model": llm_config.model,
+                        "schema_version": ctpc_response.get("schema_version"),
+                        "propagation_edges": len(ctpc_response.get("propagation_edges", []) or []),
+                    }
+                )
             if (ctpc_review or {}).get("status") != "accepted":
                 stages.append(
                     {
@@ -2699,6 +3776,9 @@ def run_end_to_end_case(
                     checker_ids=checker_ids,
                     dump_cg=True,
                 )
+                ctpc_execution = _remember_accepted_contract_execution(
+                    ctpc_execution, ctpc_review, ctpc_response, final_run,
+                )
                 stages.append(
                     {
                         "name": "ctpc_rerun",
@@ -2709,7 +3789,7 @@ def run_end_to_end_case(
                 )
             artifacts["ctpc_file"] = str(ctpc_path)
             for attempt in range(2, max_attempts + 1):
-                if final_run.get("result") == "finding":
+                if (ctpc_review or {}).get("status") == "accepted" and has_validated_finding(final_run):
                     break
                 feedback = build_runtime_feedback(
                     final_run,
@@ -2736,6 +3816,7 @@ def run_end_to_end_case(
                 ctpc_response = _ensure_ctpc_from_static_candidates(
                     ctpc_response,
                     load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
+                    case_dir=case_path.parent,
                 )
                 ctpc_response = _normalize_ctpc_sink_contract(ctpc_response, load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path))
                 ctpc_response = _materialize_contract_evidence_paths(
@@ -2776,6 +3857,9 @@ def run_end_to_end_case(
                     checker_ids=checker_ids,
                     dump_cg=True,
                 )
+                ctpc_execution = _remember_accepted_contract_execution(
+                    ctpc_execution, ctpc_review, ctpc_response, final_run,
+                )
                 stages.append({
                     "name": "ctpc_attempt",
                     "attempt": attempt,
@@ -2808,9 +3892,9 @@ def run_end_to_end_case(
     )
     pass_at = attempt_count if attempted_repair and final_run and final_run.get("result") == "finding" else None
     executed_repair_order = []
-    if ccec_path is not None:
+    if post_ccec_run is not None:
         executed_repair_order.append("ccec")
-    if ctpc_path is not None:
+    if ctpc_path is not None and final_run is not (post_ccec_run or baseline_run):
         executed_repair_order.append("ctpc")
     final_evidence_for_gate = load_json(
         post_ccec_evidence_path if post_ccec_run else current_evidence_path
@@ -2821,14 +3905,18 @@ def run_end_to_end_case(
         final_run=final_run or {},
         ccec_required=ccec_path is not None,
         ctpc_required=ctpc_path is not None,
-        ctpc_contract=ctpc_response,
+        ctpc_contract=(ctpc_execution or {}).get("contract") or ctpc_response,
         static_dataflow_graph=final_evidence_for_gate.get("static_dataflow_graph"),
         oracle_accessed=False,
         out_dir=out_dir,
-        ccec_review=ccec_review,
-        ctpc_review=ctpc_review,
+        ccec_review=(ccec_execution or {}).get("review") or ccec_review,
+        ctpc_review=(ctpc_execution or {}).get("review") or ctpc_review,
+        runtime_probe_report=runtime_probe_report,
+        post_ccec_run=post_ccec_run,
     )
     artifacts["closure_validation"] = str(out_dir / "trace_validation.json")
+    if not closure_validation["accepted"]:
+        pass_at = None
     if final_run and final_run.get("report_dir"):
         artifacts["final_run"] = str(Path(final_run["report_dir"]).parent / f"{Path(final_run['report_dir']).name}_full_cve_report.json")
     report = {
@@ -2845,6 +3933,8 @@ def run_end_to_end_case(
             "selected_repair_order": initial_diagnosis["selected_repair_order"],
             "executed_repair_order": executed_repair_order,
             "final_diagnosis": final_diagnosis["predicted_gap_type"],
+            "diagnostic_actions": final_diagnosis.get("diagnostic_actions") or [],
+            "call_boundary_summary": final_diagnosis.get("call_boundary_summary") or {},
             "effective_gap_type": effective_gap_type(
                 initial_diagnosis["diagnosis"]["predicted_gap_type"],
                 executed_repair_order,
@@ -2875,7 +3965,7 @@ def run_end_to_end_cases(
     out_dir: Path,
     uast_sdk_path: Path,
     timeout_seconds: int = 180,
-    checker_ids: str = "taint_flow_python_input_inner",
+    checker_ids: str | None = None,
     llm_config: LLMConfig | None = None,
     max_attempts: int = 3,
 ) -> dict[str, Any]:
