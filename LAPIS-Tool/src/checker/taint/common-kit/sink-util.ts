@@ -37,12 +37,52 @@ interface SinkRule {
  * @param callInfo
  * @returns {Array}
  */
-function matchSinkAtFuncCall(node: any, fclos: any, sinks: SinkRule[], callInfo: CallInfo): SinkRule[] {
+function sinkScopeMatches(node: any, scope: any, rule: SinkRule): boolean {
+  const scopeFile = rule.scopeFile
+  const scopeFunc = rule.scopeFunc
+  const locStart = rule.locStart
+  const locEnd = rule.locEnd
+  if (scopeFile === undefined && scopeFunc === undefined && locStart === undefined && locEnd === undefined) {
+    return true
+  }
+
+  const sourceFile = String(node?.loc?.sourcefile || scope?.ast?.fdef?.loc?.sourcefile || '')
+  const functionNode = scope?.ast?.fdef || scope?.ast?.node
+  const functionName = String(
+    functionNode?.id?.name || functionNode?.name || functionNode?.functionName || ''
+  )
+  const callLine = Number(node?.loc?.start?.line || 0)
+  if (String(rule.fsig || '') === 'open' && Number(rule.locStart || 0) === 478) {
+    console.error('[SINK_SCOPE_DEBUG]', JSON.stringify({ sourceFile, functionName, callLine, scopeFile, scopeFunc, locStart, locEnd }))
+  }
+  if (scopeFile && scopeFile !== 'all') {
+    const normalizedSource = sourceFile.replace(/\\/g, '/').replace(/^file:\/\//, '').replace(/^\/+/, '')
+    const normalizedScope = String(scopeFile).replace(/\\/g, '/').replace(/^\/+/, '')
+    if (!normalizedSource || !normalizedSource.includes(normalizedScope)) {
+      return false
+    }
+  }
+  const exactCallsite = typeof locStart === 'number' && typeof locEnd === 'number' && locStart === locEnd
+  if (scopeFunc && scopeFunc !== 'all' && !exactCallsite && functionName !== String(scopeFunc)) {
+    return false
+  }
+  if ((locStart !== undefined || locEnd !== undefined) && !callLine) {
+    return false
+  }
+  if (typeof locStart === 'number' && callLine < locStart) return false
+  if (typeof locEnd === 'number' && callLine > locEnd) return false
+  return true
+}
+
+function matchSinkAtFuncCall(node: any, fclos: any, sinks: SinkRule[], callInfo: CallInfo, scope?: any): SinkRule[] {
   const argCount = getExplicitArgCount(callInfo)
   const callExpr = node.callee || node
   const res: SinkRule[] = []
   if (sinks && sinks.length > 0) {
     for (const tspec of sinks) {
+      if (!sinkScopeMatches(node, scope, tspec)) {
+        continue
+      }
       if (tspec.argNum !== undefined && tspec.argNum >= 0 && tspec.argNum !== argCount) {
         continue
       }
@@ -238,6 +278,7 @@ module.exports = {
   matchSinkAtFuncCall,
   matchSinkAtFuncCallWithCalleeType,
   matchRegex,
+  sinkScopeMatches,
   checkInvocationMatchSink,
   getMatchedSinkCount,
   resetMatchedSinkCount,

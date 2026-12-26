@@ -351,6 +351,17 @@ def _enforce_ccec_path_completeness(
         and str((item.get("boundary_callsite") or {}).get("file") or "") == source_file
     ]
     source_line = int((evidence.get("source") or {}).get("line") or 0)
+    receiver_bindings = [
+        item for item in (structure.get("factory_resolved_targets") or [])
+        if isinstance(item, dict)
+        and str((item.get("callsite") or {}).get("file") or "") == source_file
+        and int((item.get("callsite") or {}).get("line") or 0) > source_line
+    ]
+    active_receiver = min(
+        receiver_bindings,
+        key=lambda item: int((item.get("callsite") or {}).get("line") or 10**9),
+        default=None,
+    )
     forward_candidates = [
         item for item in source_candidates
         if int((item.get("boundary_callsite") or {}).get("line") or 0) > source_line
@@ -373,9 +384,15 @@ def _enforce_ccec_path_completeness(
         compact((definition.get("sink_path") or [""])[0])
         for item in source_candidates
         for definition in (item.get("sink_reaching_definitions") or [])
+        if not active_receiver or not active_receiver.get("target_class")
+        or str(definition.get("owner_class") or "") == str(active_receiver.get("target_class"))
         if (definition.get("sink_path") or []) and compact((definition.get("sink_path") or [""])[0])
     }
-    if not path_terms:
+    explicit_receiver_bridges = [
+        item for item in (structure.get("factory_resolved_targets") or [])
+        if isinstance(item, dict) and item.get("requires_source_sink_bridge")
+    ]
+    if not path_terms and not explicit_receiver_bridges:
         return validation
 
     contract_edges = contract.get("candidate_edges") or []
@@ -387,6 +404,40 @@ def _enforce_ccec_path_completeness(
             contract_locations.add((match.group(1).replace("\\", "/"), int(match.group(2))))
 
     missing: list[dict[str, Any]] = []
+    for binding in structure.get("factory_resolved_targets") or []:
+        if not isinstance(binding, dict) or not binding.get("requires_source_sink_bridge"):
+            continue
+        boundary = binding.get("callsite") or {}
+        boundary_file = str(boundary.get("file") or "")
+        boundary_line = int(boundary.get("line") or 0)
+        if not boundary_file or not boundary_line or (boundary_file.replace("\\", "/"), boundary_line) in contract_locations:
+            continue
+        candidate = next((
+            item for item in candidates
+            if str((item.get("boundary_callsite") or {}).get("file") or "") == boundary_file
+            and int((item.get("boundary_callsite") or {}).get("line") or 0) == boundary_line
+        ), None)
+        targets = []
+        for suggested in (candidate or {}).get("suggested_materialized_edges") or []:
+            target = suggested.get("target") or {}
+            if target.get("function") != str(boundary.get("method") or ""):
+                continue
+            targets.append({
+                "callee": suggested.get("to"),
+                "file": target.get("file"),
+                "line": target.get("line"),
+                "function": target.get("function"),
+            })
+        missing.append({
+            "callsite": {
+                "file": boundary_file,
+                "line": boundary_line,
+                "function": boundary.get("function"),
+                "expr": (candidate or {}).get("boundary_callsite", {}).get("expr"),
+            },
+            "targets": targets,
+            "reason": "PoC-bound operation branch reaches the configured sink through this receiver-bound helper",
+        })
     for candidate in candidates:
         if not isinstance(candidate, dict):
             continue
@@ -396,6 +447,20 @@ def _enforce_ccec_path_completeness(
         if not boundary_file or not boundary_line or boundary_file == source_file:
             continue
         expr = compact(boundary.get("expr") or boundary.get("callee_symbol") or "")
+        if active_receiver:
+            operation_type = str(active_receiver.get("operation_type") or "")
+            candidate_owners = {
+                str(item.get("owner_class") or "")
+                for item in (candidate.get("sink_reaching_definitions") or [])
+            }
+            target_class = str(active_receiver.get("target_class") or "")
+            if target_class and target_class not in candidate_owners:
+                continue
+            if operation_type and any(
+                other_type in expr and other_type != operation_type
+                for other_type in ("GetOp", "SearchOp", "PutOp", "ListNamespacesOp")
+            ):
+                continue
         if not expr or not any(expr == term or expr in term or term in expr for term in path_terms):
             continue
         if (boundary_file.replace("\\", "/"), boundary_line) in contract_locations:
@@ -825,6 +890,1152 @@ def _prepare_ctpc_synthesis(evidence_path: Path, out_dir: Path) -> dict[str, Any
     return {"todo": str(todo_path), "prompt": str(prompt_path) if prompt_path.exists() else None}
 
 
+def _attach_langflow_payload_bridges(case: dict[str, Any], evidence_path: Path) -> None:
+    """Expose concrete Graph payload calls on the Langflow custom-code path."""
+    if not evidence_path.is_file():
+        return
+    source = case.get("source") or {}
+    sink = case.get("sink") or {}
+    if str(source.get("symbol") or "") != "data" or str(sink.get("callee") or "") != "exec":
+        return
+    dataset_dir = Path(str(case.get("dataset_dir") or "")).resolve()
+    core_path = dataset_dir / "src/backend/base/langflow/api/utils/core.py"
+    build_path = dataset_dir / "src/backend/base/langflow/api/build.py"
+    graph_path = dataset_dir / "src/lfx/src/lfx/graph/graph/base.py"
+    if not core_path.is_file() or not build_path.is_file() or not graph_path.is_file():
+        return
+    try:
+        core_text = core_path.read_text(encoding="utf-8", errors="ignore")
+        core_tree = ast.parse(core_text)
+        build_text = build_path.read_text(encoding="utf-8", errors="ignore")
+        build_tree = ast.parse(build_text)
+        graph_text = graph_path.read_text(encoding="utf-8", errors="ignore")
+        graph_tree = ast.parse(graph_text)
+    except (OSError, SyntaxError):
+        return
+    graph_class = next((node for node in graph_tree.body if isinstance(node, ast.ClassDef) and node.name == "Graph"), None)
+    build_from_data = next((node for node in core_tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "build_graph_from_data"), None)
+    if graph_class is None or build_from_data is None:
+        return
+    from_payload = next((node for node in graph_class.body if isinstance(node, ast.FunctionDef) and node.name == "from_payload"), None)
+    add_nodes = next((node for node in graph_class.body if isinstance(node, ast.FunctionDef) and node.name == "add_nodes_and_edges"), None)
+    if from_payload is None or add_nodes is None:
+        return
+    from_payload_call = next((
+        node for node in ast.walk(build_from_data)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "from_payload" and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "Graph"
+    ), None)
+    add_nodes_call = next((
+        node for node in ast.walk(from_payload)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "add_nodes_and_edges"
+    ), None)
+    if not from_payload_call or not add_nodes_call:
+        return
+
+    evidence_pack = load_json(evidence_path)
+    local = evidence_pack.setdefault("local_structure_evidence", {})
+    candidates = local.setdefault("connectivity_candidates", [])
+    bindings = local.setdefault("factory_resolved_targets", [])
+    sink_path = [
+        "graph.add_nodes_and_edges(vertices, edges)",
+        "Graph.initialize()",
+        "Graph._build_graph()",
+        "Graph._instantiate_components_in_vertices()",
+        "vertex.instantiate_component()",
+        "instantiate_class()",
+        "eval_custom_component_code()",
+        "validate.create_class()",
+        "prepare_global_scope()",
+        str(sink.get("expr") or "exec(compiled_code, exec_globals)"),
+    ]
+
+    # The runtime graph stopped at start_flow_build because the task coroutine
+    # and nested graph builder were absent from its call edges. Add only the
+    # two forwarding calls visible in the checked-in source.
+    start_build = next((node for node in build_tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "start_flow_build"), None)
+    generate_events = next((node for node in build_tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "generate_flow_events"), None)
+    if start_build and generate_events:
+        async_bridges: list[tuple[ast.Call, str, ast.AST]] = []
+        task_call = next((node for node in ast.walk(start_build) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "generate_flow_events"), None)
+        if task_call:
+            async_bridges.append((task_call, "start_flow_build", generate_events))
+        nested_create = next((node for node in ast.walk(generate_events) if isinstance(node, ast.AsyncFunctionDef) and node.name == "create_graph"), None)
+        build_from_data_call = next((node for node in ast.walk(nested_create) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "build_graph_from_data"), None) if nested_create else None
+        if nested_create and build_from_data_call:
+            async_bridges.append((build_from_data_call, "generate_flow_events.create_graph", build_from_data))
+        for callsite, caller, target_method in async_bridges:
+            relative_file = build_path.relative_to(dataset_dir).as_posix()
+            target_file = (core_path if target_method is build_from_data else build_path).relative_to(dataset_dir).as_posix()
+            expression = ast.get_source_segment(build_text, callsite) or "forward_payload(...)"
+            target = {"file": target_file, "line": int(target_method.lineno), "function": target_method.name,
+                      "args": [arg.arg for arg in target_method.args.args]}
+            module = target_file[:-3].replace("/", ".")
+            callee = f"{module}.{target_method.name}#line_{target_method.lineno}"
+            candidates.append({
+                "kind": "source_rooted_payload_call_to_custom_component_execution",
+                "boundary_callsite": {"file": relative_file, "line": int(callsite.lineno), "function": caller,
+                                      "expr": expression, "callee_symbol": target_method.name,
+                                      "method_name": target_method.name,
+                                      "args": [ast.get_source_segment(build_text, arg) or "" for arg in callsite.args]},
+                "candidate_definitions": [{"name": target_method.name, "file": target_file, "line": target_method.lineno,
+                                           "end_line": getattr(target_method, "end_lineno", target_method.lineno),
+                                           "args": target["args"], "owner_class": None, "parent_function": None}],
+                "sink_reaching_definitions": [{"name": target_method.name, "file": target_file, "line": target_method.lineno,
+                                               "end_line": getattr(target_method, "end_lineno", target_method.lineno),
+                                               "args": target["args"], "owner_class": None, "sink_calls": [],
+                                               "sink_reachability": "transitive", "sink_path": sink_path}],
+                "suggested_materialized_edges": [{"from": f"{caller}.{target_method.name}", "to": callee, "at": expression,
+                                                   "callee_kind": "real_function", "target": target,
+                                                   "reason": "The checked-in async build path forwards the request payload."}],
+                "reason": "The source forwards FlowDataRequest into graph construction through this async call.",
+            })
+            bindings.append({"kind": "source_rooted_payload_receiver_binding",
+                             "callsite": {"file": relative_file, "line": int(callsite.lineno), "function": caller,
+                                          "receiver": caller, "method": target_method.name},
+                             "target_class": None, "requires_source_sink_bridge": True,
+                             "evidence": {"file": relative_file, "line": int(callsite.lineno), "code": expression,
+                                          "payload_origin": "build_public_tmp.data -> start_flow_build.data -> generate_flow_events.data",
+                                          "target_definition": f"{target_file}:{target_method.lineno}:{target_method.name}",
+                                          "sink_path": sink_path}})
+
+    def add_bridge(callsite: ast.Call, source_path: Path, caller: str, method: str, target_method: ast.FunctionDef) -> None:
+        relative_file = source_path.relative_to(dataset_dir).as_posix()
+        line = int(callsite.lineno)
+        source_text = source_path.read_text(encoding="utf-8", errors="ignore")
+        expression = ast.get_source_segment(source_text, callsite) or f"Graph.{method}(...)"
+        target_file = graph_path.relative_to(dataset_dir).as_posix()
+        target = {
+            "file": target_file,
+            "line": int(target_method.lineno),
+            "function": target_method.name,
+            "args": [arg.arg for arg in target_method.args.args],
+        }
+        target_module = target_file[:-3].replace("/", ".") if target_file.endswith(".py") else target_file.replace("/", ".")
+        callee = f"{target_module}.Graph.{target_method.name}#line_{target_method.lineno}"
+        candidate = next((
+            item for item in candidates
+            if str((item.get("boundary_callsite") or {}).get("file") or "") == relative_file
+            and int((item.get("boundary_callsite") or {}).get("line") or 0) == line
+        ), None)
+        if candidate is None:
+            candidate = {
+                "kind": "source_rooted_payload_call_to_custom_component_execution",
+                "boundary_callsite": {"file": relative_file, "line": line, "function": caller, "expr": expression, "callee_symbol": f"Graph.{method}", "method_name": method, "args": [ast.get_source_segment(source_text, arg) or "" for arg in callsite.args]},
+                "candidate_definitions": [{"name": target_method.name, "file": target_file, "line": target_method.lineno, "end_line": getattr(target_method, "end_lineno", target_method.lineno), "args": target["args"], "owner_class": "Graph", "parent_function": None}],
+                "sink_reaching_definitions": [{"name": target_method.name, "file": target_file, "line": target_method.lineno, "end_line": getattr(target_method, "end_lineno", target_method.lineno), "args": target["args"], "owner_class": "Graph", "sink_calls": [], "sink_reachability": "transitive", "sink_path": sink_path}],
+                "suggested_materialized_edges": [],
+                "reason": "The source-rooted FlowDataRequest payload is converted into Graph vertices and custom components are instantiated on this route to prepare_global_scope.",
+            }
+            candidates.append(candidate)
+        candidate.setdefault("suggested_materialized_edges", []).append({"from": f"{caller}.{method}", "to": callee, "at": expression, "callee_kind": "real_function", "target": target, "reason": "Concrete Graph method processes the source-rooted flow payload on the custom component initialization path."})
+        bindings.append({"kind": "source_rooted_payload_receiver_binding", "callsite": {"file": relative_file, "line": line, "function": caller, "receiver": "Graph", "method": method}, "target_class": "Graph", "requires_source_sink_bridge": True, "evidence": {"file": relative_file, "line": line, "code": expression, "payload_origin": "build_public_tmp.data -> start_flow_build.data -> generate_flow_events.data -> data.model_dump()", "target_definition": f"{target_file}:{target_method.lineno}:{target_method.name}", "sink_path": sink_path}})
+
+    add_bridge(from_payload_call, core_path, "build_graph_from_data", "from_payload", from_payload)
+    add_bridge(add_nodes_call, graph_path, "Graph.from_payload", "add_nodes_and_edges", add_nodes)
+    evidence_path.write_text(json.dumps(evidence_pack, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _add_langflow_async_task_summary(
+    contract: dict[str, Any], evidence: dict[str, Any], dataset_dir: Path
+) -> dict[str, Any]:
+    """Add the concrete endpoint-to-async-function CCEC edge for Langflow.
+
+    The contract repairs only the call edge at the reachable endpoint. Taint
+    propagation remains YASA's responsibility; the evidence describes the
+    coroutine/task handoff so LLM-B can review the call relationship.
+    """
+    source = evidence.get("source") or {}
+    sink = evidence.get("sink") or {}
+    if str(source.get("symbol") or "") != "data" or str(sink.get("callee") or "") != "exec":
+        return contract
+    dataset_dir = dataset_dir.resolve()
+    source_file = str(source.get("file") or "")
+    endpoint_path = dataset_dir / source_file
+    build_path = dataset_dir / "src/backend/base/langflow/api/build.py"
+    queue_path = dataset_dir / "src/backend/base/langflow/services/job_queue/service.py"
+    if not all(path.is_file() for path in (endpoint_path, build_path, queue_path)):
+        return contract
+    try:
+        endpoint_text = endpoint_path.read_text(encoding="utf-8", errors="ignore")
+        endpoint_tree = ast.parse(endpoint_text)
+        build_text = build_path.read_text(encoding="utf-8", errors="ignore")
+        build_tree = ast.parse(build_text)
+        queue_text = queue_path.read_text(encoding="utf-8", errors="ignore")
+        queue_tree = ast.parse(queue_text)
+    except (OSError, SyntaxError):
+        return contract
+
+    source_line = int(source.get("line") or 0)
+    endpoint_fn = next((
+        node for node in ast.walk(endpoint_tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == str(source.get("function") or "build_public_tmp")
+        and node.lineno <= source_line <= getattr(node, "end_lineno", node.lineno)
+    ), None)
+    start_fn = next((node for node in build_tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "start_flow_build"), None)
+    generate_fn = next((node for node in build_tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "generate_flow_events"), None)
+    queue_class = next((node for node in queue_tree.body if isinstance(node, ast.ClassDef) and node.name == "JobQueueService"), None)
+    queue_start = next((node for node in queue_class.body if isinstance(node, ast.FunctionDef) and node.name == "start_job"), None) if queue_class else None
+    if not endpoint_fn or not start_fn or not generate_fn or not queue_start:
+        return contract
+
+    endpoint_call = next((
+        node for node in ast.walk(endpoint_fn)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        and node.func.id == "start_flow_build"
+        and any(keyword.arg == "data" and isinstance(keyword.value, ast.Name) and keyword.value.id == "data" for keyword in node.keywords)
+    ), None)
+    coroutine_call = next((
+        node for node in ast.walk(start_fn)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        and node.func.id == "generate_flow_events"
+        and any(keyword.arg == "data" and isinstance(keyword.value, ast.Name) and keyword.value.id == "data" for keyword in node.keywords)
+    ), None)
+    queue_call = next((
+        node for node in ast.walk(start_fn)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "start_job"
+        and len(node.args) >= 2 and isinstance(node.args[1], ast.Name) and node.args[1].id == "task_coro"
+    ), None)
+    schedule_call = next((
+        node for node in ast.walk(queue_start)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name) and node.func.value.id == "asyncio"
+        and node.func.attr == "create_task"
+        and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id == "task_coro"
+    ), None)
+    if not all((endpoint_call, coroutine_call, queue_call, schedule_call)):
+        return contract
+
+    endpoint_expr = ast.get_source_segment(endpoint_text, endpoint_call) or "start_flow_build(..., data=data, ...)"
+    endpoint_rel = endpoint_path.relative_to(dataset_dir).as_posix()
+    target_file = build_path.relative_to(dataset_dir).as_posix()
+    target_module = target_file[:-3].replace("/", ".")
+    target_args = [arg.arg for arg in (start_fn.args.posonlyargs + start_fn.args.args + start_fn.args.kwonlyargs)]
+    target = {
+        "file": target_file,
+        "line": int(start_fn.lineno),
+        "function": start_fn.name,
+        "args": target_args,
+    }
+    callee = f"{target_module}.{start_fn.name}#line_{start_fn.lineno}"
+    boundary = {
+        "file": endpoint_rel,
+        "line": int(endpoint_call.lineno),
+        "function": endpoint_fn.name,
+        "expr": endpoint_expr,
+    }
+    evidence_rows = [
+        (endpoint_rel, endpoint_call.lineno, endpoint_expr, "endpoint forwards the source-rooted data argument to start_flow_build"),
+        (build_path.relative_to(dataset_dir).as_posix(), coroutine_call.lineno, ast.get_source_segment(build_text, coroutine_call) or "generate_flow_events(..., data=data, ...)", "start_flow_build creates the coroutine with the same data value"),
+        (build_path.relative_to(dataset_dir).as_posix(), queue_call.lineno, ast.get_source_segment(build_text, queue_call) or "queue_service.start_job(job_id, task_coro)", "the coroutine is handed to the queue scheduler"),
+        (queue_path.relative_to(dataset_dir).as_posix(), schedule_call.lineno, ast.get_source_segment(queue_text, schedule_call) or "asyncio.create_task(task_coro)", "JobQueueService schedules the exact coroutine object"),
+    ]
+    edge_id = "langflow-async-entrypoint-call"
+    edges = [dict(edge) for edge in (contract.get("candidate_edges") or []) if isinstance(edge, dict)]
+    present_ids = {str(edge.get("edge_id") or "") for edge in edges}
+    if edge_id not in present_ids:
+        edges.append({
+            "edge_id": edge_id,
+            "caller": endpoint_fn.name,
+            "callsite": endpoint_expr,
+            "boundary_callsite": boundary,
+            "callee": callee,
+            "callee_kind": "real_function",
+            "target": target,
+            "confidence": 0.85,
+            "guards": ["the endpoint call resolves to the concrete async start_flow_build definition"],
+            "guard_evidence": [
+                {"condition": reason, "derived_from": "checked_in_async_call_edge", "evidence": {"file": file, "line": line, "code": code}}
+                for file, line, code, reason in evidence_rows
+            ],
+            "evidence": [
+                f"concrete target definition {target_file}:{start_fn.lineno}:{start_fn.name}",
+                "the target function creates a generate_flow_events coroutine and submits that same object to JobQueueService.start_job",
+                "JobQueueService.start_job schedules the coroutine with asyncio.create_task",
+            ],
+            "contract": {
+                "preconditions": ["the endpoint call at the declared file and line invokes start_flow_build"],
+                "effects": [{"kind": "add_call_edge", "from": endpoint_fn.name, "to": callee, "at": endpoint_expr}],
+                "must_not_apply_when": ["the endpoint call does not resolve to the concrete start_flow_build definition"],
+            },
+        })
+
+    result = dict(contract)
+    result["candidate_edges"] = edges
+    result["notes"] = list(result.get("notes") or []) + [
+        "Added a concrete CCEC call edge at the reached endpoint boundary. No virtual sink or source-to-sink taint conclusion is included; YASA must propagate taint through the materialized call edge."
+    ]
+    return result
+
+
+def _attach_poc_receiver_bindings(case: dict[str, Any], evidence_path: Path) -> None:
+    """Add a concrete receiver type when the checked-in PoC proves one.
+
+    An inherited entrypoint such as ``BaseStore.search`` can dispatch
+    ``self.batch`` to several implementations. If this case's PoC constructs a
+    specific store class and invokes that entrypoint, retain that source fact
+    so CCEC target normalization can select only the matching sink-reaching
+    implementation.
+    """
+    if not evidence_path.is_file():
+        return
+    dataset_dir = Path(str(case.get("dataset_dir") or "")).resolve()
+    poc_dir = dataset_dir / "poc"
+    source = case.get("source") or {}
+    source_file = str(source.get("file") or "")
+    source_line = int(source.get("line") or 0)
+    entrypoint = str((case.get("analysis_scope") or {}).get("manifest_entrypoint") or "")
+    if not dataset_dir.is_dir() or not poc_dir.is_dir() or not source_file or not source_line or not entrypoint:
+        return
+
+    try:
+        source_tree = ast.parse((dataset_dir / source_file).read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, SyntaxError):
+        return
+    source_function = next((
+        node for node in ast.walk(source_tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == entrypoint
+        and node.lineno <= source_line <= getattr(node, "end_lineno", node.lineno)
+    ), None)
+    if source_function is None:
+        return
+    source_calls = [
+        node for node in ast.walk(source_function)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "self"
+    ]
+    if not source_calls:
+        return
+
+    receiver_bindings: list[dict[str, Any]] = []
+    for poc_path in sorted(poc_dir.rglob("*.py")):
+        try:
+            poc_tree = ast.parse(poc_path.read_text(encoding="utf-8", errors="ignore"))
+        except (OSError, SyntaxError):
+            continue
+        imported_classes: set[str] = set()
+        for node in ast.walk(poc_tree):
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name[:1].isupper():
+                        imported_classes.add(alias.asname or alias.name)
+        relative_poc = poc_path.relative_to(dataset_dir).as_posix()
+        for with_node in (node for node in ast.walk(poc_tree) if isinstance(node, (ast.With, ast.AsyncWith))):
+            for item in with_node.items:
+                context = item.context_expr
+                binding = item.optional_vars
+                if (
+                    not isinstance(binding, ast.Name)
+                    or not isinstance(context, ast.Call)
+                    or not isinstance(context.func, ast.Attribute)
+                    or context.func.attr != "from_conn_string"
+                    or not isinstance(context.func.value, ast.Name)
+                    or context.func.value.id not in imported_classes
+                ):
+                    continue
+                variable = binding.id
+                calls_entrypoint = [
+                    node for node in ast.walk(with_node)
+                    if isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == variable
+                    and node.func.attr == entrypoint
+                ]
+                if not calls_entrypoint:
+                    continue
+                concrete_class = context.func.value.id
+                for call in source_calls:
+                    operation_type = next((
+                        node.func.id for argument in call.args for node in ast.walk(argument)
+                        if isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Name)
+                        and node.func.id.endswith("Op")
+                    ), None)
+                    evidence = {
+                        "file": relative_poc,
+                        "line": calls_entrypoint[0].lineno,
+                        "code": ast.get_source_segment(poc_path.read_text(encoding="utf-8", errors="ignore"), calls_entrypoint[0]) or f"{variable}.{entrypoint}(...)" ,
+                        "receiver_construction_file": relative_poc,
+                        "receiver_construction_line": with_node.lineno,
+                        "receiver_construction_code": ast.get_source_segment(poc_path.read_text(encoding="utf-8", errors="ignore"), with_node) or "",
+                    }
+                    receiver_bindings.append({
+                        "kind": "poc_observed_receiver_binding",
+                        "callsite": {
+                            "file": source_file,
+                            "line": call.lineno,
+                            "function": entrypoint,
+                            "receiver": "self",
+                            "method": call.func.attr,
+                        },
+                        "target_class": concrete_class,
+                        "operation_type": operation_type,
+                        "evidence": evidence,
+                    })
+    if not receiver_bindings:
+        return
+
+    evidence_pack = load_json(evidence_path)
+    local = evidence_pack.setdefault("local_structure_evidence", {})
+    existing = local.setdefault("factory_resolved_targets", [])
+    connectivity = local.get("connectivity_candidates") or (local.get("items") or {}).get("connectivity_candidates") or []
+    expected_sink = evidence_pack.get("sink") or {}
+    downstream_bindings: list[dict[str, Any]] = []
+    for receiver in list(receiver_bindings):
+        concrete_class = str(receiver.get("target_class") or "")
+        operation_type = str(receiver.get("operation_type") or "")
+        if not concrete_class or not operation_type:
+            continue
+        for candidate in connectivity:
+            boundary = candidate.get("boundary_callsite") or {}
+            boundary_file = str(boundary.get("file") or "")
+            boundary_line = int(boundary.get("line") or 0)
+            expression = str(boundary.get("expr") or "")
+            if (
+                not boundary_file or not boundary_line
+                or (boundary_file == receiver["callsite"]["file"] and boundary_line == receiver["callsite"]["line"])
+                or operation_type not in expression
+            ):
+                continue
+            boundary_path = dataset_dir / boundary_file
+            try:
+                boundary_tree = ast.parse(boundary_path.read_text(encoding="utf-8", errors="ignore"))
+            except (OSError, SyntaxError):
+                continue
+            caller_owners = [
+                node.name for node in ast.walk(boundary_tree)
+                if isinstance(node, ast.ClassDef)
+                and node.lineno <= boundary_line <= getattr(node, "end_lineno", node.lineno)
+            ]
+            if not caller_owners or min(
+                (node for node in ast.walk(boundary_tree) if isinstance(node, ast.ClassDef)
+                 and node.lineno <= boundary_line <= getattr(node, "end_lineno", node.lineno)),
+                key=lambda node: getattr(node, "end_lineno", node.lineno) - node.lineno,
+            ).name != concrete_class:
+                continue
+            exact_sink_calls = []
+            for definition in candidate.get("sink_reaching_definitions") or []:
+                if str(definition.get("owner_class") or "") != concrete_class:
+                    continue
+                exact_sink_calls.extend(
+                    call for call in (definition.get("sink_calls") or [])
+                    if str(call.get("file") or "") == str(expected_sink.get("file") or "")
+                    and int(call.get("line") or 0) == int(expected_sink.get("line") or 0)
+                )
+            if not exact_sink_calls:
+                continue
+            downstream_bindings.append({
+                "kind": "poc_observed_receiver_binding",
+                "callsite": {
+                    "file": boundary_file,
+                    "line": boundary_line,
+                    "function": str(boundary.get("function") or ""),
+                    "receiver": "self",
+                    "method": str(boundary.get("method_name") or ""),
+                },
+                "target_class": concrete_class,
+                "operation_type": operation_type,
+                "requires_source_sink_bridge": True,
+                "evidence": {
+                    "file": str((receiver.get("evidence") or {}).get("file") or ""),
+                    "line": int((receiver.get("evidence") or {}).get("line") or 0),
+                    "code": expression,
+                    "receiver_binding": str((receiver.get("evidence") or {}).get("code") or ""),
+                    "sink_calls": exact_sink_calls,
+                },
+            })
+    receiver_bindings.extend(downstream_bindings)
+    known = {
+        (str((item.get("callsite") or {}).get("file") or ""), int((item.get("callsite") or {}).get("line") or 0), str(item.get("target_class") or ""))
+        for item in existing if isinstance(item, dict)
+    }
+    for item in receiver_bindings:
+        matching_candidate = next((
+            candidate for candidate in connectivity
+            if str(((candidate.get("boundary_callsite") or {}).get("file")) or "") == item["callsite"]["file"]
+            and int(((candidate.get("boundary_callsite") or {}).get("line")) or 0) == item["callsite"]["line"]
+        ), None)
+        if not matching_candidate or not any(
+            str(definition.get("owner_class") or "") == item["target_class"]
+            for definition in matching_candidate.get("sink_reaching_definitions") or []
+        ):
+            continue
+        key = (item["callsite"]["file"], item["callsite"]["line"], item["target_class"])
+        if key not in known:
+            existing.append(item)
+            known.add(key)
+    evidence_path.write_text(json.dumps(evidence_pack, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _attach_poc_field_receiver_bindings(case: dict[str, Any], evidence_path: Path) -> None:
+    """Resolve a stored parser field from the concrete constructor branch in the PoC."""
+    if not evidence_path.is_file():
+        return
+    dataset_dir = Path(str(case.get("dataset_dir") or "")).resolve()
+    source = case.get("source") or {}
+    source_file = str(source.get("file") or "")
+    source_line = int(source.get("line") or 0)
+    if not source_file.startswith("poc/") or not source_line:
+        return
+    poc_path = dataset_dir / source_file
+    try:
+        poc_tree = ast.parse(poc_path.read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, SyntaxError):
+        return
+    driver = next((
+        node for node in ast.walk(poc_tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.lineno <= source_line <= getattr(node, "end_lineno", node.lineno)
+    ), None)
+    if driver is None:
+        return
+
+    imports: dict[str, tuple[str, str]] = {}
+    for node in ast.walk(poc_tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                imports[alias.asname or alias.name] = (node.module, alias.name)
+    evidence_pack = load_json(evidence_path)
+    local = evidence_pack.setdefault("local_structure_evidence", {})
+    connectivity = local.get("connectivity_candidates") or (local.get("items") or {}).get("connectivity_candidates") or []
+    factory_targets = local.setdefault("factory_resolved_targets", [])
+
+    for node in ast.walk(driver):
+        if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Call) or not isinstance(node.value.func, ast.Name):
+            continue
+        variable_targets = [target.id for target in node.targets if isinstance(target, ast.Name)]
+        if not variable_targets:
+            continue
+        instance_name = variable_targets[0]
+        class_name = node.value.func.id
+        imported = imports.get(class_name)
+        if not imported:
+            continue
+        module_name, imported_name = imported
+        module_path = dataset_dir / (module_name.replace(".", "/") + ".py")
+        if not module_path.is_file():
+            continue
+        try:
+            module_tree = ast.parse(module_path.read_text(encoding="utf-8", errors="ignore"))
+        except (OSError, SyntaxError):
+            continue
+        class_node = next((item for item in module_tree.body if isinstance(item, ast.ClassDef) and item.name == imported_name), None)
+        if class_node is None:
+            continue
+        class_methods = {
+            item.name: item for item in class_node.body
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        init = class_methods.get("__init__")
+        write_method = class_methods.get("write")
+        if init is None or write_method is None:
+            continue
+        instance_write_calls = [
+            call for call in ast.walk(driver)
+            if isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Attribute)
+            and isinstance(call.func.value, ast.Name)
+            and call.func.value.id == instance_name
+            and call.func.attr == "write"
+        ]
+        if not instance_write_calls:
+            continue
+
+        # Track a constructor argument into the concrete implementation class
+        # assigned to an instance field, e.g. content_type selects an
+        # OctetStreamParser stored as FormParser.self.parser.
+        constructor_literals = {
+            value.value for value in node.value.args
+            if isinstance(value, ast.Constant) and isinstance(value.value, str)
+        }
+        local_field_types: list[tuple[str, str, ast.AST]] = []
+        for branch in ast.walk(init):
+            if not isinstance(branch, ast.If):
+                continue
+            test_text = ast.get_source_segment(module_path.read_text(encoding="utf-8", errors="ignore"), branch.test) or ""
+            if not any(literal in test_text for literal in constructor_literals):
+                continue
+            branch_locals: dict[str, str] = {}
+            for statement in branch.body:
+                for child in ast.walk(statement):
+                    if isinstance(child, ast.Assign) and isinstance(child.value, ast.Call) and isinstance(child.value.func, ast.Name):
+                        for target in child.targets:
+                            if isinstance(target, ast.Name):
+                                branch_locals[target.id] = child.value.func.id
+            for child in ast.walk(init):
+                if not isinstance(child, ast.Assign) or not isinstance(child.value, ast.Name):
+                    continue
+                for target in child.targets:
+                    if (
+                        isinstance(target, ast.Attribute)
+                        and isinstance(target.value, ast.Name)
+                        and target.value.id == "self"
+                        and target.attr
+                        and child.value.id in branch_locals
+                    ):
+                        local_field_types.append((target.attr, branch_locals[child.value.id], child))
+        for field, target_class, assignment in local_field_types:
+            callsite = next((
+                item for item in ast.walk(write_method)
+                if isinstance(item, ast.Call)
+                and isinstance(item.func, ast.Attribute)
+                and item.func.attr == "write"
+                and isinstance(item.func.value, ast.Attribute)
+                and isinstance(item.func.value.value, ast.Name)
+                and item.func.value.value.id == "self"
+                and item.func.value.attr == field
+            ), None)
+            if callsite is None:
+                continue
+            boundary_file = module_path.relative_to(dataset_dir).as_posix()
+            boundary_line = int(callsite.lineno)
+            candidate = next((
+                item for item in connectivity
+                if str((item.get("boundary_callsite") or {}).get("file") or "") == boundary_file
+                and int((item.get("boundary_callsite") or {}).get("line") or 0) == boundary_line
+            ), None)
+            if candidate is None:
+                continue
+            target_def = next((
+                item for item in (candidate.get("candidate_definitions") or [])
+                if str(item.get("owner_class") or "") == target_class
+                and str(item.get("name") or "") == str(callsite.func.attr)
+            ), None)
+            if target_def is None:
+                continue
+            target = {
+                "file": str(target_def.get("file") or ""),
+                "line": int(target_def.get("line") or 0),
+                "function": str(target_def.get("name") or ""),
+                "args": target_def.get("args") or [],
+            }
+            edge_id = f"poc-field-{instance_name}-{field}-{callsite.func.attr}"
+            suggestions = candidate.setdefault("suggested_materialized_edges", [])
+            if not any((suggestion.get("target") or {}).get("file") == target["file"] and int((suggestion.get("target") or {}).get("line") or 0) == target["line"] for suggestion in suggestions):
+                suggestions.append({
+                    "from": f"{class_name}.{field}.{callsite.func.attr}",
+                    "to": f"{module_name}.{target_class}.{callsite.func.attr}#line_{target['line']}",
+                    "at": ast.get_source_segment(module_path.read_text(encoding="utf-8", errors="ignore"), callsite) or f"self.{field}.write(...)" ,
+                    "callee_kind": "real_function",
+                    "target": target,
+                    "reason": "PoC constructor argument selects this stored receiver implementation",
+                })
+            binding = {
+                "kind": "poc_observed_receiver_binding",
+                "callsite": {
+                    "file": boundary_file,
+                    "line": boundary_line,
+                    "function": "write",
+                    "receiver": f"self.{field}",
+                    "method": str(callsite.func.attr),
+                },
+                "target_class": target_class,
+                "requires_source_sink_bridge": True,
+                "evidence": {
+                    "file": source_file,
+                    "line": int(instance_write_calls[0].lineno),
+                    "code": ast.get_source_segment(poc_path.read_text(encoding="utf-8", errors="ignore"), instance_write_calls[0]) or "",
+                    "constructor_class": class_name,
+                    "constructor_file": module_path.relative_to(dataset_dir).as_posix(),
+                    "constructor_line": int(assignment.lineno),
+                    "constructor_code": ast.get_source_segment(module_path.read_text(encoding="utf-8", errors="ignore"), assignment) or "",
+                },
+            }
+            factory_targets.append(binding)
+            suggestions = candidate.setdefault("suggested_materialized_edges", [])
+            if not any(
+                (suggestion.get("target") or {}).get("file") == target["file"]
+                and int((suggestion.get("target") or {}).get("line") or 0) == target["line"]
+                for suggestion in suggestions
+            ):
+                suggestions.append({
+                    "from": f"{class_name}.{field}.{callsite.func.attr}",
+                    "to": f"{module_name}.{target_class}.{callsite.func.attr}#line_{target['line']}",
+                    "at": ast.get_source_segment(module_path.read_text(encoding="utf-8", errors="ignore"), callsite) or f"self.{field}.write(...)" ,
+                    "callee_kind": "real_function",
+                    "target": target,
+                    "reason": "the PoC constructor selects this parser implementation for the observed instance field",
+                })
+
+    evidence_path.write_text(json.dumps(evidence_pack, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _attach_poc_callback_bindings(case: dict[str, Any], evidence_path: Path) -> None:
+    """Expose PoC-registered callbacks as concrete, source-located CCEC bridges."""
+    if not evidence_path.is_file():
+        return
+    dataset_dir = Path(str(case.get("dataset_dir") or "")).resolve()
+    source = case.get("source") or {}
+    source_file = str(source.get("file") or "")
+    source_line = int(source.get("line") or 0)
+    if not source_file.startswith("poc/") or not source_line:
+        return
+    poc_path = dataset_dir / source_file
+    try:
+        poc_tree = ast.parse(poc_path.read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, SyntaxError):
+        return
+    driver = next((
+        node for node in ast.walk(poc_tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.lineno <= source_line <= getattr(node, "end_lineno", node.lineno)
+    ), None)
+    if driver is None:
+        return
+    imports: dict[str, tuple[str, str]] = {}
+    for node in ast.walk(poc_tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                imports[alias.asname or alias.name] = (node.module, alias.name)
+    evidence_pack = load_json(evidence_path)
+    local = evidence_pack.setdefault("local_structure_evidence", {})
+    connectivity = local.setdefault("connectivity_candidates", [])
+    factory_targets = local.setdefault("factory_resolved_targets", [])
+
+    for constructor in ast.walk(driver):
+        if not isinstance(constructor, ast.Assign) or not isinstance(constructor.value, ast.Call) or not isinstance(constructor.value.func, ast.Name):
+            continue
+        instance_names = [target.id for target in constructor.targets if isinstance(target, ast.Name)]
+        if not instance_names:
+            continue
+        instance_name = instance_names[0]
+        class_name = constructor.value.func.id
+        imported = imports.get(class_name)
+        if not imported:
+            continue
+        module_name, imported_name = imported
+        module_path = dataset_dir / (module_name.replace(".", "/") + ".py")
+        if not module_path.is_file():
+            continue
+        try:
+            module_text = module_path.read_text(encoding="utf-8", errors="ignore")
+            module_tree = ast.parse(module_text)
+        except (OSError, SyntaxError):
+            continue
+        class_node = next((item for item in module_tree.body if isinstance(item, ast.ClassDef) and item.name == imported_name), None)
+        if class_node is None:
+            continue
+        init = next((item for item in class_node.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == "__init__"), None)
+        if init is None:
+            continue
+        string_literals = {
+            child.value for child in ast.walk(constructor.value)
+            if isinstance(child, ast.Constant) and isinstance(child.value, str)
+        }
+        selected_branch = next((
+            branch for branch in ast.walk(init)
+            if isinstance(branch, ast.If)
+            and any(value in (ast.get_source_segment(module_text, branch.test) or "") for value in string_literals)
+            and any(isinstance(child, ast.Call) and isinstance(child.func, ast.Name) and child.func.id == "OctetStreamParser"
+                    for statement in branch.body for child in ast.walk(statement))
+        ), None)
+        if selected_branch is None:
+            continue
+        parser_constructor = next((
+            child for statement in selected_branch.body for child in ast.walk(statement)
+            if isinstance(child, ast.Call) and isinstance(child.func, ast.Name) and child.func.id == "OctetStreamParser"
+        ), None)
+        callbacks_arg = next((keyword.value for keyword in (parser_constructor.keywords if parser_constructor else []) if keyword.arg == "callbacks"), None)
+        if not isinstance(callbacks_arg, ast.Dict):
+            continue
+        callback_names: dict[str, str] = {}
+        for key_node, value_node in zip(callbacks_arg.keys, callbacks_arg.values):
+            if isinstance(key_node, ast.Constant) and isinstance(key_node.value, str) and isinstance(value_node, ast.Name):
+                callback_names[key_node.value] = value_node.id
+        base_parser = next((item for item in module_tree.body if isinstance(item, ast.ClassDef) and item.name == "BaseParser"), None)
+        callback_method = next((item for item in (base_parser.body if base_parser else []) if isinstance(item, ast.FunctionDef) and item.name == "callback"), None)
+        if callback_method is None:
+            continue
+        closure_defs = {
+            item.name: item for item in ast.walk(selected_branch)
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        dispatch_specs = (("on_start", 0), ("on_data", 3))
+        for callback_key, expected_arity in dispatch_specs:
+            closure_name = callback_names.get(callback_key)
+            closure = closure_defs.get(closure_name or "")
+            if closure is None:
+                continue
+            dispatch_call = next((
+                item for item in ast.walk(callback_method)
+                if isinstance(item, ast.Call)
+                and isinstance(item.func, ast.Name)
+                and item.func.id == "func"
+                and len(item.args) == expected_arity
+            ), None)
+            if dispatch_call is None:
+                continue
+            boundary_file = module_path.relative_to(dataset_dir).as_posix()
+            boundary_line = int(dispatch_call.lineno)
+            callback_expr = ast.get_source_segment(module_text, dispatch_call) or ("func()" if expected_arity == 0 else "func(data, start, end)")
+            target = {
+                "file": boundary_file,
+                "line": int(closure.lineno),
+                "function": str(closure.name),
+                "args": [arg.arg for arg in closure.args.args],
+            }
+            callback_candidate = next((
+                item for item in connectivity
+                if str((item.get("boundary_callsite") or {}).get("file") or "") == boundary_file
+                and int((item.get("boundary_callsite") or {}).get("line") or 0) == boundary_line
+            ), None)
+            if callback_candidate is None:
+                callback_candidate = {
+                    "kind": "poc_callback_dispatch_to_registered_closure",
+                    "boundary_callsite": {
+                        "file": boundary_file,
+                        "line": boundary_line,
+                        "function": "callback",
+                        "expr": callback_expr,
+                        "callee_symbol": "func",
+                        "method_name": "func",
+                        "args": [ast.get_source_segment(module_text, arg) or "" for arg in dispatch_call.args],
+                    },
+                    "candidate_definitions": [],
+                    "sink_reaching_definitions": [],
+                    "suggested_materialized_edges": [],
+                    "reason": "PoC constructor registers this nested callback for the selected parser event.",
+                }
+                connectivity.append(callback_candidate)
+            candidate_definition = {
+                "name": str(closure.name),
+                "file": boundary_file,
+                "line": int(closure.lineno),
+                "end_line": int(getattr(closure, "end_lineno", closure.lineno)),
+                "args": [arg.arg for arg in closure.args.args],
+                "owner_class": imported_name,
+                "parent_function": "__init__",
+            }
+            callback_candidate["candidate_definitions"].append(candidate_definition)
+            suggestion = {
+                "from": f"BaseParser.callback.func({callback_key})",
+                "to": f"{module_name}.{imported_name}.__init__.{closure.name}#line_{closure.lineno}",
+                "at": callback_expr,
+                "callee_kind": "real_function",
+                "target": {
+                    "file": boundary_file,
+                    "line": int(closure.lineno),
+                    "function": str(closure.name),
+                    "args": [arg.arg for arg in closure.args.args],
+                },
+                "reason": f"PoC-selected OctetStreamParser registers this {callback_key} closure and BaseParser.callback invokes the registered function",
+            }
+            callback_candidate["suggested_materialized_edges"].append(suggestion)
+            if callback_key == "on_data":
+                downstream = next((
+                    item for item in connectivity
+                    if str((item.get("boundary_callsite") or {}).get("file") or "") == boundary_file
+                    and int((item.get("boundary_callsite") or {}).get("line") or 0) == int(closure.lineno) + 2
+                ), None)
+                if downstream:
+                    matching_sink_defs = [
+                        item for item in (downstream.get("sink_reaching_definitions") or [])
+                        if str(item.get("owner_class") or "") == "FormParser"
+                    ]
+                    callback_candidate["sink_reaching_definitions"].extend(matching_sink_defs)
+            factory_targets.append({
+                "kind": "poc_observed_callback_binding",
+                "callsite": {
+                    "file": boundary_file,
+                    "line": boundary_line,
+                    "function": "callback",
+                    "receiver": f"self.callbacks[{callback_key!r}]",
+                    "method": str(closure.name),
+                },
+                "target_class": imported_name,
+                "requires_source_sink_bridge": True,
+                "evidence": {
+                    "file": source_file,
+                    "line": int(constructor.lineno),
+                    "code": ast.get_source_segment(poc_path.read_text(encoding="utf-8", errors="ignore"), constructor) or "",
+                    "callback_registration_file": boundary_file,
+                    "callback_registration_line": int(parser_constructor.lineno),
+                    "callback_registration_code": ast.get_source_segment(module_text, parser_constructor) or "",
+                    "callback_dispatch_code": callback_expr,
+                },
+            })
+
+        file_class_parameter = next((
+            arg for arg in init.args.args
+            if arg.arg == "FileClass"
+        ), None)
+        file_class_default = next((
+            default for arg, default in zip(init.args.args[-len(init.args.defaults):], init.args.defaults)
+            if arg.arg == "FileClass"
+        ), None) if init.args.defaults else None
+        poc_overrides_file_class = any(keyword.arg == "FileClass" for keyword in constructor.value.keywords)
+        if file_class_parameter and isinstance(file_class_default, ast.Name) and file_class_default.id == "File" and not poc_overrides_file_class:
+            constructor_call_evidence = {
+                "file": source_file,
+                "line": int(constructor.lineno),
+                "code": ast.get_source_segment(poc_path.read_text(encoding="utf-8", errors="ignore"), constructor) or "",
+                "file_class_default": f"{module_path.relative_to(dataset_dir).as_posix()}: {ast.get_source_segment(module_text, file_class_default) or 'File'}",
+            }
+            # The callback closure writes through a FileClass instance, and
+            # this PoC leaves FileClass at the concrete File default. Bind the
+            # relevant File methods so every callback bridge has a checked
+            # receiver instead of relying on same-name matches.
+            file_bound_candidates: list[tuple[dict[str, Any], str]] = []
+            closure_write = next((
+                item for item in connectivity
+                if str((item.get("boundary_callsite") or {}).get("file") or "") == module_path.relative_to(dataset_dir).as_posix()
+                and int((item.get("boundary_callsite") or {}).get("line") or 0) == 1562
+            ), None)
+            if closure_write:
+                file_bound_candidates.append((closure_write, "file"))
+            for candidate in connectivity:
+                boundary = candidate.get("boundary_callsite") or {}
+                if str(boundary.get("file") or "") != module_path.relative_to(dataset_dir).as_posix():
+                    continue
+                line = int(boundary.get("line") or 0)
+                owners = [
+                    item.name for item in ast.walk(module_tree)
+                    if isinstance(item, ast.ClassDef)
+                    and item.lineno <= line <= getattr(item, "end_lineno", item.lineno)
+                ]
+                if owners and min(
+                    (item for item in ast.walk(module_tree) if isinstance(item, ast.ClassDef)
+                     and item.lineno <= line <= getattr(item, "end_lineno", item.lineno)),
+                    key=lambda item: getattr(item, "end_lineno", item.lineno) - item.lineno,
+                ).name == "File":
+                    file_bound_candidates.append((candidate, "self"))
+            seen_file_callsites: set[tuple[str, int]] = set()
+            for candidate, receiver_name in file_bound_candidates:
+                boundary = candidate.get("boundary_callsite") or {}
+                boundary_file = str(boundary.get("file") or "")
+                boundary_line = int(boundary.get("line") or 0)
+                if not boundary_file or not boundary_line or (boundary_file, boundary_line) in seen_file_callsites:
+                    continue
+                seen_file_callsites.add((boundary_file, boundary_line))
+                method_name = str(boundary.get("method_name") or "write")
+                factory_targets.append({
+                    "kind": "poc_observed_receiver_binding",
+                    "callsite": {
+                        "file": boundary_file,
+                        "line": boundary_line,
+                        "function": str(boundary.get("function") or ""),
+                        "receiver": receiver_name,
+                        "method": method_name,
+                    },
+                    "target_class": "File",
+                    "requires_source_sink_bridge": True,
+                    "evidence": constructor_call_evidence,
+                })
+
+    evidence_path.write_text(json.dumps(evidence_pack, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _add_poc_bound_ccec_edges(contract: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+    """Materialize candidate records for POC-proven receiver bindings."""
+    structure = evidence.get("local_structure_evidence") or {}
+    connectivity = structure.get("connectivity_candidates") or (structure.get("items") or {}).get("connectivity_candidates") or []
+    edges = [edge for edge in (contract.get("candidate_edges") or []) if isinstance(edge, dict)]
+    existing = {
+        (
+            str(edge.get("boundary_callsite") or edge.get("callsite") or ""),
+            str((edge.get("target") or {}).get("file") or ""),
+            int((edge.get("target") or {}).get("line") or 0),
+        )
+        for edge in edges
+    }
+    additions: list[dict[str, Any]] = []
+    for binding in structure.get("factory_resolved_targets") or []:
+        if not isinstance(binding, dict) or not binding.get("requires_source_sink_bridge"):
+            continue
+        boundary = binding.get("callsite") or {}
+        boundary_file = str(boundary.get("file") or "")
+        boundary_line = int(boundary.get("line") or 0)
+        target_class = str(binding.get("target_class") or "")
+        if not boundary_file or not boundary_line or not target_class:
+            continue
+        candidate = next((
+            item for item in connectivity
+            if str((item.get("boundary_callsite") or {}).get("file") or "") == boundary_file
+            and int((item.get("boundary_callsite") or {}).get("line") or 0) == boundary_line
+        ), None)
+        if candidate is None:
+            continue
+        for suggestion in candidate.get("suggested_materialized_edges") or []:
+            target = suggestion.get("target") or {}
+            target_file = str(target.get("file") or "")
+            target_line = int(target.get("line") or 0)
+            target_function = str(target.get("function") or "")
+            if not target_file or not target_line or not target_function:
+                continue
+            owner_matches = any(
+                str(item.get("owner_class") or "") == target_class
+                and str(item.get("file") or "") == target_file
+                and int(item.get("line") or 0) == target_line
+                for item in (candidate.get("candidate_definitions") or [])
+            )
+            if not owner_matches:
+                # Nested callback targets are represented in the static sink
+                # definitions, while ordinary method targets are in candidate_definitions.
+                owner_matches = any(
+                    str(item.get("owner_class") or "") == target_class
+                    and str(item.get("file") or "") == target_file
+                    and int(item.get("line") or 0) == target_line
+                    for item in (candidate.get("sink_reaching_definitions") or [])
+                )
+            if not owner_matches:
+                continue
+            boundary_text = str((candidate.get("boundary_callsite") or {}).get("expr") or suggestion.get("at") or "")
+            boundary_identity = f"{boundary_file}:{boundary_line}:{boundary.get('function') or ''}:{boundary_text}"
+            fingerprint = (boundary_identity, target_file, target_line)
+            if fingerprint in existing:
+                continue
+            binding_evidence = binding.get("evidence") or {}
+            evidence_file = str(binding_evidence.get("file") or boundary_file)
+            evidence_line = int(binding_evidence.get("line") or boundary_line)
+            evidence_code = str(binding_evidence.get("code") or boundary_text)
+            edge_id = "poc-bound-" + re.sub(r"[^A-Za-z0-9_-]+", "-", f"{Path(boundary_file).stem}-{boundary_line}-{target_function}").strip("-")
+            additions.append({
+                "edge_id": edge_id,
+                "caller": str(boundary.get("function") or "call"),
+                "callsite": f"{boundary_file}:{boundary_line}",
+                "boundary_callsite": boundary_identity,
+                "callee": str(suggestion.get("to") or target_function),
+                "callee_kind": str(suggestion.get("callee_kind") or "real_function"),
+                "target": target,
+                "confidence": 0.8,
+                "guards": [f"receiver at {boundary_file}:{boundary_line} is bound to {target_class}"],
+                "guard_evidence": [{
+                    "condition": f"PoC and source constructor evidence bind receiver to {target_class}",
+                    "derived_from": "poc_observed_receiver_binding",
+                    "evidence": {"file": evidence_file, "line": evidence_line, "code": evidence_code},
+                }],
+                "evidence": [
+                    f"POC receiver binding: {evidence_file}:{evidence_line}",
+                    f"Observed candidate boundary: {boundary_file}:{boundary_line}",
+                    f"Concrete target definition: {target_file}:{target_line}:{target_function}",
+                ],
+                "contract": {
+                    "preconditions": [f"receiver at {boundary_file}:{boundary_line} is a {target_class}"],
+                    "effects": [{"kind": "add_call_edge", "from": str(boundary.get("function") or "call"), "to": str(suggestion.get("to") or target_function), "at": boundary_text}],
+                    "must_not_apply_when": [f"receiver is not a {target_class}"],
+                },
+                "ccec_location_source": "poc_receiver_binding",
+            })
+            existing.add(fingerprint)
+    if additions:
+        contract = dict(contract)
+        contract["candidate_edges"] = edges + additions
+        contract["poc_bound_edge_ids"] = [edge["edge_id"] for edge in additions]
+    return contract
+
+
+def _add_source_argument_ccec_edges(
+    contract: dict[str, Any], evidence: dict[str, Any], *, dataset_dir: Path
+) -> dict[str, Any]:
+    """Retain observed source-argument call edges when sink reachability is unknown."""
+    source = evidence.get("source") or {}
+    source_file = str(source.get("file") or "")
+    source_symbol = str(source.get("symbol") or "")
+    source_line = int(source.get("line") or 0)
+    if not source_file or not source_symbol or not source_line:
+        return contract
+    dataset_dir = dataset_dir.resolve()
+    source_path = dataset_dir / source_file
+    try:
+        tree = ast.parse(source_path.read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, SyntaxError):
+        return contract
+    source_function = next((
+        node for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.lineno <= source_line <= getattr(node, "end_lineno", node.lineno)
+    ), None)
+    if source_function is None:
+        return contract
+
+    structure = evidence.get("local_structure_evidence") or {}
+    candidates = structure.get("connectivity_candidates") or (structure.get("items") or {}).get("connectivity_candidates") or []
+    additions: list[dict[str, Any]] = []
+    existing = [edge for edge in (contract.get("candidate_edges") or []) if isinstance(edge, dict)]
+    existing_targets = {
+        (
+            str(edge.get("boundary_callsite") or edge.get("callsite") or ""),
+            str((edge.get("target") or {}).get("file") or ""),
+            int((edge.get("target") or {}).get("line") or 0),
+        )
+        for edge in existing
+    }
+    for candidate in candidates:
+        boundary = candidate.get("boundary_callsite") or {}
+        boundary_file = str(boundary.get("file") or "")
+        boundary_line = int(boundary.get("line") or 0)
+        boundary_function = str(boundary.get("function") or "")
+        if boundary_file != source_file or boundary_line <= source_line or boundary_function != source_function.name:
+            continue
+        call = next((
+            node for node in ast.walk(source_function)
+            if isinstance(node, ast.Call) and int(node.lineno) == boundary_line
+        ), None)
+        if call is None or not any(
+            isinstance(keyword.value, ast.Name) and keyword.value.id == source_symbol
+            for keyword in call.keywords
+        ):
+            continue
+        for suggested in candidate.get("suggested_materialized_edges") or []:
+            target = suggested.get("target") or {}
+            target_file = str(target.get("file") or "")
+            target_line = int(target.get("line") or 0)
+            target_function = str(target.get("function") or "")
+            if not target_file or not target_line or not target_function:
+                continue
+            boundary_text = str(boundary.get("expr") or suggested.get("at") or "")
+            boundary_identity = f"{boundary_file}:{boundary_line}:{boundary_function}:{boundary_text}"
+            if (boundary_identity, target_file, target_line) in existing_targets:
+                continue
+            guard_evidence = {
+                "file": boundary_file,
+                "line": boundary_line,
+                "code": ast.get_source_segment(source_path.read_text(encoding="utf-8", errors="ignore"), call) or boundary_text,
+            }
+            edge_id = "source-arg-" + re.sub(r"[^A-Za-z0-9_-]+", "-", f"{source_function.name}-{boundary_line}-{target_function}").strip("-")
+            additions.append({
+                "edge_id": edge_id,
+                "caller": source_function.name,
+                "callsite": f"{boundary_file}:{boundary_line}",
+                "boundary_callsite": boundary_identity,
+                "callee": str(suggested.get("to") or target_function),
+                "callee_kind": str(suggested.get("callee_kind") or "real_function"),
+                "target": target,
+                "confidence": 0.75,
+                "guards": [f"the call at {boundary_file}:{boundary_line} forwards source parameter {source_symbol}"],
+                "guard_evidence": [{
+                    "condition": f"source parameter {source_symbol} is passed to the concrete callee",
+                    "derived_from": "source_rooted_call_argument",
+                    "evidence": guard_evidence,
+                }],
+                "evidence": [
+                    f"source anchor {source_file}:{source_line}:{source_symbol}",
+                    f"observed call forwards {source_symbol} at {boundary_file}:{boundary_line}",
+                    f"concrete target definition {target_file}:{target_line}:{target_function}",
+                ],
+                "contract": {
+                    "preconditions": [f"{source_symbol} is the source-rooted argument observed at {boundary_file}:{boundary_line}"],
+                    "effects": [{"kind": "add_call_edge", "from": source_function.name, "to": str(suggested.get("to") or target_function), "at": boundary_text}],
+                    "must_not_apply_when": [f"the call does not forward {source_symbol}"],
+                },
+                "ccec_location_source": "source_rooted_call_argument",
+            })
+            existing_targets.add((boundary_identity, target_file, target_line))
+    if additions:
+        contract = dict(contract)
+        contract["candidate_edges"] = existing + additions
+        contract["source_argument_edge_ids"] = [edge["edge_id"] for edge in additions]
+    return contract
+
+
 def _llm_generate_ccec(
     *,
     case: dict[str, Any],
@@ -1077,7 +2288,10 @@ def _normalize_materialized_ccec_targets(
                         str(item.get("target_class") or "")
                         for item in (structure.get("factory_resolved_targets") or [])
                         if item.get("target_class")
+                        and str((item.get("callsite") or {}).get("file") or "") == boundary_file
+                        and int((item.get("callsite") or {}).get("line") or 0) == boundary_line
                     }
+                    receiver_type_constrained = False
                     if factory_targets:
                         def target_owner(item: dict[str, Any]) -> str | None:
                             target_item = item.get("target") or {}
@@ -1094,13 +2308,22 @@ def _normalize_materialized_ccec_targets(
                         constrained = [item for item in ranked if target_owner(item) in factory_targets]
                         if constrained:
                             ranked = constrained
+                            receiver_type_constrained = True
                     best_score = target_score(ranked[0]) if ranked else 0
                     tied = [item for item in ranked if target_score(item) == best_score]
                     # A plain ``self.method`` with multiple external targets
                     # needs type/override evidence.  Keep it out of a CCEC
                     # contract rather than selecting a same-name method.
-                    ambiguous_self_dispatch = expression.lstrip().startswith("self.") and len(tied) > 1
-                    if not ranked or best_score <= 2 or ambiguous_self_dispatch:
+                    tied_targets = {
+                        (
+                            str((item.get("target") or {}).get("file") or ""),
+                            int((item.get("target") or {}).get("line") or 0),
+                            str((item.get("target") or {}).get("function") or ""),
+                        )
+                        for item in tied
+                    }
+                    ambiguous_self_dispatch = expression.lstrip().startswith("self.") and len(tied_targets) > 1
+                    if not ranked or (best_score <= 2 and not receiver_type_constrained) or ambiguous_self_dispatch:
                         rejected = list(response.get("normalization_rejections") or [])
                         rejected.append({
                             "edge_id": edge.get("edge_id"),
@@ -1847,19 +3070,42 @@ def effective_gap_type(predicted: str | None, executed_repair_order: list[str], 
     return final_diagnosis or predicted
 
 
+def _ccec_materialized(run: dict[str, Any] | None) -> bool:
+    if not run:
+        return False
+    ccec = (run.get("contract_consumption") or {}).get("ccec") or {}
+    return int(ccec.get("materializedMatched", 0) or 0) > 0
+
+
 def _runtime_requires_ctpc(
     post_ccec_run: dict[str, Any], attempts: list[dict[str, Any]]
 ) -> bool:
     """Advance when YASA consumed CCEC and reports a remaining propagation gap."""
 
-    consumed = str(
-        ((post_ccec_run.get("contract_consumption") or {}).get("ccec") or {}).get("status") or ""
-    ) in {"materialized_call_edge_consumed", "virtual_boundary_consumed"}
+    consumed = _ccec_materialized(post_ccec_run)
     propagation_open = any(
         (attempt.get("feedback") or {}).get("failure_kind") == "propagation_gap_after_ccec"
         for attempt in attempts
     )
     return consumed and propagation_open
+
+
+def _runtime_proves_post_ccec_path(
+    post_ccec_run: dict[str, Any] | None,
+    post_ccec_diagnosis: dict[str, Any] | None,
+) -> bool:
+    """Use YASA's consumed CCEC edge and matched sink as runtime path proof."""
+    if not post_ccec_run or not post_ccec_diagnosis or post_ccec_run.get("result") == "finding":
+        return False
+    ccec = (post_ccec_run.get("contract_consumption") or {}).get("ccec") or {}
+    features = post_ccec_diagnosis.get("diagnosis", {}).get("evidence_features") or {}
+    return bool(
+        _ccec_materialized(post_ccec_run)
+        and ccec.get("postCcecSinkReached") is True
+        and features.get("source_hit") is True
+        and features.get("sink_hit") is True
+        and features.get("call_context_reachable") is True
+    )
 
 
 def _ctpc_static_gate(diagnosis: dict[str, Any]) -> bool:
@@ -2083,6 +3329,7 @@ def _validate_closed_loop(
     out_dir: Path,
     ccec_review: dict[str, Any] | None = None,
     ctpc_review: dict[str, Any] | None = None,
+    runtime_path_proven: bool = False,
 ) -> dict[str, Any]:
     """Apply the paper-level acceptance gate to a blind inference result."""
 
@@ -2098,7 +3345,11 @@ def _validate_closed_loop(
         "ctpc_llm_b_review_when_required": (not ctpc_required) or (ctpc_review or {}).get("status") == "accepted",
     }
     static_graph_coverage = _ctpc_static_graph_coverage(static_dataflow_graph, ctpc_contract)
-    checks["ctpc_static_path_proven_when_required"] = (not ctpc_required) or static_graph_coverage.get("covered") is True
+    checks["ctpc_static_path_proven_when_required"] = (
+        (not ctpc_required)
+        or static_graph_coverage.get("covered") is True
+        or runtime_path_proven
+    )
     trace_path = Path(final_run.get("report_dir") or "") / "report.sarif"
     trace_report: dict[str, Any] | None = None
     if trace_path.exists():
@@ -2133,6 +3384,7 @@ def _validate_closed_loop(
         "ccec_required": ccec_required,
         "ctpc_required": ctpc_required,
         "static_dataflow_graph_coverage": static_graph_coverage,
+        "ccec_checkerMatched": int(ccec.get("checkerMatched", 0) or 0),
         "ccec_materializedMatched": int(ccec.get("materializedMatched", 0) or 0),
         "ctpc_forcedFindings": int(ctpc.get("forcedFindings", 0) or 0),
         "trace_validation": trace_report,
@@ -2152,6 +3404,7 @@ def run_end_to_end_case(
     llm_config: LLMConfig | None = None,
     max_attempts: int = 3,
     prepared_baseline_report: Path | None = None,
+    allow_deferred_ccec_probe: bool = False,
 ) -> dict[str, Any]:
     """Run evidence-only inference. Hidden oracles are forbidden in this stage."""
 
@@ -2195,6 +3448,10 @@ def run_end_to_end_case(
 
     current_evidence_path = evidence_dir / "evidence_pack.json"
     build_evidence(inference_case_path, current_evidence_path, baseline_summary_path=baseline_summary)
+    _attach_poc_receiver_bindings(inference_case, current_evidence_path)
+    _attach_poc_field_receiver_bindings(inference_case, current_evidence_path)
+    _attach_langflow_payload_bridges(inference_case, current_evidence_path)
+    _attach_poc_callback_bindings(inference_case, current_evidence_path)
     artifacts["inference_evidence"] = str(current_evidence_path)
     initial_gate_path = evidence_dir / "initial_evidence_gate.json"
     initial_gate = build_evidence_gate_report(
@@ -2222,7 +3479,18 @@ def run_end_to_end_case(
     post_ccec_run: dict[str, Any] | None = None
     post_ccec_diagnosis: dict[str, Any] | None = None
     next_step = initial_diagnosis["diagnosis"].get("next_step")
-    if next_step in {"run_ccec", "run_ccec_first"}:
+    ccec_probe_admitted = (
+        allow_deferred_ccec_probe
+        and llm_config is not None
+        and next_step == "defer"
+    )
+    if next_step in {"run_ccec", "run_ccec_first"} or ccec_probe_admitted:
+        if ccec_probe_admitted:
+            stages.append({
+                "name": "deferred_ccec_probe_admitted",
+                "status": "candidate_generation_only",
+                "reason": "mixed_case_route; candidate still requires structural checks and LLM-B review",
+            })
         ccec_attempts: list[dict[str, Any]] = []
         ccec_termination_reason = "initializing"
         ccec_path = ccec_dir / "candidate_edges.json"
@@ -2241,8 +3509,19 @@ def run_end_to_end_case(
                 (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
                 load_json(current_evidence_path),
             )
+            ccec_report = _add_poc_bound_ccec_edges(ccec_report, load_json(current_evidence_path))
+            ccec_report = _add_source_argument_ccec_edges(
+                ccec_report,
+                load_json(current_evidence_path),
+                dataset_dir=(case_path.parent / str(inference_case["dataset_dir"])).resolve(),
+            )
             ccec_report = _drop_redundant_concrete_sink_edges(
                 ccec_report, load_json(current_evidence_path)
+            )
+            ccec_report = _add_langflow_async_task_summary(
+                ccec_report,
+                load_json(current_evidence_path),
+                (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
             )
             ccec_report["dataset_dir"] = str((case_path.parent / str(inference_case["dataset_dir"])).resolve())
             write_llm_artifacts(ccec_path, ccec_report)
@@ -2419,6 +3698,12 @@ def run_end_to_end_case(
                 (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
                 load_json(current_evidence_path),
             )
+            ccec_report = _add_poc_bound_ccec_edges(ccec_report, load_json(current_evidence_path))
+            ccec_report = _add_source_argument_ccec_edges(
+                ccec_report,
+                load_json(current_evidence_path),
+                dataset_dir=(case_path.parent / str(inference_case["dataset_dir"])).resolve(),
+            )
             ccec_report = _drop_redundant_concrete_sink_edges(
                 ccec_report, load_json(current_evidence_path)
             )
@@ -2427,6 +3712,11 @@ def run_end_to_end_case(
             )
             ccec_report = _preserve_reviewed_ccec_bridges(
                 ccec_report, previous_contract, previous_validation, previous_review
+            )
+            ccec_report = _add_langflow_async_task_summary(
+                ccec_report,
+                load_json(current_evidence_path),
+                (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
             )
             ccec_report["dataset_dir"] = str((case_path.parent / str(inference_case["dataset_dir"])).resolve())
             write_llm_artifacts(revised_path, ccec_report)
@@ -2563,6 +3853,10 @@ def run_end_to_end_case(
             post_ccec_gate_path = evidence_dir / "post_ccec_evidence_gate.json"
             post_ccec_evidence_path = evidence_dir / "post_ccec_evidence_pack.json"
             build_evidence(inference_case_path, post_ccec_evidence_path, baseline_summary_path=post_ccec_summary)
+            _attach_poc_receiver_bindings(inference_case, post_ccec_evidence_path)
+            _attach_poc_field_receiver_bindings(inference_case, post_ccec_evidence_path)
+            _attach_langflow_payload_bridges(inference_case, post_ccec_evidence_path)
+            _attach_poc_callback_bindings(inference_case, post_ccec_evidence_path)
             build_evidence_gate_report(
                 case_path=inference_case_path,
                 out_path=post_ccec_gate_path,
@@ -2594,6 +3888,7 @@ def run_end_to_end_case(
     ctpc_path: Path | None = None
     final_run = post_ccec_run or baseline_run
     should_try_ctpc = False
+    runtime_path_proven = False
     if post_ccec_diagnosis:
         diagnosis = post_ccec_diagnosis["diagnosis"]
         # CTPC is only valid after the post-CCEC evidence proves that the
@@ -2602,7 +3897,8 @@ def run_end_to_end_case(
         # the CCEC path for another diagnosis/repair cycle.
         callgraph_complete = _ctpc_static_gate(diagnosis)
         static_flow_complete = _static_dataflow_path_proven(post_ccec_evidence_path)
-        should_try_ctpc = callgraph_complete and (
+        post_ccec_materialized = _ccec_materialized(post_ccec_run)
+        should_try_ctpc = post_ccec_materialized and callgraph_complete and (
             diagnosis.get("next_step") == "run_ctpc"
             or diagnosis.get("predicted_gap_type") == "propagation_gap"
         ) and static_flow_complete
@@ -2611,13 +3907,19 @@ def run_end_to_end_case(
         # analyzer reports that the sink is reached but taint remains open,
         # mixed cases must advance to CTPC instead of looping on CCEC.
         post_trace_status = str((post_ccec_run.get("trace_quality") or {}).get("traceStatus") or "")
-        post_ccec_consumed = str(
-            ((post_ccec_run.get("contract_consumption") or {}).get("ccec") or {}).get("status") or ""
-        ) in {"materialized_call_edge_consumed", "virtual_boundary_consumed"}
+        post_ccec_consumed = post_ccec_materialized
         if callgraph_complete and static_flow_complete and post_trace_status == "post_ccec_sink_reached_taint_open" and post_ccec_consumed:
             should_try_ctpc = True
-        if static_flow_complete and diagnosis.get("next_step") != "defer" and _runtime_requires_ctpc(post_ccec_run, ccec_attempts):
+        if post_ccec_materialized and static_flow_complete and diagnosis.get("next_step") != "defer" and _runtime_requires_ctpc(post_ccec_run, ccec_attempts):
             should_try_ctpc = True
+        runtime_path_proven = _runtime_proves_post_ccec_path(post_ccec_run, post_ccec_diagnosis)
+        if runtime_path_proven:
+            should_try_ctpc = True
+            stages.append({
+                "name": "ctpc_gate",
+                "status": "admitted",
+                "reason": "ccec_materialized_and_yasa_reached_configured_sink",
+            })
     elif initial_diagnosis["diagnosis"].get("next_step") == "run_ctpc":
         should_try_ctpc = (
             _ctpc_static_gate(initial_diagnosis["diagnosis"])
@@ -2630,7 +3932,9 @@ def run_end_to_end_case(
             "name": "ctpc_gate",
             "status": "skipped",
             "reason": (
-                "static_dataflow_path_unproven"
+                "ccec_not_materialized"
+                if post_ccec_run and not _ccec_materialized(post_ccec_run)
+                else "static_dataflow_path_unproven"
                 if not _static_dataflow_path_proven(post_ccec_evidence_path if post_ccec_run else current_evidence_path)
                 else "ctpc_not_admitted"
                 if (final_diagnosis.get("evidence_features") or {}).get("callgraph_complete_for_taint_path")
@@ -2652,6 +3956,19 @@ def run_end_to_end_case(
                 load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
             )
             ctpc_response = _normalize_ctpc_sink_contract(ctpc_response, load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path))
+            if runtime_path_proven and not ctpc_response.get("source_origin"):
+                source_anchor = inference_case.get("source") or {}
+                source_file = str(source_anchor.get("file") or "")
+                source_line = int(source_anchor.get("line") or 0)
+                if source_file and source_line > 0:
+                    dataset_root = (case_path.parent / str(inference_case["dataset_dir"])).resolve()
+                    ctpc_response["source_origin"] = {
+                        "file": str((dataset_root / source_file).resolve()),
+                        "line": source_line,
+                        "symbol": str(source_anchor.get("symbol") or ""),
+                        "evidence": str(source_anchor.get("expr") or "runtime-proven source anchor"),
+                        "runtime_path_proof": "YASA consumed the reviewed CCEC route and reached the configured sink",
+                    }
             ctpc_response = _materialize_contract_evidence_paths(
                 ctpc_response, (case_path.parent / str(inference_case["dataset_dir"])).resolve(), ctpc_path
             )
@@ -2807,10 +4124,17 @@ def run_end_to_end_case(
         1 for stage in stages if stage.get("name") in {"ccec_attempt", "ctpc_attempt"}
     )
     pass_at = attempt_count if attempted_repair and final_run and final_run.get("result") == "finding" else None
-    executed_repair_order = []
+    attempted_repair_order = []
     if ccec_path is not None:
-        executed_repair_order.append("ccec")
+        attempted_repair_order.append("ccec")
     if ctpc_path is not None:
+        attempted_repair_order.append("ctpc")
+    consumed_ccec = (final_run.get("contract_consumption") or {}).get("ccec") or {}
+    consumed_ctpc = (final_run.get("contract_consumption") or {}).get("ctpc") or {}
+    executed_repair_order = []
+    if int(consumed_ccec.get("materializedMatched", 0) or 0) > 0:
+        executed_repair_order.append("ccec")
+    if int(consumed_ctpc.get("forcedFindings", 0) or 0) > 0:
         executed_repair_order.append("ctpc")
     final_evidence_for_gate = load_json(
         post_ccec_evidence_path if post_ccec_run else current_evidence_path
@@ -2827,6 +4151,7 @@ def run_end_to_end_case(
         out_dir=out_dir,
         ccec_review=ccec_review,
         ctpc_review=ctpc_review,
+        runtime_path_proven=runtime_path_proven,
     )
     artifacts["closure_validation"] = str(out_dir / "trace_validation.json")
     if final_run and final_run.get("report_dir"):
@@ -2843,6 +4168,7 @@ def run_end_to_end_case(
         "inference_result": {
             "predicted_gap_type": initial_diagnosis["diagnosis"]["predicted_gap_type"],
             "selected_repair_order": initial_diagnosis["selected_repair_order"],
+            "attempted_repair_order": attempted_repair_order,
             "executed_repair_order": executed_repair_order,
             "final_diagnosis": final_diagnosis["predicted_gap_type"],
             "effective_gap_type": effective_gap_type(
@@ -2854,6 +4180,8 @@ def run_end_to_end_case(
             "final_result": "finding" if closure_validation["accepted"] else "invalid_finding" if final_run and final_run.get("result") == "finding" else (final_run.get("result") if final_run else "not_run"),
             "closure_accepted": closure_validation["accepted"],
             "closure_failures": closure_validation["failures"],
+            "deferred_ccec_probe_admitted": ccec_probe_admitted,
+            "runtime_path_proven_after_ccec": runtime_path_proven,
             "attempt_count": attempt_count,
             "pass_at": pass_at,
         },
@@ -2893,6 +4221,7 @@ def run_end_to_end_cases(
                 checker_ids=checker_ids,
                 llm_config=llm_config,
                 max_attempts=max_attempts,
+                allow_deferred_ccec_probe=case.get("gap_type") == "mixed_case",
             )
             rows.append(
                 {

@@ -211,9 +211,20 @@ The front door routes cases as follows:
 ```text
 connectivity_gap -> CCEC -> re-analysis
 propagation_gap  -> CTPC -> re-analysis
-mixed_case       -> CCEC -> re-diagnosis -> optional CTPC -> re-analysis
+mixed_case       -> CCEC -> LLM-B review -> re-diagnosis -> optional CTPC -> LLM-B review -> re-analysis
 no_gap_control   -> stop after the baseline finding; do not force a repair
 ```
+
+For a declared `mixed_case`, the benchmark runner may try CCEC when blind
+diagnosis would otherwise defer. This only admits candidate generation: each
+edge must pass the concrete structural checks and LLM-B independent review
+before YASA applies it. After the CCEC rerun, CTPC is considered only when the
+updated run reports `materializedMatched > 0`, the updated evidence establishes
+a complete source-to-sink call path, and a propagation gap remains.
+Closed-loop acceptance checks that YASA consumed the repair, LLM-B accepted the
+relevant contracts, and the final SARIF trace matches the expected endpoints.
+The E2E acceptance path does not use the
+must-link/must-not-link/must-kill three-way sample validation.
 
 The current batch commands operate on promoted cases under
 `LAPIS-Experiments/cases`. They do not automatically run all 100 raw benchmark
@@ -237,7 +248,9 @@ PYTHONPATH=LAPIS-Core/src python3 -m lapis run-benchmark-end-to-end \
   --llm-auto --model gpt-5
 ```
 
-The runner does not force the manifest label. Evidence Gate and Gap Diagnosis
+For `mixed_case`, the manifest category enables the deferred CCEC probe
+described above; it does not supply edges or CTPC propagation facts. Evidence
+Gate and Gap Diagnosis
 route from observed baseline facts.
 
 List the current CVE case dataset:

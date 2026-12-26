@@ -11,7 +11,7 @@ const { handleException } = require('../../../engine/analyzer/common/exception-h
 const IntroduceTaint = require('../common-kit/source-util')
 const BasicRuleHandler = require('../../common/rules-basic-handler')
 const SanitizerChecker = require('../../sanitizer/sanitizer-checker')
-const { matchSinkAtFuncCall, matchRegex } = require('../common-kit/sink-util')
+const { matchSinkAtFuncCall, matchRegex, sinkScopeMatches } = require('../common-kit/sink-util')
 const TaintChecker = require('../taint-checker')
 const TaintOutputStrategy = require('../../common/output/taint-output-strategy')
 const QidUnifyUtil = require('../../../util/qid-unify-util')
@@ -392,8 +392,8 @@ class PythonTaintAbstractChecker extends TaintChecker {
     LapisCtpc.recordFunctionCall(analyzer, scope, node, state, info)
     this.checkCtpcVirtualFinalSinkBoundary(node, fclos, state)
     this.checkCcecBoundary(node, fclos, callInfo, state)
-    this.checkByNameMatch(node, fclos, callInfo, state)
-    this.checkByFieldMatch(node, fclos, callInfo, state)
+    this.checkByNameMatch(node, fclos, callInfo, scope, state)
+    this.checkByFieldMatch(node, fclos, callInfo, scope, state)
   }
 
   checkCtpcVirtualFinalSinkBoundary(node: any, fclos: any, state?: any) {
@@ -423,6 +423,10 @@ class PythonTaintAbstractChecker extends TaintChecker {
         tag: 'SOURCE: ',
         affectedNodeName: `LAPIS CTPC: ${decision.reason}; final sink ${decision.finalSink}`,
       },
+      // A virtual CTPC boundary stands in for propagation across an analyzed
+      // gap. Preserve its evidence-backed sink anchor in the finding trace so
+      // downstream closure validation can verify the declared final sink.
+      ...LapisCtpc.buildTraceFactsForSink(node),
     ])
     let ruleName = decision.finalSink
     if (decision.sinkAttribute) {
@@ -498,12 +502,12 @@ class PythonTaintAbstractChecker extends TaintChecker {
    * @param state
    * @returns {boolean}
    */
-  checkByNameMatch(node: any, fclos: any, callInfo: CallInfo | undefined, state?: any) {
+  checkByNameMatch(node: any, fclos: any, callInfo: CallInfo | undefined, scope: any, state?: any) {
     const rules = this.checkerRuleConfigContent.sinks?.FuncCallTaintSink
     if (_.isEmpty(rules)) {
       return
     }
-    let rule = matchSinkAtFuncCall(node, fclos, rules, callInfo)
+    let rule = matchSinkAtFuncCall(node, fclos, rules, callInfo, scope)
     rule = rule.length > 0 ? rule[0] : null
 
     if (rule) {
@@ -527,12 +531,15 @@ class PythonTaintAbstractChecker extends TaintChecker {
    * @param callInfo
    * @param state
    */
-  checkByFieldMatch(node: any, fclos: any, callInfo: CallInfo | undefined, state?: any) {
+  checkByFieldMatch(node: any, fclos: any, callInfo: CallInfo | undefined, scope: any, state?: any) {
     const rules = this.checkerRuleConfigContent.sinks?.FuncCallTaintSink
     if (_.isEmpty(rules)) {
       return
     }
     rules.some((rule: any): boolean => {
+      if (!sinkScopeMatches(node, scope, rule)) {
+        return false
+      }
       if (typeof rule.fsig !== 'string') {
         return false
       }

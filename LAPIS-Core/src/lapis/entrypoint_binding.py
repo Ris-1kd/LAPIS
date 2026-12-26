@@ -37,6 +37,15 @@ def _relative(value):
     return path.as_posix() if path.suffix == ".py" and ".." not in path.parts else None
 
 
+def _qualified_name(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        parent = _qualified_name(node.value)
+        return f"{parent}.{node.attr}" if parent else None
+    return None
+
+
 def _candidate(tree, relative, entry):
     """Only accept a contiguous, module-level overload group with one real body."""
     name = entry["functionName"]
@@ -79,7 +88,7 @@ def _candidate(tree, relative, entry):
                 return None
             break
         if (not empty or len(node.decorator_list) != 1
-                or ast.unparse(node.decorator_list[0]) not in decorators):
+                or _qualified_name(node.decorator_list[0]) not in decorators):
             return None
         declarations.append((node.decorator_list[0].lineno, node.lineno, node.end_lineno))
     return _Candidate(relative, name, (real.lineno, real.end_lineno), tuple(declarations))

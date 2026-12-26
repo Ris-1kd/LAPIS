@@ -4106,6 +4106,7 @@ def main() -> None:
             checker_ids=args.checker_ids,
             llm_config=llm_config,
             max_attempts=args.max_attempts,
+            allow_deferred_ccec_probe=_load_json(args.case).get("gap_type") == "mixed_case",
         )
         print(f"case_key={report['case_key']}")
         print(f"predicted_gap_type={report['inference_result']['predicted_gap_type']}")
@@ -4179,6 +4180,7 @@ def main() -> None:
             timeout_seconds=args.timeout_seconds,
             checker_ids=checker_id,
             llm_config=llm_config,
+            allow_deferred_ccec_probe=case.get("gap_type") == "mixed_case",
         )
         wrapper = {
             "schema_version": "lapis.manifest_benchmark_e2e.v1",
@@ -4433,6 +4435,7 @@ def main() -> None:
                     checker_ids=checker_id,
                     llm_config=llm_config,
                     prepared_baseline_report=baseline_report_path if baseline_report_path.exists() else None,
+                    allow_deferred_ccec_probe=case.get("gap_type") == "mixed_case",
                 )
                 suite_rows.append({
                     "case_id": case_id,
