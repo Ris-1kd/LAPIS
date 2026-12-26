@@ -10,6 +10,182 @@ from typing import Any
 
 
 def _compact_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
+    runtime_probe = evidence.get("runtime_probe")
+    if isinstance(runtime_probe, dict):
+        path_observations = runtime_probe.get("identity_path_observations") or []
+        def observation_paths(item: Any) -> list[str]:
+            if not isinstance(item, dict):
+                return []
+            locals_map = item.get("locals") or {}
+            return [
+                str(path)
+                for values in locals_map.values()
+                if isinstance(values, list)
+                for path in values
+                if isinstance(path, str)
+            ]
+
+        def path_tokens(paths: list[str]) -> set[str]:
+            return {
+                token.lower()
+                for path in paths
+                for token in re.findall(r"[A-Za-z_][A-Za-z0-9_]*|\d+", path)
+            }
+
+        sink = runtime_probe.get("sink") or {}
+        sink_file = str(sink.get("file") or "").replace("\\", "/")
+        sink_line = int(sink.get("line") or 0)
+        sink_paths = [
+            str(path)
+            for observation in sink.get("observations") or []
+            if isinstance(observation, dict)
+            for path in observation.get("identity_paths") or []
+            if isinstance(path, str)
+        ]
+        sink_paths.extend(
+            path
+            for item in path_observations
+            if isinstance(item, dict)
+            and str(item.get("file") or "").replace("\\", "/") == sink_file
+            and int(item.get("line") or 0) == sink_line
+            for path in observation_paths(item)
+        )
+        sink_tokens = path_tokens(sink_paths)
+        transform_keys = {
+            (str(item.get("file") or "").replace("\\", "/"), int(item.get("line") or 0))
+            for item in runtime_probe.get("identity_transforms") or []
+            if isinstance(item, dict)
+        }
+        scored: list[tuple[int, int, dict[str, Any]]] = []
+        path_groups: dict[tuple[str, str], list[tuple[int, int, dict[str, Any]]]] = {}
+        mandatory: list[tuple[int, dict[str, Any]]] = []
+        for index, item in enumerate(path_observations):
+            if not isinstance(item, dict):
+                continue
+            file_name = str(item.get("file") or "").replace("\\", "/")
+            line = int(item.get("line") or 0)
+            location = (file_name, line)
+            overlap = len(path_tokens(observation_paths(item)) & sink_tokens)
+            if overlap >= 2:
+                scored.append((overlap, index, item))
+                group = (file_name, str(item.get("function") or ""))
+                path_groups.setdefault(group, []).append((overlap, index, item))
+            if location == (sink_file, sink_line) or location in transform_keys:
+                mandatory.append((index, item))
+
+        source = runtime_probe.get("source") or {}
+        source_file = str(source.get("file") or "").replace("\\", "/")
+        source_line = int(source.get("line") or 0)
+        source_handoff = [
+            (index, item)
+            for index, item in enumerate(path_observations)
+            if isinstance(item, dict)
+            and str(item.get("file") or "").replace("\\", "/") == source_file
+            and source_line < int(item.get("line") or 0) <= source_line + 3
+            and len(path_tokens(observation_paths(item)) & sink_tokens) >= 1
+        ]
+        mandatory.extend(source_handoff[:2])
+
+        construct_groups: dict[tuple[str, str], list[tuple[int, int, dict[str, Any]]]] = {}
+        for index, item in enumerate(path_observations):
+            if isinstance(item, dict) and str(item.get("function") or "").lower() == "construct":
+                group = (str(item.get("file") or "").replace("\\", "/"), str(item.get("function") or ""))
+                construct_groups.setdefault(group, []).append((0, index, item))
+
+        selected: dict[tuple[str, int, str, str], tuple[int, dict[str, Any]]] = {}
+
+        def remember(index: int, item: dict[str, Any]) -> None:
+            key = (
+                str(item.get("file") or ""),
+                int(item.get("line") or 0),
+                str(item.get("function") or ""),
+                json.dumps(item.get("locals") or {}, sort_keys=True, ensure_ascii=False),
+            )
+            selected.setdefault(key, (index, item))
+
+        for index, item in mandatory:
+            remember(index, item)
+        # Keep up to two strongest observations per function so the model can
+        # see both a cross-function handoff and the immediately following
+        # assignment. Repeated calls to unrelated constructors no longer
+        # crowd out a later, path-matching site.
+        for group_items in list(path_groups.values()) + list(construct_groups.values()):
+            chosen_lines: set[int] = set()
+            for _, index, item in sorted(group_items, key=lambda entry: (-entry[0], -entry[1])):
+                line = int(item.get("line") or 0)
+                if line in chosen_lines:
+                    continue
+                remember(index, item)
+                chosen_lines.add(line)
+                if len(chosen_lines) >= 2:
+                    break
+        # A location-only cap used to retain early, unrelated _construct calls
+        # and drop the later constructor/assignment sites on the observed path.
+        # Rank by overlap with the sink object's observed access path, then
+        # restore execution order so the model sees the transfer sequence.
+        for _, index, item in sorted(scored, key=lambda entry: (-entry[0], abs(entry[1] - len(path_observations)), entry[1])):
+            remember(index, item)
+            if len(selected) >= 32:
+                break
+        important_observations = [item for _, item in sorted(selected.values(), key=lambda pair: pair[0])][:32]
+        selected_site_tokens: dict[tuple[str, int], set[str]] = {}
+        selected_site_order: dict[tuple[str, int], int] = {}
+        for index, item in enumerate(important_observations):
+            site = (str(item.get("file") or "").replace("\\", "/"), int(item.get("line") or 0))
+            selected_site_tokens.setdefault(site, set()).update(path_tokens(observation_paths(item)))
+            selected_site_tokens[site].update(str(name).lower() for name in (item.get("locals") or {}))
+            selected_site_order.setdefault(site, index)
+
+        source_anchor = evidence.get("source") or {}
+        source_site = (str(source_anchor.get("file") or "").replace("\\", "/"), int(source_anchor.get("line") or 0))
+        sink_anchor = evidence.get("sink") or {}
+        sink_site = (str(sink_anchor.get("file") or "").replace("\\", "/"), int(sink_anchor.get("line") or 0))
+        anchor_sites = {source_site, sink_site}
+        runtime_aligned_dataflow_candidates: list[dict[str, Any]] = []
+        static_graph = evidence.get("static_dataflow_graph") or {}
+        for candidate in static_graph.get("candidate_edges") or []:
+            if not isinstance(candidate, dict):
+                continue
+            cited = candidate.get("evidence") or {}
+            site = (str(cited.get("file") or "").replace("\\", "/"), int(cited.get("line") or 0))
+            if site not in selected_site_tokens and site not in anchor_sites:
+                continue
+            endpoint_text = [str(candidate.get("from") or ""), str(candidate.get("to") or "")]
+            edge_tokens = path_tokens(endpoint_text)
+            observed_tokens = selected_site_tokens.get(site, set())
+            if site not in anchor_sites and not edge_tokens.intersection(observed_tokens):
+                continue
+            runtime_aligned_dataflow_candidates.append(
+                {
+                    key: candidate.get(key)
+                    for key in ("kind", "from", "to", "evidence", "return_site")
+                    if key in candidate
+                }
+            )
+        runtime_aligned_dataflow_candidates.sort(
+            key=lambda edge: (
+                selected_site_order.get(
+                    (str((edge.get("evidence") or {}).get("file") or "").replace("\\", "/"),
+                     int((edge.get("evidence") or {}).get("line") or 0)),
+                    -1,
+                ),
+                str((edge.get("evidence") or {}).get("file") or ""),
+                int((edge.get("evidence") or {}).get("line") or 0),
+                str(edge.get("kind") or ""),
+            )
+        )
+        runtime_aligned_dataflow_candidates = runtime_aligned_dataflow_candidates[:48]
+        runtime_probe = {
+            key: runtime_probe.get(key)
+            for key in (
+                "status", "accepted", "probe_kind", "entrypoint", "source", "sink",
+                "identity_transforms", "entrypoint_arguments", "result_type", "stopped_at_sink",
+                "sink_call_prevented", "limitation",
+            )
+            if key in runtime_probe
+        }
+        runtime_probe["identity_path_observations"] = important_observations
+
     compact = {
         "baseline_status": evidence["baseline_status"],
         "source": evidence["source"],
@@ -19,15 +195,22 @@ def _compact_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
         "local_structure_evidence": evidence["local_structure_evidence"],
         "local_convergence": evidence["local_convergence"],
         "top_k_edges": evidence["top_k_edges"],
+        "runtime_probe": runtime_probe,
+        "runtime_callback_bindings": evidence.get("runtime_callback_bindings") or [],
+        "runtime_aligned_dataflow_candidates": runtime_aligned_dataflow_candidates if isinstance(evidence.get("runtime_probe"), dict) else [],
     }
 
-    def sanitize(value: Any) -> Any:
+    def sanitize(value: Any, *, list_limit: int = 12) -> Any:
         if isinstance(value, dict):
-            return {key: sanitize(item) for key, item in value.items() if key not in {"path", "case_id", "project", "vulnerability"}}
+            return {
+                key: sanitize(item, list_limit=32 if key == "identity_path_observations" else 48 if key == "runtime_aligned_dataflow_candidates" else 12)
+                for key, item in value.items()
+                if key not in {"path", "case_id", "project", "vulnerability"}
+            }
         if isinstance(value, list):
             # Keep prompts bounded after project-wide blind extraction. Ranking
             # has already placed the strongest obligations in top_k_edges.
-            return [sanitize(item) for item in value[:12]]
+            return [sanitize(item) for item in value[:list_limit]]
         if isinstance(value, str):
             return re.sub(r"(?i)cve[-_]\d{4}[-_]\d+", "blind_case", value)
         return value
@@ -55,7 +238,8 @@ Goal:
   - propagation_edges[].pattern.kind: dict_literal_key, dict_comprehension_key_preserved, percent_mapping_key,
     direct_assignment, constructor_keyword_capture, path_join_keep_filename,
     filesystem_path_assignment, filesystem_sink_argument, sink_argument,
-    method_argument_propagation
+    method_argument_propagation, receiver_argument_propagation,
+    static_evidence_transfer
   - function_summaries[].pattern.kind: return_fact_from_argument
   - kill_conditions[].pattern.kind: membership_rejection_guard, missing_mapping_key_fact
 - Use the analyzer's canonical fact names when a pattern crosses handler families:
@@ -68,8 +252,79 @@ Goal:
 - Do not invent generic pattern kinds such as dict_literal, percent_mapping,
   return_variable, call_assignment, db_execute, arbitrary_callback, or object_graph_magic.
 - Model ordinary variable assignment/return/sink reachability with the existing
-  analyzer, not with CTPC propagation edges. CTPC should only repair missing
-  access-path/dataflow semantics supported by the evidence.
+  analyzer. Use a `direct_assignment` edge only when the Evidence Pack shows
+  that this exact assignment is a missing access-path or object-field transfer.
+  Do not turn ordinary assignments into a case-specific chain of aliases.
+- When an accepted runtime identity probe reports the configured source identity
+  at the configured sink argument, treat its ordered `identity_path_observations`
+  as dynamic evidence for the value-binding route. The probe's identity selector
+  marks a value found inside the source object; it does not taint every field,
+  metadata value, or operator selected from the object that contains it. Match
+  each edge to the observed access-path suffix as it changes roots across
+  `schema`, `state`, node fields, locals, and the sink argument. Use exact
+  observed source, call, field-assignment, and sink sites to describe the
+  missing transfers in source-to-sink order. Include the source-side
+  argument/constructor boundary, each relevant object-field transfer, local
+  assignment, and sink boundary when present; do not collapse them to a
+  sink-only edge.
+- For runtime identity paths, a bare container or receiver edge such as
+  `state -> loaded_tree` or `self -> op` does not prove that a nested marker
+  value flowed. Keep the observed field suffix on the source and destination,
+  and use the exact assignment that moves that field. Do not infer propagation
+  through a different field used for dispatch or metadata (for example,
+  `self.class_name`) when the observed marker is under a child/attrs field.
+  Exclude traversal or audit branches that observe the same object but do not
+  continue to the configured sink argument.
+- If the runtime observations show a nested path under a constructor parameter
+  and then under a node field, include that exact field assignment even when
+  `runtime_aligned_dataflow_candidates` has no candidate for its line. The
+  runtime path plus the cited source line can support a `direct_assignment`;
+  absence from the static candidate list is not evidence that the transfer is
+  absent. Conversely, a candidate that shares only a root name such as `self`
+  or `state` is not enough to include it.
+- Use `runtime_aligned_dataflow_candidates` as the exact source-code and
+  endpoint evidence for those transfers. Map a candidate to a supported CTPC
+  pattern only when its event and value semantics match. A source or sink anchor
+  is not a callsite: cite the candidate's actual call/assignment line and code.
+- For a return boundary, use an analyzer-supported return summary only when the
+  argument-to-return relation is proven. Do not emit `direct_assignment` on a
+  `return` event, and do not invent an object-field or callback pattern.
+- `method_argument_propagation` is a `function_call` event. Include the exact
+  `callee`, `argument_index`, and `formal_parameter` supported by the callsite.
+  `receiver_argument_propagation` is also a `function_call` event and requires
+  exact `pattern.receiver` and `pattern.formal_parameter` fields; do not use
+  `argument_index` for this pattern. It is allowed only for an observed method
+  call whose receiver carries the identity and whose bound formal is supported
+  by the call evidence. A nested field path alone does not justify a generic
+  receiver rule; pair it with the exact runtime path and source-code assignment.
+- For an assignment such as `target = receiver.method()`, use an
+  `assignment` event with `pattern.kind="direct_assignment"`; do not label an
+  assignment as `method_argument_propagation`. The exact RHS must be a
+  source-derived value on the observed path.
+- Preserve the configured source file and line as the fact origin through each
+  proposed edge. Do not add a sink-only source shortcut or virtual final sink
+  to turn runtime reachability into a finding.
+- `static_evidence_transfer` is permitted only for an item in
+  `runtime_callback_bindings` whose accepted runtime probe observes the same
+  selected source identity in the named caller formal, callback formal, and
+  configured sink argument on one execution stack. Emit exactly one
+  `function_call` edge with `pattern.operator="callback_argument_to_parameter"`,
+  `pattern.callee` equal to the binding's engine callsite callee, and
+  `pattern.source_symbol` equal to the observed caller formal. Set `from.expr`
+  and `to.expr` to the observed caller and callback formals, and cite the exact
+  callback construction file, line, and source code from the binding. This
+  edge models the runtime-proven framework argument transfer; it does not
+  replace the concrete sink edge or authorize other static transfers.
+- One `assignment` `static_evidence_transfer` with operator
+  `call_result_to_assignment` is also permitted for the exact configured
+  source assignment only when the accepted `runtime_probe.source` is an
+  `assignment_call`, reports `assignment_observed`,
+  `call_return_identity_matches_assignment`, and `selected_identity_observed`,
+  and the accepted probe observes that identity at the configured sink
+  argument. Its source call, target symbol, file, line, and cited code must
+  exactly match the configured source assignment. This proves only that one
+  call result enters that source variable; it does not authorize any other
+  static transfer or replace the concrete sink edge.
 - When the Evidence Pack contains top_k_edges with kind method_argument_propagation,
   emit one propagation edge for each source-to-sink-relevant callsite in that list.
   Do not substitute unrelated percent_mapping_key or diagnostic-string edges for
@@ -83,19 +338,10 @@ Goal:
   reaches the sink, emit a `method_argument_propagation` edge for that call and
   also emit the exact sink-boundary edge. Do not collapse a real source-to-
   parameter boundary into a sink-only edge.
-- For mixed callback cases where post-CCEC still cannot materialize the callback
-  body, a sink propagation edge may set pattern.callee to the observed callback
-  boundary and pattern.virtual_final_sink to the local final sink supported by
-  static evidence, but only when the Evidence Pack exposes that boundary and
-  local final sink.
-- When post-CCEC evidence shows the call graph and sink are reached but the
-  source-to-sink value is still not represented, use one evidence-backed
-  `event: "sink"` edge with `pattern.kind: "sink_argument"` and
-  `pattern.virtual_final_sink` equal to the configured sink. Match the exact
-  sink file/line and argument from the Evidence Pack; do not invent an
-  unrelated helper call (for example `json.load`) merely because it shares a
-  method name. This virtual-final-sink form is the fallback for a complete
-  call graph with unresolved cross-object/access-path semantics.
+- Never substitute a virtual final sink or synthetic finding for propagation.
+  If a callback body remains unreachable, return to call-connectivity review.
+  A complete callgraph alone does not prove the value binding: explain missing
+  evidence and return no unsupported propagation edge.
 - For a call such as `w.deserialize(value)` followed by a sink body using
   `deserialize(value)`/`deserialize(data)`, the contract normally needs two
   edges: the observed caller argument into the callee parameter, then the
@@ -123,7 +369,7 @@ explanations only in description/evidence fields.
     {{
       "edge_id": "string",
       "event": "assignment | binary_operation | function_call | return | member_access | if_condition | sink",
-      "pattern": {{"kind": "string", "callee": "string | optional", "argument_index": 0, "virtual_final_sink": "string | optional"}},
+      "pattern": {{"kind": "string", "callee": "string | optional", "argument_index": 0, "formal_parameter": "string | optional", "receiver": "string | optional"}},
       "from": {{"fact": "string", "expr": "string"}},
       "to": {{"fact": "string", "expr": "string", "access_path": "string", "risk_kind": "string"}},
       "evidence": {{"file": "string", "line": 0, "code": "string"}},
@@ -1173,6 +1419,11 @@ def _compact_oracle_safe_ccec_payload(
             "negative_evidence": gate.get("negative_evidence"),
             "explosion_risk": gate.get("explosion_risk"),
             "decision_reason": gate.get("decision_reason"),
+            "local_ccec_review_requests": ((gate.get("call_boundary_diagnostics") or {}).get("local_ccec_review_requests") or [])[:8],
+            "local_ccec_review_requests_omitted": max(0, len((gate.get("call_boundary_diagnostics") or {}).get("local_ccec_review_requests") or []) - 8),
+            "framework_return_chains": ((gate.get("call_boundary_diagnostics") or {}).get("framework_return_chains") or [])[:8],
+            "dependency_source_evidence": gate.get("dependency_source_evidence"),
+            "configured_runtime_probe": gate.get("configured_runtime_probe"),
         }
 
     return {
@@ -1244,6 +1495,46 @@ candidate_edges array and explain why in notes.
 Goal:
 - Repair a missing call-graph connection, not dataflow propagation.
 - Produce candidate call edges and their guard conditions.
+- Engine target kinds are real_function, rebound_function and
+  materialized_factory_method only. A callback with an exact existing function
+  definition uses callee_kind=real_function and semantic_role=callback.
+  callback is a semantic role, not an engine target kind. This representation
+  does not change the caller, target, guards, or argument semantics: the engine
+  receives the original callsite arguments, with no added callback adapter.
+  Do not claim a callback bridge works if it requires an unsupported receiver
+  or argument transformation; explain that limitation instead.
+- The unchanged engine matches boundaries by file/line OR bidirectional text
+  inclusion. Multiple calls on one line or a matching nested/repeated expression
+  can redirect an unrelated call. Core rejects these collisions; do not evade
+  this check by omitting locations or changing source expressions.
+- A framework constructor is not an explicit callback invocation. Do not replace
+  it with a callback requiring different receiver/arguments. Reference library
+  source is evidence only; a repair boundary must exist in the analyzed dataset.
+- Your task is contract generation only. Core collects evidence, diagnoses gaps,
+  chooses the repair stage and executes tests. Do not request unrelated tasks.
+- dependency_source_evidence contains versioned, hashed library source excerpts.
+  Use registration, constructor and invocation code to justify callback targets
+  and argument binding. Keep version restrictions explicit: compatible reference
+  source is not proof of the project's exact runtime version. A source excerpt
+  or an application count alone never proves propagation or an executed callback.
+- configured_runtime_probe is an explicit test-input fixture, not a runtime observation.
+  Use it only for conditional guards after tracing those values through the cited source.
+- Location protocol: callsite is the exact call expression. boundary_callsite
+  is relative/file.py:line:enclosing_function:exact_call_expression, with a
+  positive source line. Do not substitute a column number for the function.
+  A format correction must preserve the same receiver, target and guards.
+- Prioritize evidence_gate.local_ccec_review_requests when present. They are
+  source-reachable LOCAL review obligations, not pre-approved edges. Full
+  source-to-sink reachability is not required to propose a local repair.
+  Use the numbered source, factory return, registry alternatives, closure
+  captures, positional/keyword arguments, and existing_caller_target_edges.
+  An existing caller-target pair at a definition line is a provenance problem,
+  not proof of a missing dispatch. Do not duplicate it without evidence that
+  a distinct invocation is missing. A decorator is not proof of invocation;
+  if framework registration/argument semantics are absent, return unknown in
+  notes, identify the missing evidence, and omit that edge.
+- Never generate a virtual sink, virtual final-sink shortcut, fabricated
+  function, or synthetic source-to-sink trace. Targets must be real definitions.
 - First classify the CCEC mechanism as easy, middle, or hard:
   easy = direct static edge; middle = top-k static edges plus LLM ranking;
   hard = dynamic/virtual/materialized edge synthesis from static evidence.
@@ -1275,8 +1566,8 @@ Goal:
   (callee like module.function#line_N, callee_kind=rebound_function) over a
   virtual edge directly to the final sink. The goal is to let YASA's ordinary
   interprocedural taint propagation analyze the callee body after the callgraph
-  repair. Only fall back to a virtual final-sink edge when no concrete target
-  definition is present in the evidence.
+  repair. If no concrete target definition is supported, omit the edge and
+  identify the missing evidence; never fall back to a virtual final sink.
 - Keep the three target representations identical: `callee`, `target`, and
   `contract.effects[].to` must name the same concrete module/function and line.
   Never use one same-name implementation in `target` and a different one in
@@ -1324,10 +1615,11 @@ Return one JSON object with this exact top-level shape:
     {{
       "edge_id": "string",
       "caller": "string",
-      "callsite": "string",
-      "boundary_callsite": "string | optional, required for virtual/materialized boundary edges",
+      "callsite": "receiver.method(value)",
+      "boundary_callsite": "relative/file.py:123:enclosing_function:receiver.method(value)",
       "callee": "string",
-      "callee_kind": "real_function | materialized_factory_method | callback | rebound_function | builtin_sink",
+      "callee_kind": "real_function | materialized_factory_method | rebound_function",
+      "semantic_role": "ordinary_call | callback",
       "target": {{"file": "string", "line": 0, "function": "string", "args": ["string"]}},
       "confidence": 0.0,
       "guards": ["string"],

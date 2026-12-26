@@ -10,19 +10,40 @@ from pathlib import Path
 from typing import Any
 
 from .trace_validation import validate_finding_trace
-
-
-def _is_relative_to(path: Path, root: Path) -> bool:
-    try:
-        path.relative_to(root)
-        return True
-    except ValueError:
-        return False
+from .call_boundary import inspect_call_boundaries
+from .path_compat import is_relative_to
 
 
 def load_json(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as handle:
         return json.load(handle)
+
+
+_SENSITIVE_RUNTIME_KEY = re.compile(r"(?:api[_-]?key|token|secret|password|credential|authorization)", re.I)
+
+
+def _safe_runtime_value(value: Any, *, depth: int = 0) -> Any:
+    """Bound configured probe inputs before they are included in model evidence."""
+    if depth > 8:
+        return "[depth-limited]"
+    if isinstance(value, dict):
+        return {
+            str(key): "[redacted]" if _SENSITIVE_RUNTIME_KEY.search(str(key)) else _safe_runtime_value(item, depth=depth + 1)
+            for key, item in list(value.items())[:64]
+        }
+    if isinstance(value, list):
+        return [_safe_runtime_value(item, depth=depth + 1) for item in value[:64]]
+    if isinstance(value, str):
+        return value[:2000]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return str(value)[:500]
+
+
+def _safe_runtime_invocation(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    return _safe_runtime_value(value)
 
 
 def _resolve_case_file(case_dir: Path, value: str | None) -> Path | None:
@@ -189,10 +210,12 @@ def _callsite_source(dataset_dir: Path, relative_file: str, line: int) -> str:
     return ast.get_source_segment(text, call) or ""
 
 
-def _target_module_file(dataset_dir: Path, target_id: str) -> Path | None:
+def _target_module_file(
+    dataset_dir: Path, target_id: str, python_files: list[Path] | None = None
+) -> Path | None:
     normalized = target_id.replace("\\", "/").replace(".", "/")
     matches: list[Path] = []
-    for path in dataset_dir.rglob("*.py"):
+    for path in python_files if python_files is not None else dataset_dir.rglob("*.py"):
         relative = str(path.relative_to(dataset_dir)).replace("\\", "/")
         module = relative[:-3]
         if module in target_id or module in normalized:
@@ -200,7 +223,12 @@ def _target_module_file(dataset_dir: Path, target_id: str) -> Path | None:
     return max(matches, key=lambda path: len(str(path))) if matches else None
 
 
-def _target_definition(dataset_dir: Path, target_id: str) -> dict[str, Any] | None:
+def _target_definition(
+    dataset_dir: Path,
+    target_id: str,
+    python_files: list[Path] | None = None,
+    parsed_cache: dict[Path, ast.Module | None] | None = None,
+) -> dict[str, Any] | None:
     """Resolve a symbolic target to a unique local class/function definition."""
 
     method_match = re.search(r"\.([A-Za-z_]\w*)\([^)]*\)\.([A-Za-z_]\w*)$", target_id)
@@ -213,18 +241,24 @@ def _target_definition(dataset_dir: Path, target_id: str) -> dict[str, Any] | No
     # a repository-wide search, preferring module-level functions so that a
     # class method with the same name does not shadow a dynamically selected
     # backend implementation.
-    paths = [_target_module_file(dataset_dir, target_id)]
+    paths = [_target_module_file(dataset_dir, target_id, python_files)]
     if paths[0] is None:
-        paths = list(dataset_dir.rglob("*.py"))
+        paths = list(python_files) if python_files is not None else list(dataset_dir.rglob("*.py"))
     parsed: list[tuple[Path, ast.Module]] = []
     for candidate_path in paths:
         if candidate_path is None:
             continue
-        try:
-            text = candidate_path.read_text(encoding="utf-8")
-            parsed.append((candidate_path, ast.parse(text)))
-        except (OSError, UnicodeDecodeError, SyntaxError):
-            continue
+        module = parsed_cache.get(candidate_path) if parsed_cache is not None else None
+        if parsed_cache is None or candidate_path not in parsed_cache:
+            try:
+                text = candidate_path.read_text(encoding="utf-8")
+                module = ast.parse(text)
+            except (OSError, UnicodeDecodeError, SyntaxError):
+                module = None
+            if parsed_cache is not None:
+                parsed_cache[candidate_path] = module
+        if module is not None:
+            parsed.append((candidate_path, module))
 
     matches: list[tuple[Path, ast.FunctionDef | ast.AsyncFunctionDef]] = []
     for path, module in parsed:
@@ -261,6 +295,212 @@ def _target_definition(dataset_dir: Path, target_id: str) -> dict[str, Any] | No
     }
 
 
+class _TargetDefinitionResolver:
+    """Resolve all symbolic targets against one indexed view of the dataset."""
+
+    def __init__(self, dataset_dir: Path, python_files: list[Path]) -> None:
+        self.dataset_dir = dataset_dir
+        self.python_files = python_files
+        self.modules = [
+            (path, str(path.relative_to(dataset_dir)).replace("\\", "/")[:-3])
+            for path in python_files
+        ]
+        self.parsed: dict[Path, ast.Module | None] = {}
+        self.results: dict[str, dict[str, Any] | None] = {}
+        self.module_functions: dict[str, list[tuple[Path, ast.FunctionDef | ast.AsyncFunctionDef]]] | None = None
+        self.class_methods: dict[
+            tuple[str, str], list[tuple[Path, ast.FunctionDef | ast.AsyncFunctionDef]]
+        ] | None = None
+
+    def _parse(self, path: Path) -> ast.Module | None:
+        if path not in self.parsed:
+            try:
+                self.parsed[path] = ast.parse(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, SyntaxError):
+                self.parsed[path] = None
+        return self.parsed[path]
+
+    def _module_path(self, target_id: str) -> Path | None:
+        normalized = target_id.replace("\\", "/").replace(".", "/")
+        matches = [
+            path for path, module in self.modules
+            if module and (module in target_id or module in normalized)
+        ]
+        return max(matches, key=lambda path: len(str(path))) if matches else None
+
+    @staticmethod
+    def _functions_for_module(
+        module: ast.Module, method_name: str, owner_name: str | None
+    ) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+        candidates: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+        if owner_name:
+            for cls in ast.walk(module):
+                if isinstance(cls, ast.ClassDef) and cls.name == owner_name:
+                    candidates.extend(
+                        node
+                        for node in ast.walk(cls)
+                        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == method_name
+                    )
+        if not candidates:
+            candidates = [
+                node for node in module.body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == method_name
+            ]
+        return candidates
+
+    def _build_repository_index(self) -> None:
+        if self.module_functions is not None and self.class_methods is not None:
+            return
+        module_functions: dict[str, list[tuple[Path, ast.FunctionDef | ast.AsyncFunctionDef]]] = {}
+        class_methods: dict[tuple[str, str], list[tuple[Path, ast.FunctionDef | ast.AsyncFunctionDef]]] = {}
+        for path in self.python_files:
+            module = self._parse(path)
+            if module is None:
+                continue
+            for node in module.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    module_functions.setdefault(node.name, []).append((path, node))
+            for cls in ast.walk(module):
+                if not isinstance(cls, ast.ClassDef):
+                    continue
+                for node in ast.walk(cls):
+                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        class_methods.setdefault((cls.name, node.name), []).append((path, node))
+        self.module_functions = module_functions
+        self.class_methods = class_methods
+
+    def _repository_matches(
+        self, method_name: str, owner_name: str | None
+    ) -> list[tuple[Path, ast.FunctionDef | ast.AsyncFunctionDef]]:
+        self._build_repository_index()
+        assert self.module_functions is not None and self.class_methods is not None
+        if not owner_name:
+            return list(self.module_functions.get(method_name, []))
+        class_matches = list(self.class_methods.get((owner_name, method_name), []))
+        class_paths = {path for path, _ in class_matches}
+        module_matches = [
+            (path, function)
+            for path, function in self.module_functions.get(method_name, [])
+            if path not in class_paths
+        ]
+        return [*class_matches, *module_matches]
+
+    def resolve(self, target_id: str) -> dict[str, Any] | None:
+        if target_id in self.results:
+            return self.results[target_id]
+        method_match = re.search(r"\.([A-Za-z_]\w*)\([^)]*\)\.([A-Za-z_]\w*)$", target_id)
+        method_name = method_match.group(2) if method_match else target_id.rsplit(".", 1)[-1]
+        owner_name = method_match.group(1) if method_match else None
+        module_path = self._module_path(target_id)
+        if module_path is None:
+            matches = self._repository_matches(method_name, owner_name)
+        else:
+            module = self._parse(module_path)
+            matches = [
+                (module_path, function)
+                for function in self._functions_for_module(module, method_name, owner_name)
+            ] if module is not None else []
+        if len(matches) != 1:
+            self.results[target_id] = None
+            return None
+        path, function = matches[0]
+        relative = str(path.relative_to(self.dataset_dir)).replace("\\", "/")
+        module_name = relative[:-3].replace("/", ".")
+        result = {
+            "file": relative,
+            "line": int(function.lineno),
+            "function": method_name,
+            "args": [arg.arg for arg in function.args.args],
+            "qualified": f"{module_name}.{method_name}#line_{function.lineno}",
+        }
+        self.results[target_id] = result
+        return result
+
+
+def _anchor_definition(dataset_dir: Path, anchor: dict[str, Any]) -> dict[str, Any] | None:
+    """Resolve an endpoint anchor to one exact local function definition."""
+    relative = str(anchor.get("file") or "").replace("\\", "/")
+    line = int(anchor.get("line") or 0)
+    if not relative or not line:
+        return None
+    path = dataset_dir / relative
+    if not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+        tree = ast.parse(text)
+    except (OSError, UnicodeDecodeError, SyntaxError):
+        return None
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    functions = [
+        node for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and int(node.lineno) == line
+    ]
+    if len(functions) != 1:
+        functions = [
+            node for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and int(node.lineno) <= line <= int(getattr(node, "end_lineno", node.lineno) or node.lineno)
+        ]
+    if len(functions) != 1:
+        return None
+    function = functions[0]
+    owners: list[str] = []
+    parent = parents.get(function)
+    while parent is not None:
+        if isinstance(parent, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            owners.append(parent.name)
+        parent = parents.get(parent)
+    owners.reverse()
+    module = relative[:-3].replace("/", ".") if relative.endswith(".py") else relative.replace("/", ".")
+    identity = ".".join([module, *owners, function.name])
+    positional = [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+    if function.args.vararg:
+        positional.append(function.args.vararg)
+    if function.args.kwarg:
+        positional.append(function.args.kwarg)
+    return {
+        "file": relative,
+        "line": int(function.lineno),
+        # YASA locates the target fclos by its AST function name and source
+        # line.  Keep the owner class in ``qualified``/``owner``; putting it
+        # into this field makes an otherwise exact target unlocatable.
+        "function": function.name,
+        "args": [arg.arg for arg in positional],
+        "qualified": f"{identity}#line_{function.lineno}",
+        "owner": owners[-1] if owners else None,
+    }
+
+
+def _callback_arguments(callsite: str, target: dict[str, Any]) -> list[dict[str, Any]]:
+    """Find direct callback arguments that name the exact endpoint function."""
+    try:
+        expression = ast.parse(callsite, mode="eval").body
+    except (SyntaxError, ValueError, TypeError):
+        return []
+    if not isinstance(expression, ast.Call):
+        return []
+    function_name = str(target.get("function") or "").rsplit(".", 1)[-1]
+    matches: list[dict[str, Any]] = []
+    for index, argument in enumerate(expression.args):
+        name = argument.attr if isinstance(argument, ast.Attribute) else argument.id if isinstance(argument, ast.Name) else None
+        if name == function_name:
+            matches.append({
+                "argument_index": index,
+                "expression": ast.get_source_segment(callsite, argument) or name,
+            })
+    for keyword in expression.keywords:
+        argument = keyword.value
+        name = argument.attr if isinstance(argument, ast.Attribute) else argument.id if isinstance(argument, ast.Name) else None
+        if name == function_name:
+            matches.append({
+                "keyword": keyword.arg,
+                "expression": ast.get_source_segment(callsite, argument) or name,
+            })
+    return matches
+
+
 def _node_location(node: dict[str, Any]) -> tuple[str | None, int, int]:
     func_def = node.get("funcDef") if isinstance(node, dict) else None
     if not isinstance(func_def, dict):
@@ -271,20 +511,20 @@ def _node_location(node: dict[str, Any]) -> tuple[str | None, int, int]:
     return loc.get("sourcefile"), int(start.get("line") or 0), int(end.get("line") or start.get("line") or 0)
 
 
-def _reachable(adjacency: dict[str, list[str]], starts: set[str], targets: set[str]) -> bool:
-    if not starts or not targets:
-        return False
+def _reachable_nodes(adjacency: dict[str, list[str]], starts: set[str]) -> set[str]:
     queue: deque[str] = deque(starts)
     seen = set(starts)
     while queue:
         current = queue.popleft()
-        if current in targets:
-            return True
         for target in adjacency.get(current, []):
             if target not in seen:
                 seen.add(target)
                 queue.append(target)
-    return False
+    return seen
+
+
+def _reachable(adjacency: dict[str, list[str]], starts: set[str], targets: set[str]) -> bool:
+    return bool(starts and targets and _reachable_nodes(adjacency, starts).intersection(targets))
 
 
 def _callgraph_connectivity_candidates(
@@ -306,16 +546,26 @@ def _callgraph_connectivity_candidates(
         return []
     nodes = callgraph.get("nodes", {}) or {}
     edges = [edge for edge in (callgraph.get("edges", {}) or {}).values() if isinstance(edge, dict)]
+    python_files = list(dataset_dir.rglob("*.py"))
+    target_resolver = _TargetDefinitionResolver(dataset_dir, python_files)
     adjacency: dict[str, list[str]] = {}
+    reverse_adjacency: dict[str, list[str]] = {}
     symbolic_ids: set[str] = set()
+    node_locations: dict[tuple[str, int], list[str]] = {}
     for node_id, node in nodes.items():
         if isinstance(node, dict) and _is_symbolic_node(node):
-            symbolic_ids.add(node_id)
+            symbolic_ids.add(str(node_id))
+        file_name, start, _ = _node_location(node if isinstance(node, dict) else {})
+        relative = _relative_dataset_file(dataset_dir, file_name)
+        if relative and start:
+            node_locations.setdefault((relative, start), []).append(str(node_id))
     for edge in edges:
         source = edge.get("sourceNodeId")
         target = edge.get("targetNodeId")
         if source and target:
-            adjacency.setdefault(str(source), []).append(str(target))
+            source_id, target_id = str(source), str(target)
+            adjacency.setdefault(source_id, []).append(target_id)
+            reverse_adjacency.setdefault(target_id, []).append(source_id)
 
     source_anchor = case.get("source") or {}
     sink_anchor = case.get("sink") or {}
@@ -323,6 +573,8 @@ def _callgraph_connectivity_candidates(
     sink_file = str(sink_anchor.get("file") or "")
     source_line = int(source_anchor.get("line") or 0)
     sink_line = int(sink_anchor.get("line") or 0)
+    source_definition = _anchor_definition(dataset_dir, source_anchor)
+    sink_definition = _anchor_definition(dataset_dir, sink_anchor)
     source_nodes: set[str] = set()
     sink_nodes: set[str] = set()
     for node_id, node in nodes.items():
@@ -332,6 +584,8 @@ def _callgraph_connectivity_candidates(
             source_nodes.add(str(node_id))
         if relative == sink_file and start <= sink_line <= max(end, start):
             sink_nodes.add(str(node_id))
+    source_reachable = _reachable_nodes(adjacency, source_nodes)
+    sink_reaching = _reachable_nodes(reverse_adjacency, sink_nodes)
 
     candidates: list[dict[str, Any]] = []
     for edge in edges:
@@ -339,20 +593,41 @@ def _callgraph_connectivity_candidates(
         source_id = str(edge.get("sourceNodeId") or "")
         if target_id not in symbolic_ids or not source_id:
             continue
-        if not _reachable(adjacency, source_nodes, {source_id}):
-            continue
-        target = _target_definition(dataset_dir, target_id)
+        source_rooted = source_id in source_reachable
+        target = target_resolver.resolve(target_id)
+        callback_probe = False
+        callback_definition: dict[str, Any] | None = None
+        callback_endpoint = ""
+        if source_definition or sink_definition:
+            probe_site = edge.get("callSite") or {}
+            if not isinstance(probe_site, dict):
+                probe_site = {}
+            probe_location = probe_site.get("loc") or {}
+            if not isinstance(probe_location, dict):
+                probe_location = {}
+            probe_start = probe_location.get("start") or {}
+            if not isinstance(probe_start, dict):
+                probe_start = {}
+            probe_file = _relative_dataset_file(dataset_dir, probe_location.get("sourcefile"))
+            probe_line = int(probe_start.get("line") or 0)
+            if probe_file and probe_line:
+                probe_expression = _callsite_source(dataset_dir, probe_file, probe_line)
+                for endpoint_name, endpoint_definition in (
+                    ("source", source_definition), ("sink", sink_definition)
+                ):
+                    if endpoint_definition and _callback_arguments(probe_expression, endpoint_definition):
+                        callback_probe = True
+                        callback_definition = endpoint_definition
+                        callback_endpoint = endpoint_name
+                        break
         if not target:
-            continue
-        concrete_node = None
-        for node_id, node in nodes.items():
-            file_name, start, _ = _node_location(node if isinstance(node, dict) else {})
-            relative = _relative_dataset_file(dataset_dir, file_name)
-            if relative == target["file"] and start == target["line"]:
-                concrete_node = str(node_id)
-                break
-        if concrete_node:
-            if not _reachable(adjacency, {concrete_node}, sink_nodes):
+            if not callback_probe:
+                continue
+            target = {key: value for key, value in callback_definition.items() if key not in {"owner"}}
+        concrete_matches = node_locations.get((str(target["file"]), int(target["line"])), [])
+        concrete_node = concrete_matches[0] if concrete_matches else None
+        if concrete_node and not callback_probe:
+            if concrete_node not in sink_reaching:
                 continue
         else:
             # A dynamically selected module/function may not have a node in
@@ -375,6 +650,81 @@ def _callgraph_connectivity_candidates(
             continue
         source_node = nodes.get(source_id) if isinstance(nodes.get(source_id), dict) else {}
         source_full_name = str(source_node.get("fullName") or source_id).lstrip("/")
+
+        # A callback dispatcher can be the only symbolic edge in the graph,
+        # while its real target is present as an explicit argument in the
+        # source callsite.  For example, run_in_executor(None, self.handler,
+        # value) has a real handler argument even when YASA records only the
+        # run_in_executor node.  If that argument is the exact source-side
+        # definition, expose the observed callback edge as CCEC evidence.
+        # This is source evidence only; it does not mutate YASA's graph.
+        if callback_definition:
+            callback_arguments = _callback_arguments(expression, callback_definition)
+            if callback_arguments:
+                caller_function = str((source_node.get("funcDef") or {}).get("name") or source_full_name)
+                for callback in callback_arguments:
+                    callback_text = callback.get("expression") or callback_definition["function"]
+                    callback_guard = (
+                        f"{callback_text} is passed as the callback argument at index "
+                        f"{callback.get('argument_index')}"
+                        if callback.get("argument_index") is not None
+                        else f"{callback_text} is passed as the {callback.get('keyword')} callback argument"
+                    )
+                    target = {
+                        key: value for key, value in callback_definition.items()
+                        if key not in {"owner"}
+                    }
+                    candidate = {
+                        "kind": f"callgraph_explicit_callback_to_{callback_endpoint}_definition",
+                        "boundary_callsite": {
+                            "file": boundary_file,
+                            "line": boundary_line,
+                            "function": caller_function,
+                            "expr": expression,
+                            "callee_symbol": target_id,
+                            "callback_symbol": callback_text,
+                        },
+                        "candidate_definitions": [target],
+                        "suggested_materialized_edges": [{
+                            "from": source_full_name,
+                            "to": target["qualified"],
+                            "at": expression,
+                            "callee_kind": "callback",
+                            "semantic_role": "callback",
+                            "argument_index": callback.get("argument_index"),
+                            "keyword": callback.get("keyword"),
+                            "target": target,
+                            "reason": f"The callback target is an exact local {callback_endpoint}-side function definition.",
+                        }],
+                        "reason": (
+                            "The baseline graph ends at a symbolic dispatcher, but the observed callsite "
+                            "passes the exact source-side function as a callback argument."
+                        ),
+                        "guard_evidence": [
+                            {
+                                "condition": callback_guard,
+                                "derived_from": "local_static_callback_registration",
+                                "evidence": {
+                                    "file": boundary_file,
+                                    "line": boundary_line,
+                                    "code": expression,
+                                },
+                            },
+                            {
+                                "condition": f"callback target matches the {callback_endpoint} endpoint definition",
+                                "derived_from": "local_static_function_definition",
+                                "evidence": {
+                                    "file": callback_definition["file"],
+                                    "line": callback_definition["line"],
+                                    "code": (source_anchor if callback_endpoint == "source" else sink_anchor).get("expr"),
+                                },
+                            },
+                        ],
+                    }
+                    candidates.append(candidate)
+                continue
+        if not source_rooted:
+            continue
         candidate = {
             "kind": "callgraph_symbolic_to_concrete_definition",
             "boundary_callsite": {
@@ -414,7 +764,7 @@ def _endpoint_outer_starts(
         return None
     try:
         path = (dataset_dir / anchor["file"]).resolve()
-        if not _is_relative_to(path, dataset_dir.resolve()) or path.suffix != ".py":
+        if not is_relative_to(path, dataset_dir.resolve()) or path.suffix != ".py":
             return None
         line = int(anchor.get("line") or 0)
         module = ast.parse(path.read_bytes())
@@ -483,7 +833,7 @@ def _staged_endpoint_copy(dataset_dir: Path, filename: str) -> str | None:
         root = dataset_dir.resolve()
         original = (root / path).resolve()
         copy = (root / shorter).resolve()
-        if _is_relative_to(original, root) and _is_relative_to(copy, root):
+        if is_relative_to(original, root) and is_relative_to(copy, root):
             if original.is_file() and copy.is_file() and original.read_bytes() == copy.read_bytes():
                 return str(shorter)
     except (OSError, RuntimeError, ValueError):
@@ -682,20 +1032,26 @@ def build_evidence_gate_report(
     baseline["partial_findings"] = False
     dataset_file = _resolve_case_file(case_dir, case.get("dataset_dir"))
     baseline_trace = None
-    if baseline["complete_taint_path_found"] and dataset_file and dataset_file.is_dir():
+    if baseline["complete_taint_path_found"]:
         sarif_path = baseline_path.parent / "report.sarif"
-        if sarif_path.is_file():
+        if sarif_path.is_file() and dataset_file and dataset_file.is_dir():
             baseline_trace = validate_finding_trace(
                 sarif_path, dataset_file,
                 expected_source=case.get("source"), expected_sink=case.get("sink"),
             )
-            if not baseline_trace.get("accepted"):
-                baseline["complete_taint_path_found"] = False
-                baseline["endpoint_rule_mismatch"] = True
+        baseline["complete_taint_path_found"] = bool(baseline_trace and baseline_trace.get("accepted"))
+        baseline["partial_findings"] = not baseline["complete_taint_path_found"]
+        baseline["trace_validation_failed"] = not baseline["complete_taint_path_found"]
     evidence_file = evidence_path or _resolve_case_file(case_dir, "evidence/evidence_pack.json")
     evidence = load_json(evidence_file) if evidence_file and evidence_file.exists() else None
+    static_graph = (evidence or {}).get("static_dataflow_graph") or {}
     cg_file = callgraph_path or _resolve_case_file(case_dir, case.get("callgraph"))
     callgraph_summary = summarize_callgraph(cg_file)
+    boundary_diagnostics = inspect_call_boundaries(dataset_file, cg_file, case.get("source") or {}, case.get("sink") or {})
+    from .dependency_evidence import inspect_dependency_sources
+    dependency_evidence = inspect_dependency_sources(
+        dataset_file, boundary_diagnostics, [Path(p) for p in case.get("dependency_source_dirs") or []],
+    ) if dataset_file else {"available": False, "packages": []}
     matched_starts: dict[str, set[int]] = {"source": set(), "sink": set()}
     corridor = _callgraph_corridor(case, dataset_file, cg_file, matched_starts=matched_starts)
     frontier = _source_frontier(evidence, callgraph_summary)
@@ -722,7 +1078,14 @@ def build_evidence_gate_report(
     # unrelated project-wide candidates.  This is analyzer-derived evidence,
     # not a hidden benchmark label.
     if evidence_file and evidence_file.exists() and evidence is not None:
+        evidence.setdefault("baseline_status", {}).update({
+            "complete_taint_path_found": baseline["complete_taint_path_found"],
+            "partial_findings": baseline["partial_findings"],
+            "trace_validation_failed": baseline.get("trace_validation_failed", False),
+        })
         evidence["callgraph_corridor"] = corridor
+        evidence["call_boundary_diagnostics"] = boundary_diagnostics
+        evidence["dependency_source_evidence"] = dependency_evidence
         evidence_file.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     negatives = _negative_evidence(evidence)
     symbolic_present = callgraph_summary.get("dangling_edge_count", 0) > 0
@@ -752,10 +1115,25 @@ def build_evidence_gate_report(
             "callgraph": callgraph_summary,
         },
         "callgraph_corridor": corridor,
+        "call_boundary_diagnostics": boundary_diagnostics,
+        "dependency_source_evidence": dependency_evidence,
+        # This is a configured test input, not an observation that the probe ran.
+        "configured_runtime_probe": _safe_runtime_invocation(case.get("runtime_probe_invocation")),
         "unmapped_local_endpoint": _unmapped_local_endpoint(
             corridor, evidence, dataset_file, case, matched_starts,
         ),
         "local_structure_evidence": local,
+        "static_dataflow_graph": {
+            "path_found": bool(static_graph.get("path_found")),
+            "path_edge_count": len(static_graph.get("path_edges") or []),
+            "source_node": static_graph.get("source_node"),
+            "sink_node": static_graph.get("sink_node"),
+            # Diagnosis needs the exact source-located path edges to join an
+            # accepted/runtime-applied CCEC dispatch to the same taint path.
+            # The full candidate graph is intentionally not copied here.
+            "path_edges": static_graph.get("path_edges") or [],
+            "reviewed_ccec_dispatches": static_graph.get("reviewed_ccec_dispatches") or [],
+        },
         "negative_evidence": negatives,
         "explosion_risk": risk,
         "decision_reason": reasons,

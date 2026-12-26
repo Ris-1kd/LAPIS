@@ -10,6 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from .prompt import _static_ccec_evidence
+from .python_binding import call_identity, definition_identity, matching_calls, module_identity
+from .path_compat import ast_unparse
+from .ccec_execution import source_call_index, check_engine_boundary, check_callback_arguments
 
 
 CCEC_REQUIRED_SAMPLES = {
@@ -268,12 +271,19 @@ def _evidence_pack_candidates(evidence: dict[str, Any]) -> list[dict[str, Any]]:
         boundary = candidate.get("boundary_callsite") or {}
         for edge_index, suggested in enumerate(candidate.get("suggested_materialized_edges") or []):
             callsite = suggested.get("at") or boundary.get("expr")
+            engine_callsite_expr = str(suggested.get("engine_callsite_expr") or "").strip()
             target = suggested.get("target") or {}
             caller = suggested.get("from") or boundary.get("function")
             callee = suggested.get("to")
             if not caller or not callsite or not callee or not target:
                 continue
-            condition = f"receiver call {callsite} resolves to same-name sink-reaching definition"
+            framework_dispatch = suggested.get("framework_dispatch") or candidate.get("framework_dispatch")
+            condition = (
+                f"the exact Pydantic field_validator registration dispatches model field "
+                f"{framework_dispatch.get('field')} to the sink-reaching validator"
+                if isinstance(framework_dispatch, dict)
+                else f"receiver call {callsite} resolves to same-name sink-reaching definition"
+            )
             evidence_record = {
                 "file": boundary.get("file"),
                 "line": boundary.get("line"),
@@ -284,24 +294,43 @@ def _evidence_pack_candidates(evidence: dict[str, Any]) -> list[dict[str, Any]]:
             # evidence pack so generated and deterministic contracts use the
             # same wire format: file.py:line:function:expression.
             boundary_location = boundary.get("file") and boundary.get("line")
+            boundary_expr = engine_callsite_expr or callsite
             canonical_boundary = (
-                f"{boundary.get('file')}:{boundary.get('line')}:{boundary.get('function')}:{boundary.get('expr')}"
+                f"{boundary.get('file')}:{boundary.get('line')}:{boundary.get('function')}:{boundary_expr}"
                 if boundary_location and boundary.get("function")
                 else callsite
             )
+            suggested_kind = suggested.get("callee_kind") or "real_function"
+            # ``callback`` describes how the call is reached; it is not an
+            # engine target kind.  Keep the semantic role while putting the
+            # concrete function on the wire in the form YASA accepts.
+            semantic_role = suggested.get("semantic_role")
+            if suggested_kind == "callback":
+                suggested_kind = "real_function"
+                semantic_role = "callback"
             candidates.append({
                 "edge_id": f"auto_scoped_{candidate_index}_{edge_index}",
                 "caller": caller,
                 "callsite": callsite,
                 "boundary_callsite": canonical_boundary,
+                **({"source_callsite_expr": callsite, "engine_callsite_expr": engine_callsite_expr}
+                   if engine_callsite_expr else {}),
                 "callee": callee,
-                "callee_kind": suggested.get("callee_kind") or "real_function",
+                "callee_kind": suggested_kind,
+                **({"semantic_role": semantic_role} if semantic_role else {}),
+                **({"argument_index": suggested.get("argument_index")} if suggested.get("argument_index") is not None else {}),
+                **({"keyword": suggested.get("keyword")} if suggested.get("keyword") else {}),
                 "target": target,
+                **({"framework_dispatch": framework_dispatch} if isinstance(framework_dispatch, dict) else {}),
                 "confidence": 0.8,
                 "guards": [condition],
                 "guard_evidence": [{
                     "condition": condition,
-                    "derived_from": "scoped_ast_sink_reachability",
+                    "derived_from": (
+                        "pydantic_field_validator_registration"
+                        if isinstance(framework_dispatch, dict)
+                        else "scoped_ast_sink_reachability"
+                    ),
                     "evidence": evidence_record,
                 }],
                 "evidence": [candidate.get("reason") or suggested.get("reason") or condition],
@@ -314,225 +343,198 @@ def _evidence_pack_candidates(evidence: dict[str, Any]) -> list[dict[str, Any]]:
     return candidates
 
 
-def normalize_ccec_callsites(response: dict[str, Any], evidence: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Canonicalize LLM callsites before structural validation/consumption.
+def normalize_ccec_callsites(response: dict[str, Any], evidence: dict[str, Any] | None = None,
+                             *, dataset_root: Path | None = None) -> dict[str, Any]:
+    """Repair location drift only; never substitute a different semantic target.
 
-    CCEC's runtime matcher needs ``file:line:function:expression``.  LLMs
-    commonly return only ``file:line expression`` or the expression itself.
-    Resolve those abbreviated forms against the evidence pack; never invent a
-    location when no evidence record matches.
+    Source ASTs must uniquely identify the call expression within its caller.
+    Target parameters, receiver assumptions and guard evidence are preserved for
+    validation/review, rather than silently reused for another definition.
     """
     edges = response.get("candidate_edges")
     if not isinstance(edges, list) or not isinstance(evidence, dict):
         return response
-    raw = ((evidence.get("local_structure_evidence") or {}).get("connectivity_candidates") or [])
-    records: list[dict[str, Any]] = []
-    for candidate in raw:
-        boundary = candidate.get("boundary_callsite") or {}
-        if not isinstance(boundary, dict):
-            continue
-        for suggested in candidate.get("suggested_materialized_edges") or []:
-            target = suggested.get("target") or {}
-            records.append({
-                "file": str(boundary.get("file") or ""),
-                "line": int(boundary.get("line") or 0),
-                "function": str(boundary.get("function") or ""),
-                "expr": str(boundary.get("expr") or suggested.get("at") or ""),
-                "target_file": str(target.get("file") or ""),
-                "target_line": int(target.get("line") or 0),
-                "callee_kind": str(suggested.get("callee_kind") or ""),
-            })
-
-    # Some otherwise well-evidenced LLM edges contain only an expression
-    # callsite (for example ``array_callback()``) while the contract effect
-    # still records the observed ``file:line``.  Recover the canonical
-    # boundary from that observed source line instead of rejecting the edge
-    # as locationless.  This remains evidence-only because the line must
-    # parse to an actual call in the staged dataset.
-    source_path = str(((evidence.get("source") or {}).get("path") or ""))
-    sink_path = str(((evidence.get("sink") or {}).get("path") or ""))
-    dataset_root: Path | None = None
-    for anchor_path in (source_path, sink_path):
-        if anchor_path:
-            candidate_root = Path(anchor_path).parent
-            # Evidence anchors may live in ``poc/`` or in a package module
-            # (for example ``mistraldashboard/workbooks/forms.py``). Walk up
-            # to the staged dataset root instead of assuming the source file
-            # is directly below ``poc``; otherwise a valid evidence line such
-            # as ``mistralclient/api/v2/actions.py:104`` cannot be reopened for
-            # canonical callsite recovery.
-            for parent in (candidate_root, *candidate_root.parents):
-                if parent.name in {"dataset-input", "dataset"}:
-                    candidate_root = parent
-                    break
-            dataset_root = candidate_root
+    for anchor in (evidence.get("source"), evidence.get("sink")):
+        if dataset_root is not None:
             break
-
-    def observed_callsite(location: str) -> str | None:
-        match = re.search(r"(?P<file>[^:\s]+\.py):(?P<line>\d+)", str(location or ""))
-        if not match or dataset_root is None:
-            return None
-        file_name = match.group("file")
-        call_file = Path(file_name)
-        if not call_file.is_absolute():
-            call_file = dataset_root / file_name
-        if not call_file.exists():
-            return None
-        try:
-            source_text = call_file.read_text(encoding="utf-8", errors="ignore")
-            tree = ast.parse(source_text)
-        except (OSError, SyntaxError, UnicodeDecodeError):
-            return None
-        line = int(match.group("line"))
-        found: list[tuple[int, str, str]] = []
-
-        class CallVisitor(ast.NodeVisitor):
-            def __init__(self) -> None:
-                self.functions: list[str] = []
-
-            def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-                self.functions.append(node.name)
-                self.generic_visit(node)
-                self.functions.pop()
-
-            visit_AsyncFunctionDef = visit_FunctionDef
-
-            def visit_Call(self, node: ast.Call) -> None:
-                if node.lineno == line:
-                    expr = ast.get_source_segment(source_text, node) or ""
-                    width = int(getattr(node, "end_col_offset", 0) or 0) - int(getattr(node, "col_offset", 0) or 0)
-                    found.append((width, self.functions[-1] if self.functions else "", expr))
-                self.generic_visit(node)
-
-        CallVisitor().visit(tree)
-        if not found:
-            return None
-        _, function, expr = max(found, key=lambda item: item[0])
-        try:
-            relative_file = str(call_file.resolve().relative_to(dataset_root.resolve())).replace("\\", "/")
-        except ValueError:
-            relative_file = file_name.replace("\\", "/")
-        return f"{relative_file}:{line}:{function}:{expr}"
-
-    def compact(value: Any) -> str:
-        return re.sub(r"\s+", "", str(value or ""))
-
+        path = (anchor or {}).get("path")
+        if path:
+            relative = Path(str((anchor or {}).get("file") or ""))
+            absolute = Path(path)
+            if relative.parts and not relative.is_absolute() and ".." not in relative.parts and absolute.parts[-len(relative.parts):] == relative.parts:
+                dataset_root = absolute.parents[len(relative.parts) - 1]
+                break
+            parent = Path(path).parent
+            dataset_root = next((p for p in (parent, *parent.parents)
+                                 if p.name in {"dataset", "dataset-input"}), parent)
+            break
+    if dataset_root is None:
+        raw_candidates = ((evidence.get("local_structure_evidence") or {}).get("connectivity_candidates") or [])
+        for edge in edges:
+            if not isinstance(edge, dict):
+                continue
+            expression = str(edge.get("source_callsite_expr") or edge.get("callsite") or "").strip()
+            matches = [
+                item.get("boundary_callsite") or {}
+                for item in raw_candidates
+                if str(((item.get("boundary_callsite") or {}).get("expr") or "")).strip() == expression
+                and (item.get("boundary_callsite") or {}).get("file")
+                and int((item.get("boundary_callsite") or {}).get("line") or 0) > 0
+            ]
+            if len(matches) == 1:
+                observed = matches[0]
+                edge["boundary_callsite"] = (
+                    f"{observed['file']}:{int(observed['line'])}:{observed.get('function') or 'call'}:{expression}"
+                )
+                edge["callsite"] = expression
+                edge["ccec_location_source"] = "exact_evidence_expression"
+        return response
+    raw = ((evidence.get("local_structure_evidence") or {}).get("connectivity_candidates") or [])
     for edge in edges:
         if not isinstance(edge, dict):
             continue
-        target = edge.get("target") if isinstance(edge.get("target"), dict) else {}
-        target_file = str(target.get("file") or "")
-        target_line = int(target.get("line") or 0)
-        callsite = str(edge.get("callsite") or edge.get("boundary_callsite") or "")
-        boundary_text = str(edge.get("boundary_callsite") or callsite)
-        caller = str(edge.get("caller") or "")
-        boundary_match = re.search(r"(?P<file>[^:\s]+\.py):(?P<line>\d+)", boundary_text)
-        if boundary_match and target_file:
-            source_file = _resolve_ccec_file(dataset_root, boundary_match.group("file")) if dataset_root else None
-            target_path = _resolve_ccec_file(dataset_root, target_file) if dataset_root else None
-            if source_file and target_path:
-                try:
-                    tree = ast.parse(source_file.read_text(encoding="utf-8", errors="ignore"))
-                    imported = _import_alias_map(source_file, dataset_root)
-                    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and node.lineno == int(boundary_match.group("line"))]
-                    if calls and isinstance(calls[0].func, ast.Name) and calls[0].func.id in imported:
-                        target_module = _module_hint(str(target_path.resolve().relative_to(dataset_root.resolve())).replace("\\", "/"))
-                        if not imported[calls[0].func.id].startswith(target_module + "."):
-                            edge["_drop_from_contract"] = True
-                            response.setdefault("normalization_rejections", []).append({"edge_id": edge.get("edge_id"), "reason": "imported_callee_target_mismatch"})
-                            continue
-                except (OSError, SyntaxError, ValueError):
-                    pass
-
-        # Correct an evidence-backed line drift before validation.  DeepSeek
-        # sometimes selects the right module/function but copies the callsite
-        # line (e.g. ``validate`` line 103) instead of the definition line
-        # exposed by the connectivity candidate (line 98).  Match by the
-        # explicit target file/function and replace the complete target/callee
-        # from the observed suggestion; never invent a new definition.
-        target_function = str(target.get("function") or "")
-        target_file_hint = str(target.get("file") or "")
-        target_repairs = []
-        for candidate in raw:
-            for suggested in candidate.get("suggested_materialized_edges") or []:
-                suggested_target = suggested.get("target") or {}
-                if (
-                    target_file_hint
-                    and target_function
-                    and str(suggested_target.get("file") or "") == target_file_hint
-                    and str(suggested_target.get("function") or "") == target_function
-                ):
-                    target_repairs.append((suggested, suggested_target))
-        if len(target_repairs) == 1:
-            suggested, suggested_target = target_repairs[0]
-            edge["target"] = dict(suggested_target)
-            edge["callee"] = str(suggested.get("to") or edge.get("callee") or "")
-            # The same evidence record also carries the real caller boundary.
-            # Correct a model that copied the enclosing definition line
-            # (api.py:262) instead of the observed helper call line (api.py:268).
+        engine_callsite_expr = str(edge.get("engine_callsite_expr") or "").strip()
+        source_callsite_expr = str(edge.get("source_callsite_expr") or "").strip()
+        # Models may split location and expression across these two fields.
+        # Read both without assigning either field semantic precedence.
+        locations = []
+        expressions = {}
+        for value_index, value in enumerate((edge.get("boundary_callsite"), edge.get("callsite"))):
+            expr = ""
+            if isinstance(value, dict):
+                if value.get("file") and isinstance(value.get("line"), int) and value["line"] > 0:
+                    locations.append((str(value["file"]), value["line"], str(value.get("function") or "")))
+                expr = source_callsite_expr or str(value.get("expr") or "")
+            elif isinstance(value, str):
+                loc = re.fullmatch(r"(?P<file>.+?\.py):(?P<line>\d+)(?::(?P<tail>.*))?", value.strip(), re.DOTALL)
+                if loc:
+                    tail = loc.group("tail") or ""
+                    function = ""
+                    boundary_expr = ""
+                    if tail and not tail.isdigit():
+                        function, separator, boundary_expr = tail.partition(":")
+                        if not separator:
+                            boundary_expr = ""
+                    locations.append((loc.group("file"), int(loc.group("line")), function))
+                    expr = source_callsite_expr or boundary_expr
+                else:
+                    expr = source_callsite_expr or value
+            if engine_callsite_expr and value_index == 0:
+                # The boundary form uses YASA's UAST spelling (for example,
+                # ``Message(with(m))``). ``callsite`` and source_callsite_expr
+                # retain the exact Python source expression for Core checks.
+                expr = source_callsite_expr or str(edge.get("callsite") or "")
+            try:
+                parsed = ast.parse(expr.strip(), mode="eval").body
+                if isinstance(parsed, ast.Call):
+                    expressions[ast.dump(parsed)] = expr.strip()
+            except SyntaxError:
+                pass
+        if len(expressions) > 1 or len({(f, n) for f, n, _ in locations}) > 1:
+            edge["ccec_location_source"] = "unresolved"
+            edge["_drop_from_contract"] = True
+            response.setdefault("normalization_rejections", []).append({
+                "edge_id": edge.get("edge_id"), "reason": "conflicting_callsite_fields",
+                "rejected_edge": json.loads(json.dumps(edge)),
+            })
+            continue
+        expression = next(iter(expressions.values()), None)
+        if not locations:
+            # Evidence may locate an expression, but target proximity is not
+            # evidence for the caller. Match the complete expression.
             for candidate in raw:
-                if suggested not in (candidate.get("suggested_materialized_edges") or []):
-                    continue
-                boundary = candidate.get("boundary_callsite") or {}
-                if boundary.get("file") and boundary.get("line"):
-                    edge["boundary_callsite"] = (
-                        f"{boundary['file']}:{int(boundary['line'])}:"
-                        f"{boundary.get('function') or ''}:{boundary.get('expr') or suggested.get('at') or ''}"
-                    )
-                    edge["callsite"] = str(boundary.get("expr") or suggested.get("at") or edge.get("callsite") or "")
-                    edge["ccec_location_source"] = "evidence_pack"
-                break
+                observed = candidate.get("boundary_callsite") or {}
+                if expression and observed.get("expr") == expression:
+                    locations.append((str(observed.get("file") or ""), int(observed.get("line") or 0), str(observed.get("function") or "")))
             for effect in (edge.get("contract") or {}).get("effects") or []:
-                if isinstance(effect, dict) and effect.get("kind") == "add_call_edge":
-                    effect["to"] = edge["callee"]
-            target = edge["target"]
-            target_file = str(target.get("file") or "")
-            target_line = int(target.get("line") or 0)
-        location_match = re.search(r"(?P<file>[^:\s]+\.py):(?P<line>\d+)", boundary_text)
-        call_file = location_match.group("file") if location_match else ""
-        call_line = int(location_match.group("line")) if location_match else 0
-        matches = [
-            item for item in records
-            if target_file and target_line and item["target_file"] == target_file and item["target_line"] == target_line
-        ]
-        if len(matches) > 1 and call_file and call_line:
-            matches = [item for item in matches if item["file"] == call_file and item["line"] == call_line]
-        if not matches:
-            matches = [item for item in records if compact(item["expr"]) and compact(item["expr"]) in compact(callsite)]
-        if not matches and "." in caller:
-            fn = caller.rsplit(".", 1)[-1]
-            matches = [item for item in records if item["function"] == fn and compact(item["expr"]) in compact(callsite)]
+                at = re.search(r"([^:\s]+\.py):(\d+)", str(effect.get("at") or ""))
+                if at:
+                    locations.append((at.group(1), int(at.group(2)), ""))
+        matches = {}
+        for file_name, line, function in set(locations):
+            source = _resolve_ccec_file(dataset_root, file_name)
+            if source is None:
+                continue
+            try:
+                text = source.read_text(encoding="utf-8")
+                tree = ast.parse(text)
+            except (OSError, UnicodeError, SyntaxError):
+                continue
+            function = function or str(edge.get("caller") or "")
+            calls = matching_calls(tree, line, expression or "", function)
+            if not calls and expression and function:
+                calls = matching_calls(tree, 0, expression, function)
+            if len(calls) != 1:
+                continue
+            node = calls[0]
+            parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+            owner = parents.get(node)
+            while owner is not None and not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                owner = parents.get(owner)
+            if owner is None:
+                continue
+            relative = str(source.resolve().relative_to(dataset_root.resolve())).replace("\\", "/")
+            if function and "." in function:
+                owner_identity = definition_identity(tree, owner, relative)
+                requested_owner = function[4:] if function.startswith("src.") else function
+                if owner_identity != requested_owner and not owner_identity.endswith("." + requested_owner):
+                    continue
+            expr = ast.get_source_segment(text, node) or ""
+            canonical = f"{relative}:{node.lineno}:{owner.name}:{expr}"
+            matches[canonical] = expr
         if len(matches) == 1:
-            item = matches[0]
-            edge["boundary_callsite"] = f"{item['file']}:{item['line']}:{item['function']}:{item['expr']}"
-            edge.setdefault("callsite", item["expr"])
-            # Preserve the evidence-derived consumer mode. LLMs often label a
-            # concrete module call as rebound_function; that bypasses the
-            # materialized fclos consumer even when target.file/line/function
-            # is correct.
-            if item.get("callee_kind") in {"real_function", "materialized_factory_method", "rebound_function"}:
-                edge["callee_kind"] = item["callee_kind"]
-            edge["ccec_location_source"] = "evidence_pack"
-        elif not re.search(r"[^:\s]+\.py:\d+:[^:]+:", str(edge.get("boundary_callsite") or "")):
-            effects = ((edge.get("contract") or {}).get("effects") or [])
-            locations = [boundary_text]
-            locations.extend(item.get("at") for item in effects if isinstance(item, dict) and item.get("at"))
-            locations.extend(
-                item.get("evidence", {}).get("file", "") + ":" + str(item.get("evidence", {}).get("line", ""))
-                for item in edge.get("guard_evidence", [])
-                if isinstance(item, dict) and isinstance(item.get("evidence"), dict) and item.get("evidence", {}).get("file")
-            )
-            canonical = None
-            for location in locations:
-                canonical = observed_callsite(location)
-                if canonical:
-                    break
-            if canonical:
+            canonical, expr = next(iter(matches.items()))
+            if engine_callsite_expr:
+                location_match = re.match(r"^(.*\.py):(\d+):([^:]+):", canonical)
+                edge["boundary_callsite"] = (
+                    f"{location_match.group(1)}:{location_match.group(2)}:{location_match.group(3)}:{engine_callsite_expr}"
+                    if location_match else canonical
+                )
+                edge["source_callsite_expr"] = expr
+            else:
                 edge["boundary_callsite"] = canonical
-                edge.setdefault("callsite", canonical.split(":", 3)[-1])
-                edge["ccec_location_source"] = "contract_evidence"
+            edge["callsite"] = expr
+            edge["ccec_location_source"] = "unique_source_ast"
         else:
             edge["ccec_location_source"] = "unresolved"
+            if len(matches) > 1:
+                edge["_drop_from_contract"] = True
+                response.setdefault("normalization_rejections", []).append({
+                    "edge_id": edge.get("edge_id"), "reason": "ambiguous_callsite",
+                })
+        target = edge.get("target") or {}
+        target_file = _resolve_ccec_file(dataset_root, str(target.get("file") or ""))
+        if target_file is None or not target.get("function"):
+            continue
+        try:
+            tree = ast.parse(target_file.read_text(encoding="utf-8"))
+            relative = str(target_file.resolve().relative_to(dataset_root.resolve())).replace("\\", "/")
+            requested = str(target["function"]).replace("::", ".")
+            definitions = [node for node in ast.walk(tree)
+                           if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                           and (definition_identity(tree, node, relative) == requested
+                                or definition_identity(tree, node, relative).endswith("." + requested))
+                           and node.name == requested.rsplit(".", 1)[-1]]
+            # Multiple same-name methods are ambiguous even if one reaches a sink.
+            if len(definitions) != 1:
+                continue
+            node = definitions[0]
+            old_line = int(target.get("line") or 0)
+            if node.lineno == old_line:
+                continue
+            callee = str(edge.get("callee") or "")
+            identity = definition_identity(tree, node, relative)
+            callee_identity = callee.split("#line_", 1)[0]
+            normalized_callee_identity = callee_identity[4:] if callee_identity.startswith("src.") else callee_identity
+            if normalized_callee_identity != identity:
+                continue
+            target["line"] = node.lineno
+            edge["callee"] = f"{callee_identity}#line_{node.lineno}"
+            for effect in (edge.get("contract") or {}).get("effects") or []:
+                if effect.get("kind") == "add_call_edge" and effect.get("to") == callee:
+                    effect["to"] = edge["callee"]
+        except (OSError, UnicodeError, SyntaxError, ValueError):
+            continue
     return response
 
 
@@ -627,8 +629,15 @@ def build_ccec_candidates(
         raise ValueError(f"unknown CCEC generation strategy: {strategy}")
     evidence = _static_ccec_evidence(case)
     static_candidates = _static_candidates(case)
+    local_reviews = []
     if evidence_path and evidence_path.exists():
-        static_candidates = _evidence_pack_candidates(load_json(evidence_path)) or static_candidates
+        pack = load_json(evidence_path)
+        local_reviews = (pack.get("call_boundary_diagnostics") or {}).get("local_ccec_review_requests") or []
+        static_candidates = _evidence_pack_candidates(pack) or static_candidates
+    if local_reviews:
+        # A request for receiver/callback review is not a ready-made edge.
+        # Do not substitute sink-reaching same-name candidates for it.
+        static_candidates = []
     classification = _classify_ccec(evidence, static_candidates, top_k)
     candidates = static_candidates[: classification["recommended_top_k"] or top_k]
     for edge in candidates:
@@ -642,7 +651,8 @@ def build_ccec_candidates(
         "candidate_gap_type": "connectivity_gap",
         "ccec_mode": classification["mode"],
         "mode_profile": classification["profile"],
-        "llm_required": classification["llm_required"],
+        "llm_required": bool(local_reviews) or classification["llm_required"],
+        "local_review_request_count": len(local_reviews),
         "generation_strategy": strategy,
         "routing_strategy": classification["generation_strategy"],
         "static_candidate_count": len(static_candidates),
@@ -708,6 +718,10 @@ def _resolve_ccec_file(root: Path, file_name: str) -> Path | None:
 def _callsite_expression(edge: dict[str, Any]) -> str:
     """Return the source expression from either CCEC boundary encoding."""
 
+    source_expression = str(edge.get("source_callsite_expr") or "").strip()
+    if source_expression:
+        return source_expression
+
     boundary = edge.get("boundary_callsite")
     if isinstance(boundary, dict):
         expression = boundary.get("expr")
@@ -751,7 +765,7 @@ def _callsite_callee_symbol(edge: dict[str, Any]) -> str | None:
     if not isinstance(node, ast.Call):
         return None
     try:
-        return ast.unparse(node.func)
+        return ast_unparse(node.func)
     except (AttributeError, TypeError):
         return None
 
@@ -810,23 +824,26 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
     call_file = _resolve_ccec_file(dataset_root, match.group("file"))
     call_line = int(match.group("line"))
     callsite_ok = False
-    call_text_match = re.search(r"\.py:\d+:[^:]+:(.+)$", callsite) or re.search(
-        r"\.py:\d+(?::[^\s]+)?\s+(.+)$", callsite
-    )
+    observed_call = None
+    call_ast = None
+    canonical = re.search(r"\.py:\d+:([^:]+):(.+)$", callsite, re.DOTALL)
     if call_file:
-        lines = call_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-        if 1 <= call_line <= len(lines):
-            callsite_ok = True
-            if call_text_match:
-                expected = re.sub(r"\s+", "", call_text_match.group(1))
-                nearby = re.sub(r"\s+", "", " ".join(lines[call_line - 1 : min(len(lines), call_line + 2)]))
-                first_expr = re.sub(r"\s+", "", call_text_match.group(1).splitlines()[0])
-                callsite_ok = not expected or expected in nearby or first_expr in nearby or nearby in expected
+        try:
+            call_ast = ast.parse(call_file.read_text(encoding="utf-8", errors="ignore"))
+            matched = matching_calls(call_ast, call_line, _callsite_expression(edge),
+                                     canonical.group(1) if canonical else "")
+            if len(matched) == 1:
+                observed_call = matched[0]
+                callsite_ok = True
+        except (OSError, SyntaxError):
+            pass
     target = edge.get("target") if isinstance(edge.get("target"), dict) else {}
     target_file = _resolve_ccec_file(dataset_root, str(target.get("file") or ""))
     target_line = int(target.get("line") or 0)
     function = str(target.get("function") or "")
     target_ok = False
+    target_identity = None
+    target_args_ok = True
     if target_file and target_line > 0:
         try:
             target_ast = ast.parse(target_file.read_text(encoding="utf-8", errors="ignore"))
@@ -857,8 +874,14 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
                 # when a contract uses the file path as the module identity.
                 if requested_parts == qualified or requested_parts == [node.name]:
                     target_ok = True
+                    target_identity = definition_identity(target_ast, node, str(target_file.resolve().relative_to(dataset_root.resolve())))
+                    declared_args = target.get("args")
+                    actual_args = [arg.arg for arg in [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]]
+                    actual_args += [arg.arg for arg in (node.args.vararg, node.args.kwarg) if arg]
+                    if declared_args is not None:
+                        target_args_ok = declared_args == actual_args
                     break
-        except (OSError, SyntaxError, UnicodeDecodeError):
+        except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
             target_ok = False
     # The declared callee and concrete target must identify the same
     # definition.  Previously an edge could declare an encrypted.py callee
@@ -872,6 +895,10 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         callee_prefix = callee_text.split("#line_", 1)[0].rstrip(".")
         target_rel = str(target_file.resolve().relative_to(dataset_root.resolve())).replace("\\", "/")
         target_module = _module_hint(target_rel)
+        # The evidence collector uses Python import identity (without a src
+        # layout prefix), whereas legacy contracts use the physical module
+        # path. Both aliases must come from this verified file/definition.
+        target_modules = {target_module, module_identity(target_rel)}
         expected_identity = f"{target_module}.{function}"
         # A factory may define the materialized target as a nested function
         # (for example ``_make_method.__array__``).  The module-only identity
@@ -879,7 +906,7 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         # preserved when checking the declared callee.  Resolve the enclosing
         # function chain at the target line and accept only those identities;
         # do not fall back to arbitrary same-name functions in the module.
-        nested_identities = {expected_identity}
+        nested_identities = {f"{module}.{function}" for module in target_modules}
         try:
             target_ast = ast.parse(target_file.read_text(encoding="utf-8", errors="ignore"))
             enclosing: list[tuple[int, int, str]] = []
@@ -893,11 +920,12 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
                 names = [item[2] for item in enclosing]
                 for start in range(len(names)):
                     nested_name = ".".join(names[start:])
-                    nested_identities.add(f"{target_module}.{nested_name}")
+                    nested_identities.update(f"{module}.{nested_name}" for module in target_modules)
         except (OSError, SyntaxError, ValueError):
             pass
-        callee_target_ok = callee_prefix in nested_identities or any(
-            callee_prefix.endswith(f".{identity}") for identity in nested_identities
+        callee_target_ok = (
+            callee_prefix in nested_identities
+            and callee_text.endswith(f"#line_{target_line}")
         )
         effects = ((edge.get("contract") or {}).get("effects") or [])
         add_edges = [item for item in effects if isinstance(item, dict) and item.get("kind") == "add_call_edge"]
@@ -908,21 +936,15 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
                 for item in add_edges
             )
     stdlib_ok, callee_symbol = _stdlib_target_consistency(edge, target_file, dataset_root)
-    import_target_ok = True
-    if call_file and target_file and call_line:
+    import_target_ok = None
+    resolved_call_identity = None
+    if call_file and target_file and observed_call is not None and target_identity:
         try:
-            call_ast = ast.parse(call_file.read_text(encoding="utf-8", errors="ignore"))
-            aliases = _import_alias_map(call_file, dataset_root)
-            calls = [node for node in ast.walk(call_ast) if isinstance(node, ast.Call) and node.lineno == call_line]
-            if calls:
-                func = calls[0].func
-                if isinstance(func, ast.Name) and func.id in aliases:
-                    imported = aliases[func.id]
-                    target_module = _module_hint(str(target_file.resolve().relative_to(dataset_root.resolve())).replace("\\", "/"))
-                    import_target_ok = imported == target_module or imported.startswith(target_module + ".")
+            resolved_call_identity = call_identity(call_ast, observed_call, str(call_file.resolve().relative_to(dataset_root.resolve())))
+            if resolved_call_identity is not None:
+                import_target_ok = resolved_call_identity == target_identity
         except (OSError, SyntaxError, ValueError):
             pass
-    all_ok = callsite_ok and target_ok and stdlib_ok and callee_target_ok and effect_target_ok and import_target_ok
     reason = "ok"
     if not callsite_ok or not target_ok:
         reason = "definition_or_callsite_not_found"
@@ -932,8 +954,10 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         reason = "callee_target_mismatch"
     elif not effect_target_ok:
         reason = "contract_effect_target_mismatch"
-    elif not import_target_ok:
+    elif import_target_ok is False:
         reason = "imported_callee_target_mismatch"
+    elif not target_args_ok:
+        reason = "target_signature_mismatch"
     return {
         "available": True,
         "callsite": callsite_ok,
@@ -942,15 +966,73 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         "contract_effect_target_consistent": effect_target_ok,
         "stdlib_callee_target_consistent": stdlib_ok,
         "imported_callee_target_consistent": import_target_ok,
+        "resolved_call_identity": resolved_call_identity,
+        "target_identity": target_identity,
+        "target_signature_consistent": target_args_ok,
         "callee_symbol": callee_symbol,
-        "reason": reason if all_ok else reason,
+        "reason": reason,
     }
+
+
+SUPPORTED_MATERIALIZED_CCEC_KINDS = frozenset({
+    "real_function", "rebound_function", "materialized_factory_method",
+})
+
+
+def adapt_ccec_callback_targets(response: dict[str, Any], dataset_root: Path) -> dict[str, Any]:
+    """Separate callback semantics from the unchanged engine's target kind.
+
+    Only an exact existing function may use real_function on the wire. This
+    proves neither callback invocation nor receiver/argument binding; those
+    remain independent review obligations. No target, argument or guard moves.
+    """
+    for edge in response.get("candidate_edges") or []:
+        if edge.get("callee_kind") != "callback":
+            continue
+        concrete = _concrete_ccec_checks(edge, dataset_root)
+        callback_binding = check_callback_arguments(edge, dataset_root)
+        framework_callback_verified = (
+            callback_binding.get("status") == "passed"
+            and callback_binding.get("framework") == "pydantic"
+            and callback_binding.get("proves_registration") is True
+        )
+        target = edge.get("target") or {}
+        effects = (edge.get("contract") or {}).get("effects") or []
+        checks = {
+            "nonvirtual_target": edge.get("virtual_sink") is not True and edge.get("virtual_boundary_sink") is not True,
+            "actual_callsite": concrete.get("callsite") is True,
+            "actual_function": bool(concrete.get("target_identity")),
+            "signature": isinstance(target.get("args"), list) and concrete.get("target_signature_consistent") is True,
+            "callee_identity": (lambda value: value[4:] if value.startswith("src.") else value)(str(edge.get("callee") or "").split("#line_", 1)[0]) == concrete.get("target_identity"),
+            "effects": bool(effects) and all(e.get("kind") == "add_call_edge" and e.get("to") == edge.get("callee") for e in effects),
+            "callback_registration": callback_binding.get("status") == "passed",
+            "consistent_target": all(concrete.get(k) is not False for k in (
+                "callee_target_consistent", "contract_effect_target_consistent", "stdlib_callee_target_consistent"))
+                and (concrete.get("imported_callee_target_consistent") is not False or framework_callback_verified),
+        }
+        if not all(checks.values()):
+            edge["engine_compatibility"] = {"status": "rejected", "checks": checks,
+                                            "reason": "callback_target_not_verified_as_exact_real_function"}
+            continue
+        edge["callee_kind"] = "real_function"
+        edge["semantic_role"] = "callback"
+        edge["engine_compatibility"] = {
+            "status": "adapted", "input_kind": "callback", "consumer_kind": "real_function",
+            "target_identity": concrete["target_identity"],
+            "invocation_and_argument_binding_verified": False,
+            "framework_dispatch_registration_verified": framework_callback_verified,
+            "framework_dispatch_evidence": callback_binding if framework_callback_verified else None,
+            "argument_policy": "unchanged engine receives original callsite arguments; no callback argument adapter is added",
+            "requires_independent_review": True,
+        }
+    return response
 
 
 def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str, Any]:
     candidates = load_json(candidates_path)
     dataset_root = _ccec_dataset_root(candidates_path.resolve(), candidates)
     results = []
+    call_index = source_call_index(dataset_root)
     for edge in candidates.get("candidate_edges", []):
         missing = [
             key
@@ -958,8 +1040,18 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
             if not edge.get(key)
         ]
         confidence = float(edge.get("confidence", 0) or 0)
+        if edge.get("callee_kind") not in SUPPORTED_MATERIALIZED_CCEC_KINDS:
+            missing.append("engine_supported_callee_kind")
+        if edge.get("callee_kind") in {"builtin_sink", "virtual_sink", "virtual_boundary_sink"} or edge.get("virtual_sink") is True or edge.get("virtual_boundary_sink") is True:
+            missing.append("virtual_or_shortcut_sink_forbidden")
         concrete = _concrete_ccec_checks(edge, dataset_root)
-        concrete_required = edge.get("callee_kind") in {"real_function", "rebound_function", "materialized_factory_method"}
+        concrete_required = edge.get("callee_kind") in {"real_function", "rebound_function", "materialized_factory_method", "callback"}
+        callback_arguments = check_callback_arguments(edge, dataset_root)
+        framework_callback_verified = (
+            callback_arguments.get("status") == "passed"
+            and callback_arguments.get("framework") == "pydantic"
+            and callback_arguments.get("proves_registration") is True
+        )
         boundary = edge.get("boundary_callsite")
         if isinstance(boundary, dict):
             canonical_location = bool(
@@ -982,6 +1074,19 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
             missing.append("callee_target_consistency")
         if concrete_required and concrete["available"] and concrete.get("contract_effect_target_consistent") is False:
             missing.append("contract_effect_target_consistency")
+        if (concrete_required and concrete["available"]
+                and concrete.get("imported_callee_target_consistent") is False
+                and not framework_callback_verified):
+            missing.append("imported_callee_target_consistency")
+        if concrete_required and concrete["available"] and concrete.get("target_signature_consistent") is False:
+            missing.append("target_signature_consistency")
+        execution_scope = check_engine_boundary(edge, call_index, dataset_root)
+        if execution_scope["status"] != "passed":
+            missing.append(execution_scope["reason"])
+        if callback_arguments["status"] == "unverified":
+            missing.append(callback_arguments["reason"])
+        if edge.get("_drop_from_contract"):
+            missing.append("normalization_rejection")
         passed = not missing and confidence > 0
         results.append(
             {
@@ -997,14 +1102,21 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
                     "has_guard_evidence": bool(edge.get("guard_evidence")),
                     "has_evidence": bool(edge.get("evidence")),
                     "has_positive_confidence": confidence > 0,
+                    "engine_supported_callee_kind": edge.get("callee_kind") in SUPPORTED_MATERIALIZED_CCEC_KINDS,
                     "concrete_dataset_available": concrete["available"],
                     "concrete_callsite": concrete["callsite"],
                     "concrete_target": concrete["target"],
                     "stdlib_callee_target_consistent": concrete.get("stdlib_callee_target_consistent", True),
                     "callee_target_consistent": concrete.get("callee_target_consistent", True),
                     "contract_effect_target_consistent": concrete.get("contract_effect_target_consistent", True),
+                    "imported_callee_target_consistent": concrete.get("imported_callee_target_consistent"),
+                    "resolved_call_identity": concrete.get("resolved_call_identity"),
+                    "target_signature_consistent": concrete.get("target_signature_consistent"),
                     "callee_symbol": concrete.get("callee_symbol"),
                     "concrete_reason": concrete["reason"],
+                    "engine_callsite_scope": execution_scope,
+                    "callback_arguments": callback_arguments,
+                    "framework_dispatch_verified": framework_callback_verified,
                 },
             }
         )

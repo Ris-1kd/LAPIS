@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .path_compat import ast_unparse
+
 
 REQUIRED_SAMPLES = {
     "must-flow": "finding",
@@ -105,7 +107,7 @@ def _has_filesystem_kill_guard(module: ast.Module, tainted_names: set[str]) -> b
             continue
         if not tainted_names.intersection(_names_in(node.test)):
             continue
-        test_text = ast.unparse(node.test) if hasattr(ast, "unparse") else ""
+        test_text = ast_unparse(node.test) if hasattr(ast, "unparse") else ""
         rejects_path_traversal = ".." in test_text or "basename" in test_text or "normpath" in test_text
         has_return = any(isinstance(stmt, (ast.Return, ast.Raise)) for stmt in node.body)
         if rejects_path_traversal and has_return:
@@ -127,7 +129,7 @@ def _has_semantic_kill_guard(module: ast.Module) -> bool:
     for node in ast.walk(module):
         if not isinstance(node, ast.If):
             continue
-        test_text = ast.unparse(node.test) if hasattr(ast, "unparse") else ""
+        test_text = ast_unparse(node.test) if hasattr(ast, "unparse") else ""
         lowered = test_text.lower() + " " + " ".join(_name(child).lower() for child in ast.walk(node.test) if isinstance(child, ast.Call))
         suspicious_literal_guard = any(
             isinstance(child, ast.Constant) and child.value in {"'", '"', ";", "..", "\\x00"}

@@ -84,6 +84,11 @@ function loadMaterializedCcecEdges(): any[] {
       const target = edge?.target
       if (!target?.file || !target?.line || !target?.function) return false
       if (edge?.virtual_sink === true || edge?.virtual_boundary_sink === true) return false
+      if (
+        edge?.semantic_role === 'callback' &&
+        edge?.framework_dispatch?.kind === 'pydantic_field_validator' &&
+        edge?.runtime_callback_binding?.accepted === true
+      ) return true
       // A factory boundary is still consumable when the LLM supplied a
       // concrete definition target.  Older code discarded this kind before
       // the materializer could resolve the generated method, which made a
@@ -266,7 +271,7 @@ function appendMaterializedCcecDiagnostic(edge: any, node: any, matchedFclos: an
   }
 }
 
-function findMaterializedCcecFclos(analyzer: any, node: any): any | null {
+function findMaterializedCcecFclos(analyzer: any, node: any, fallbackFclos?: any): any | null {
   const edges = loadMaterializedCcecEdges()
   if (edges.length === 0) return null
   let callText = ''
@@ -278,9 +283,27 @@ function findMaterializedCcecFclos(analyzer: any, node: any): any | null {
   const edge = edges.find((candidate: any) => {
     const boundary = candidate.boundary_callsite || candidate.boundary || candidate.frontier_callsite || candidate.callsite
     const normalizedBoundary = boundaryText(boundary)
-    return boundaryLocationMatches(node, boundary) || textMatches(callText, normalizedBoundary)
+    const hasCanonicalLocation = /^.+\.py:\d+(?::|$)/.test(normalizedBoundary)
+    return boundaryLocationMatches(node, boundary) || (!hasCanonicalLocation && textMatches(callText, normalizedBoundary))
   })
   if (!edge?.target) return null
+  if (
+    edge.semantic_role === 'callback' &&
+    edge.framework_dispatch?.kind === 'pydantic_field_validator' &&
+    edge.runtime_callback_binding?.accepted === true
+  ) {
+    // The boundary call constructs the Pydantic model; the validator is a
+    // framework callback, not the constructor's direct callee. Keep the
+    // constructor fclos and record only the independently runtime-proven
+    // callback edge as consumed.
+    appendMaterializedCcecDiagnostic(
+      edge,
+      node,
+      fallbackFclos || null,
+      'runtime-proven Pydantic field-validator callback edge consumed; original constructor call preserved'
+    )
+    return fallbackFclos || null
+  }
 
   let materializedFclos = collectMaterializedFclos(analyzer)
   loadMaterializedTargetModule(analyzer, edge.target)
@@ -569,7 +592,7 @@ class PythonAnalyzer extends Analyzer {
       })
 
     let fclos = this.processInstruction(scope, node.callee, state)
-    const materializedCcecFclos = findMaterializedCcecFclos(this, node)
+    const materializedCcecFclos = findMaterializedCcecFclos(this, node, fclos)
     if (materializedCcecFclos) {
       fclos = materializedCcecFclos
     }

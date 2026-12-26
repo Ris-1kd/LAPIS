@@ -69,7 +69,24 @@ class TaintChecker extends Checker {
       const currentEntryPoint = entryPointConfig.getCurrentEntryPoint()
       finding.entrypointLoc = currentEntryPoint?.entryPointSymVal?.ast?.node?.loc
       finding.entrypoint = _.pickBy(_.clone(currentEntryPoint), (value: any) => !_.isObject(value))
-      finding.trace.push(trace)
+      const ctpcVirtualSink = (Array.isArray(finding.sinkAttribute) ? finding.sinkAttribute : [finding.sinkAttribute])
+        .some((attribute: any) => String(attribute || '').includes('LAPIS CTPC virtual sink:'))
+      if (ctpcVirtualSink) {
+        const physicalSinkIndex = finding.trace.findIndex((item: any) =>
+          item?.tag === 'SINK: ' && item?.file && Number(item?.line) > 0 &&
+          (item.file !== callNode?.loc?.sourcefile || Number(item.line) !== Number(callNode?.loc?.start?.line))
+        )
+        if (physicalSinkIndex >= 0) {
+          const [physicalSinkTrace] = finding.trace.splice(physicalSinkIndex, 1)
+          trace.tag = 'CALL: '
+          trace.affectedNodeName = `LAPIS CTPC async propagation boundary: ${TaintCheckerAstUtil.prettyPrint(callNode?.callee)}`
+          finding.trace.push(trace, physicalSinkTrace)
+        } else {
+          finding.trace.push(trace)
+        }
+      } else {
+        finding.trace.push(trace)
+      }
       finding.matchedSanitizerTags = matchedSanitizerTags
       finding.callstack = callstack
       // R21 判据 A：对 live callstack 中 body 内零 step 的 fclos 追加 synthetic CALL+ARG PASS step。

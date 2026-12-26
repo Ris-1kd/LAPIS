@@ -6,10 +6,12 @@ import json
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from .entrypoint_binding import restore_report_paths, verified_entrypoint_source
+from .contract_observations import ccec_observations
 from .validator import REQUIRED_SAMPLES
 
 
@@ -78,8 +80,7 @@ def _augment_summary_for_ccec(summary: dict[str, Any] | None, report_dir: Path, 
     raw_sink_count = int(augmented.get("matchedSinkCount", 0) or 0)
     augmented["rawMatchedSinkCount"] = raw_sink_count
     augmented["ccecVirtualSinkCount"] = virtual_sink_count
-    augmented["matchedSinkCount"] = max(raw_sink_count, virtual_sink_count)
-    augmented["sinkCountSemantics"] = "matchedSinkCount includes LAPIS CCEC virtual final sinks; rawMatchedSinkCount preserves physical sink matches."
+    augmented["sinkCountSemantics"] = "matchedSinkCount preserves engine matches; virtual CCEC records are reported separately."
     return augmented
 
 
@@ -130,6 +131,16 @@ def summarize_contract_consumption(
         else:
             ccec_status = "provided_but_not_observed"
 
+    observations = None
+    if ccec_file is not None:
+        try:
+            contract = _load_json(ccec_file)
+        except (OSError, ValueError):
+            contract = {}
+        observations = ccec_observations(report_dir, contract)
+        if (ccec_materialized_matched or ccec_checker_matched) and not observations["application_reliable"]:
+            ccec_status = "unreliable_application"
+
     ctpc_status = "not_provided"
     if ctpc_file is not None:
         if ctpc_forced:
@@ -150,6 +161,10 @@ def summarize_contract_consumption(
             "materializedMatched": len(ccec_materialized_matched),
             "postCcecSinkReached": post_ccec_sink_reached,
             "status": ccec_status,
+            "applicationReliable": observations["application_reliable"] if observations is not None else None,
+            "verifiedMatchCount": observations["verified_match_count"] if observations is not None else 0,
+            "verifiedMaterializedEdgeCount": observations["verified_materialized_edge_count"] if observations is not None else 0,
+            "applicationObservations": observations,
         },
         "ctpc": {
             "provided": ctpc_file is not None,
@@ -210,41 +225,59 @@ def _finding_attributes(finding: dict[str, Any]) -> str:
     return str(attributes)
 
 
-def _finding_trace_texts(finding: dict[str, Any]) -> list[str]:
-    texts: list[str] = []
+def _thread_trace_texts(finding: dict[str, Any]) -> Iterator[str]:
+    """Keep SARIF thread flows separate so they cannot supply each other's evidence."""
     for code_flow in finding.get("codeFlows", []) or []:
         for thread_flow in code_flow.get("threadFlows", []) or []:
+            texts: list[str] = []
             for location in thread_flow.get("locations", []) or []:
                 formatted = _format_sarif_location(location)
                 texts.append(str(formatted.get("affected") or ""))
                 texts.append(str(formatted.get("snippet") or ""))
-    return texts
+            yield "\n".join(texts)
 
 
-def assess_trace_quality(report_dir: Path) -> dict[str, Any]:
+def assess_trace_quality(
+    report_dir: Path, *, dataset_dir: Path | None = None,
+    expected_source: dict[str, Any] | None = None,
+    expected_sink: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     findings = load_sarif_findings(report_dir)
     ccec_virtual = False
     ctpc_virtual = False
     fact_trace_gap = False
     ctpc_fact_trace = False
-    actual_source_to_boundary_trace = False
+    claimed_source_to_boundary_trace = False
 
     for finding in findings:
         attributes = _finding_attributes(finding)
         ccec_virtual = ccec_virtual or "LAPIS CCEC virtual sink" in attributes
         ctpc_virtual = ctpc_virtual or "LAPIS CTPC virtual sink" in attributes
-        for text in _finding_trace_texts(finding):
-            fact_trace_gap = fact_trace_gap or "FACT TRACE GAP" in text or "without an actual propagated source-to-boundary" in text
-            ctpc_fact_trace = ctpc_fact_trace or "LAPIS CTPC" in text or "CTPC FACT" in text or "CTPC Boundary" in text
-            actual_source_to_boundary_trace = (
-                actual_source_to_boundary_trace
-                or "actual source-to-boundary trace was available" in text
+        for text in _thread_trace_texts(finding):
+            has_ctpc = "LAPIS CTPC" in text or "CTPC FACT" in text or "CTPC Boundary" in text
+            has_source = "actual source-to-boundary trace was available" in text
+            fact_trace_gap = (
+                fact_trace_gap
+                or "FACT TRACE GAP" in text
+                or "without an actual propagated source-to-boundary" in text
             )
+            ctpc_fact_trace = ctpc_fact_trace or has_ctpc
+            claimed_source_to_boundary_trace = claimed_source_to_boundary_trace or has_source
 
-    if actual_source_to_boundary_trace:
+    validation = None
+    if dataset_dir is not None and (report_dir / "report.sarif").is_file():
+        from .trace_validation import validate_finding_trace
+
+        validation = validate_finding_trace(
+            report_dir / "report.sarif", dataset_dir,
+            expected_source=expected_source, expected_sink=expected_sink,
+        )
+    actual_source_to_boundary_trace = bool(validation and validation["accepted"])
+
+    if ctpc_fact_trace:
+        trace_status = "ctpc_fact_unverified"
+    elif actual_source_to_boundary_trace:
         trace_status = "actual_taint_trace"
-    elif ctpc_fact_trace and not fact_trace_gap:
-        trace_status = "ctpc_fact_closed"
     elif ccec_virtual and fact_trace_gap:
         trace_status = "ccec_callgraph_closed_taint_open"
     elif findings:
@@ -253,7 +286,7 @@ def assess_trace_quality(report_dir: Path) -> dict[str, Any]:
         trace_status = "no_finding_trace"
 
     needs_ctpc = bool(ccec_virtual and fact_trace_gap and not ctpc_fact_trace)
-    needs_trace_review = bool(ccec_virtual and not actual_source_to_boundary_trace)
+    needs_trace_review = bool(findings) and not actual_source_to_boundary_trace
     return {
         "findingCount": len(findings),
         "ccecVirtualSink": ccec_virtual,
@@ -261,12 +294,14 @@ def assess_trace_quality(report_dir: Path) -> dict[str, Any]:
         "factTraceGap": fact_trace_gap,
         "ctpcFactTrace": ctpc_fact_trace,
         "actualSourceToBoundaryTrace": actual_source_to_boundary_trace,
+        "claimedSourceToBoundaryTrace": claimed_source_to_boundary_trace,
+        "endpointValidation": validation,
         "traceStatus": trace_status,
         "needsCtpc": needs_ctpc,
         "needsTraceReview": needs_trace_review,
         "decisionBasis": (
-            "Derived from SARIF sinkAttribute and trace labels. A CCEC finding with FACT TRACE GAP means "
-            "callgraph repair reached the virtual sink but source-to-boundary taint propagation is still open."
+            "Trace validation checks the configured endpoints in each individual thread flow. "
+            "Contract descriptions and source-to-boundary claims do not prove executed propagation."
         ),
     }
 
@@ -479,32 +514,12 @@ def _find_first_line(root: Path, relative_file: str, pattern: str, *, start_line
 
 def _matched_ccec_edges_from_report(report: dict[str, Any], ccec: dict[str, Any]) -> list[dict[str, Any]]:
     report_dir = Path(report.get("report_dir") or "")
-    diagnostics = _load_jsonl(report_dir / "lapis-ccec-materialized-diagnostics.jsonl")
-    matched_edges: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for row in diagnostics:
-        if not row.get("matched"):
-            continue
-        edge = row.get("edge")
-        if not isinstance(edge, dict):
-            continue
-        edge_id = str(edge.get("edge_id") or "")
-        key = edge_id or json.dumps(edge, sort_keys=True)
-        if key in seen:
-            continue
-        seen.add(key)
-        matched_edges.append(edge)
-    if matched_edges:
-        return matched_edges
-
-    consumed = ((report.get("contract_consumption") or {}).get("ccec") or {})
-    if int(consumed.get("materializedMatched", 0) or 0) <= 0:
-        return ccec.get("candidate_edges", []) or []
-    return [
-        edge
-        for edge in ccec.get("candidate_edges", []) or []
-        if (edge.get("target") or {}).get("file") and (edge.get("target") or {}).get("line")
-    ]
+    observation_report = ccec_observations(report_dir, ccec)
+    if not observation_report["application_reliable"]:
+        return []
+    observed = observation_report["per_edge_application"]
+    return [edge for edge, status in zip(ccec.get("candidate_edges") or [], observed)
+            if status["application_status"] == "observed" and status["materialized_match_record_count"] > 0]
 
 
 def _find_ctpc_intra_function_lines(
@@ -933,6 +948,24 @@ def _build_yasa_command(
     return command
 
 
+def _checker_ids_from_rule(rule_file: Path) -> str:
+    """Read the checker IDs declared by a case rule."""
+    rules = _load_json(rule_file)
+    if isinstance(rules, dict):
+        rules = [rules]
+    checker_ids: list[str] = []
+    for rule in rules or []:
+        if not isinstance(rule, dict):
+            continue
+        for checker_id in rule.get("checkerIds", []) or []:
+            value = str(checker_id).strip()
+            if value and value not in checker_ids:
+                checker_ids.append(value)
+    if not checker_ids:
+        raise ValueError(f"rule file contains no checkerIds: {rule_file}")
+    return ",".join(checker_ids)
+
+
 def _run_command(command: list[str], cwd: Path) -> dict[str, Any]:
     completed = subprocess.run(command, cwd=cwd, text=True, capture_output=True, check=False)
     return {
@@ -1052,7 +1085,7 @@ def run_yasa_case(
     timeout_seconds: int = 180,
     ctpc_file: Path | None = None,
     ccec_file: Path | None = None,
-    checker_ids: str = "taint_flow_python_input_inner",
+    checker_ids: str | None = None,
     dump_cg: bool = False,
 ) -> dict[str, Any]:
     """Run YASA on the original CVE case dataset rather than local validation samples."""
@@ -1078,6 +1111,21 @@ def run_yasa_case(
         raise FileNotFoundError(rule_file)
     if not uast_sdk_path.exists():
         raise FileNotFoundError(uast_sdk_path)
+    if ccec_file is not None:
+        from .ccec_execution import source_call_index, check_engine_boundary, check_callback_arguments
+
+        call_index = source_call_index(source_path)
+        checks = [{"edge_id": edge.get("edge_id"),
+                   "scope": check_engine_boundary(edge, call_index, source_path),
+                   "arguments": check_callback_arguments(edge, source_path)}
+                  for edge in _load_json(ccec_file).get("candidate_edges", [])]
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f"{label}_ccec_preflight.json").write_text(json.dumps(checks, indent=2) + chr(10))
+        if any(item["scope"]["status"] != "passed" or item["arguments"]["status"] == "unverified" for item in checks):
+            raise ValueError("CCEC execution preflight rejected unsafe or unverifiable boundary/argument binding; see ccec_preflight.json")
+
+    if checker_ids is None or not checker_ids.strip():
+        checker_ids = _checker_ids_from_rule(rule_file)
 
     report_dir = out_dir / label
     if report_dir.exists():
@@ -1116,7 +1164,10 @@ def run_yasa_case(
         ccec_file=ccec_file,
         ctpc_file=ctpc_file,
     )
-    trace_quality = assess_trace_quality(report_dir)
+    trace_quality = assess_trace_quality(
+        report_dir, dataset_dir=source_path,
+        expected_source=case.get("source"), expected_sink=case.get("sink"),
+    )
     # Reaching a physical sink after CCEC is not proof that the call graph is
     # complete.  CTPC is enabled only by an explicit complete-callgraph trace
     # classification (or the SARIF-based assessment above), never by source /
@@ -1251,6 +1302,7 @@ def render_full_cve_markdown(report: dict[str, Any]) -> str:
         f"- CCEC status: `{ccec_consumption.get('status', 'n/a')}`",
         f"- CCEC candidate edges: `{ccec_consumption.get('candidateEdges', 'n/a')}`",
         f"- CCEC materialized matches: `{ccec_consumption.get('materializedMatched', 'n/a')}`",
+        f"- CCEC verified distinct materialized edges: `{ccec_consumption.get('verifiedMaterializedEdgeCount', 'n/a')}`",
         f"- CCEC checker matches: `{ccec_consumption.get('checkerMatched', 'n/a')}`",
         f"- Post-CCEC source+sink reached: `{ccec_consumption.get('postCcecSinkReached', 'n/a')}`",
         f"- CTPC status: `{ctpc_consumption.get('status', 'n/a')}`",
