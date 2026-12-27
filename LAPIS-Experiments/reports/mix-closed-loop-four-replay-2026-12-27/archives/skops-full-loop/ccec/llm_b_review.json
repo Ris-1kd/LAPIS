@@ -1,0 +1,71 @@
+{
+  "schema_version": "lapis.independent_contract_review.v1",
+  "kind": "ccec",
+  "status": "unknown",
+  "model": "deepseek-chat",
+  "review_mode": "single_edge_retry",
+  "reviews": [
+    {
+      "edge_id": "ccec-1",
+      "reviewed_target": {
+        "file": "skops/io/_general.py",
+        "line": 629,
+        "function": "_construct"
+      },
+      "positive_example": {
+        "scenario": "load() parses schema.json whose __loader__ is 'OperatorFuncNode' and protocol matches NODE_TYPE_MAPPING, so get_tree builds an OperatorFuncNode; tree.construct() reaches Node.construct at _audit.py:165 and self._construct() dispatches to OperatorFuncNode._construct at _general.py:629, which executes op(*attrs) at line 632.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "The same callsite self._construct() at _audit.py:165 executes with self being a DictNode (or CachedNode) instance, so the call resolves to DictNode._construct at _general.py:77 (or CachedNode._construct at _audit.py:292) and never reaches _general.py:629 or op(*attrs).",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_audit.py:165",
+        "skops/io/_audit.py:158",
+        "skops/io/_general.py:629",
+        "skops/io/_general.py:632",
+        "factory_resolved_targets[1]: runtime_observed_loader_receiver_binding callsite skops/io/_audit.py:165 receiver self method _construct target_class OperatorFuncNode",
+        "runtime_probe: accepted, execution_stack [_general.py:632 _construct, _audit.py:165 construct, _persist.py:152 load]"
+      ],
+      "verdict": "supported",
+      "reason": "The callsite self._construct() at _audit.py:165 is source-reachable (load -> tree.construct -> Node.construct) and the supplied factory_resolved_targets entry for exactly this callsite binds receiver self to OperatorFuncNode, whose _construct is the supplied target at _general.py:629; the accepted runtime identity probe shows the same stack (_general.py:632 <- _audit.py:165 <- _persist.py:152) with the selected source identity at the sink argument, so the exact invocation is present and the target location matches the supplied target."
+    },
+    {
+      "edge_id": "poc-bound-_persist-152-construct",
+      "reviewed_target": {
+        "file": "skops/io/_audit.py",
+        "line": 158,
+        "function": "construct"
+      },
+      "positive_example": {
+        "scenario": "load() reads schema.json, get_tree() dispatches on the source-controlled (__loader__, protocol) key and returns an OperatorFuncNode instance (a Node subclass) as tree; at _persist.py:152 tree.construct() therefore invokes Node.construct at _audit.py:158, which calls self._construct() and reaches OperatorFuncNode._construct -> op(*attrs).",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A caller invokes construct() on an object that is not a Node (e.g. a plain helper object or a Node-like stub without the Node.construct definition), or get_tree() returns a non-Node value; the call at _persist.py:152 then does not dispatch to skops.io._audit.Node.construct at line 158.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_persist.py:152",
+        "skops/io/_audit.py:158",
+        "skops/io/_audit.py:165",
+        "skops/io/_audit.py:351",
+        "skops/io/_audit.py:368",
+        "skops/io/_general.py:629",
+        "skops/io/_general.py:632",
+        "factory_resolved_targets:source_rooted_loader_receiver_binding@skops/io/_persist.py:152",
+        "runtime_probe:accepted:execution_stack[_general.py:632,_audit.py:165,_persist.py:152]"
+      ],
+      "verdict": "supported",
+      "reason": "The supplied factory_resolved_targets entry for this exact callsite (skops/io/_persist.py:152, receiver tree, method construct) names target_class Node and target_definition skops/io/_audit.py:158:Node.construct, matching the edge target and the guard 'receiver is bound to Node'; the accepted runtime identity probe records the same execution stack (load:152 -> construct:165 -> _construct:632) with the selected source identity at the sink argument, and the cited source shows Node.construct calling self._construct(). The edge is a local control-flow link only and does not claim the framework's argument transformation."
+    }
+  ],
+  "missing_edge_ids": [
+    "ccec-2"
+  ],
+  "summary": "Batch review was malformed; independent per-edge retry was used.",
+  "feedback": [
+    "missing reviews: ccec-2"
+  ]
+}

@@ -1,0 +1,192 @@
+{
+  "schema_version": "ctpc.v2",
+  "contract_name": "skops_schema_loader_to_operator_attrs_identity_path",
+  "applies_to": {
+    "language": "python",
+    "risk_kind": "generic"
+  },
+  "fact_types": [
+    {
+      "name": "tainted_symbol",
+      "shape": {
+        "access_path": "string"
+      }
+    }
+  ],
+  "propagation_edges": [
+    {
+      "edge_id": "edge-source-assignment-call-result",
+      "event": "assignment",
+      "pattern": {
+        "kind": "static_evidence_transfer",
+        "operator": "call_result_to_assignment"
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "json.loads(input_zip.read(\"schema.json\"))"
+      },
+      "to": {
+        "fact": "tainted_symbol",
+        "expr": "schema",
+        "access_path": "schema",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "skops/io/_persist.py",
+        "line": 148,
+        "code": "schema = json.loads(input_zip.read(\"schema.json\"))"
+      },
+      "description": "The accepted runtime probe reports an assignment_call source with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and observes the selected identity at the configured sink argument. This edge models only the configured source call result entering schema."
+    },
+    {
+      "edge_id": "edge-load-schema-to-get-tree-state",
+      "event": "function_call",
+      "pattern": {
+        "kind": "method_argument_propagation",
+        "callee": "get_tree",
+        "argument_index": 0,
+        "formal_parameter": "state"
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "schema"
+      },
+      "to": {
+        "fact": "tainted_symbol",
+        "expr": "state",
+        "access_path": "state['attrs']['content'][0]['content']",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "skops/io/_persist.py",
+        "line": 150,
+        "code": "get_tree(schema, load_context, trusted=trusted)"
+      },
+      "description": "The runtime identity path carries schema['attrs']['content'][0]['content'] into get_tree's state parameter at the observed call."
+    },
+    {
+      "edge_id": "edge-get-tree-state-to-loaded-tree",
+      "event": "assignment",
+      "pattern": {
+        "kind": "direct_assignment"
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "state"
+      },
+      "to": {
+        "fact": "tainted_symbol",
+        "expr": "loaded_tree",
+        "access_path": "loaded_tree.children['attrs'].children['content'][0].content",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "skops/io/_audit.py",
+        "line": 368,
+        "code": "loaded_tree = node_cls(state, load_context, trusted=trusted)"
+      },
+      "description": "The runtime path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content after node construction."
+    },
+    {
+      "edge_id": "edge-load-tree-to-construct-receiver",
+      "event": "function_call",
+      "pattern": {
+        "kind": "receiver_argument_propagation",
+        "receiver": "tree",
+        "formal_parameter": "self"
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "tree"
+      },
+      "to": {
+        "fact": "tainted_symbol",
+        "expr": "self",
+        "access_path": "self.children['attrs'].children['content'][0].content",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "skops/io/_persist.py",
+        "line": 152,
+        "code": "tree.construct()"
+      },
+      "description": "The accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self at tree.construct()."
+    },
+    {
+      "edge_id": "edge-construct-self-to-inner-construct",
+      "event": "function_call",
+      "pattern": {
+        "kind": "receiver_argument_propagation",
+        "receiver": "self",
+        "formal_parameter": "self"
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "self"
+      },
+      "to": {
+        "fact": "tainted_symbol",
+        "expr": "self",
+        "access_path": "self.children['attrs'].children['content'][0].content",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "skops/io/_audit.py",
+        "line": 165,
+        "code": "self._construct()"
+      },
+      "description": "The runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content."
+    },
+    {
+      "edge_id": "edge-operator-attrs-construct-to-attrs",
+      "event": "assignment",
+      "pattern": {
+        "kind": "direct_assignment"
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "self.children[\"attrs\"].construct()"
+      },
+      "to": {
+        "fact": "tainted_symbol",
+        "expr": "attrs",
+        "access_path": "attrs[0]",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "skops/io/_general.py",
+        "line": 631,
+        "code": "attrs = self.children[\"attrs\"].construct()"
+      },
+      "description": "The runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] after constructing the attrs child."
+    }
+  ],
+  "function_summaries": [],
+  "risk_upgrades": [],
+  "kill_conditions": [],
+  "validation_expectations": {
+    "must_flow": "finding",
+    "must_not_flow": "no_finding",
+    "must_kill": "no_finding"
+  },
+  "description": "The baseline reaches the source and sink but has no complete taint path. The accepted runtime identity probe supplies the missing value-binding route: the selected identity from schema follows the nested attrs/content path through get_tree state, loaded_tree, tree.construct(), Node.construct self._construct(), OperatorFuncNode._construct attrs construction, and finally attrs[0] at return op(*attrs). The contract models only these observed source-to-sink transfers and does not propagate through unrelated dispatch or metadata fields such as self.class_name.",
+  "notes": [
+    "The source assignment edge is limited to the exact configured source assignment and is supported by the accepted assignment_call runtime probe.",
+    "The runtime identity selector marks a value inside the source object; it does not taint every field or operator selected from the containing object.",
+    "The audit traversal observations are not modeled as propagation because they do not continue to the configured sink argument.",
+    "No return_fact_from_argument summary is emitted because the evidence does not prove a key-preserving mapping return relation for this path.",
+    "No kill condition is emitted because the Evidence Pack does not provide a supported membership-rejection or missing-mapping-key guard on the observed source-to-sink route."
+  ],
+  "generation_fallback": "blind_static_candidate_only",
+  "sink_contract_normalization": {
+    "sink": "op",
+    "risk_kind": "generic",
+    "removed_edges": []
+  },
+  "strict_inference_policy": {
+    "direct_sink_shortcuts_allowed": false,
+    "evidence_backed_sink_access_paths_allowed": true,
+    "removed_edges": [],
+    "removed_unsupported_edges": []
+  }
+}

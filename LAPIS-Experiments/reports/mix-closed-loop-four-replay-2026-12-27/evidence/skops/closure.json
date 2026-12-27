@@ -1,0 +1,2454 @@
+{
+  "accepted": true,
+  "checks": {
+    "oracle_accessed_false": true,
+    "analysis_process_completed": true,
+    "final_finding": true,
+    "ccec_materialized_when_required": true,
+    "ccec_application_reliable_when_required": true,
+    "ctpc_forced_when_required": true,
+    "ccec_llm_b_review_when_required": true,
+    "ctpc_llm_b_review_when_required": true,
+    "ctpc_path_proven_by_static_or_runtime_when_required": true,
+    "trace_validation_accepted": true
+  },
+  "failures": [],
+  "raw_result": "finding",
+  "ccec_required": true,
+  "ctpc_required": true,
+  "static_dataflow_graph_coverage": {
+    "available": true,
+    "path_found": false,
+    "covered": false,
+    "missing": [],
+    "source_node": "skops/io/_persist.py::load::source:schema",
+    "sink_node": "skops/io/_general.py::OperatorFuncNode._construct::sink:op",
+    "path_edge_count": 0
+  },
+  "ccec_checkerMatched": 4,
+  "ctpc_path_proof_basis": "runtime_identity_plus_reviewed_consumed_ccec",
+  "ccec_materializedMatched": 1,
+  "ccec_verifiedMaterializedEdgeCount": 1,
+  "ctpc_forcedFindings": 4,
+  "runtime_path_probe": {
+    "schema_version": "lapis.runtime_identity_probe.v1",
+    "status": "accepted",
+    "accepted": true,
+    "probe_kind": "runtime_object_identity_from_configured_source_binding_to_sink_argument",
+    "entrypoint": "load",
+    "source": {
+      "kind": "assignment_call",
+      "file": "skops/io/_persist.py",
+      "line": 148,
+      "symbol": "schema",
+      "call": "json.loads",
+      "assignment_observed": true,
+      "call_return_identity_matches_assignment": true,
+      "parameter_binding_observed": false,
+      "parameter_binding_matches_entrypoint_argument": false,
+      "identity_selector": {
+        "kind": "unique_string",
+        "value": "\"safe-token\""
+      },
+      "selected_identity_observed": true,
+      "identity_selector_error": null,
+      "sha256": "1ff09fbd6e1a76ff973a3b69e9b104d72f3c6776d140e4f19704d67fb8ee7039"
+    },
+    "sink": {
+      "file": "skops/io/_general.py",
+      "line": 632,
+      "callee": "op",
+      "argument": "attrs",
+      "invocation_count": 1,
+      "scope": "_construct",
+      "source_identity_at_argument": true,
+      "source_value_contained_at_argument": true,
+      "sha256": "40a7a7eee6369a6d4a772a23fc7a2b4a2ad2074e78d5998d78262450398478b0",
+      "observations": [
+        {
+          "line": 632,
+          "scope": "_construct",
+          "source_identity_at_argument": true,
+          "source_value_contained_at_argument": true,
+          "source_value_match": "identity",
+          "argument_type": "tuple",
+          "execution_stack": [
+            {
+              "file": "skops/io/_general.py",
+              "line": 632,
+              "function": "_construct"
+            },
+            {
+              "file": "skops/io/_audit.py",
+              "line": 165,
+              "function": "construct"
+            },
+            {
+              "file": "skops/io/_persist.py",
+              "line": 152,
+              "function": "load"
+            }
+          ],
+          "identity_paths": [
+            "attrs[0]"
+          ]
+        }
+      ]
+    },
+    "identity_path_observations": [
+      {
+        "file": "skops/io/_persist.py",
+        "line": 149,
+        "function": "load",
+        "locals": {
+          "schema": [
+            "schema['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_persist.py",
+        "line": 150,
+        "function": "load",
+        "locals": {
+          "schema": [
+            "schema['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 337,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 338,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 346,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 347,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 348,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 350,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 351,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 368,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 625,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 140,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 141,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 142,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 143,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 144,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 147,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 155,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 156,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 626,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 627,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 337,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 338,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 346,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 347,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 348,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 350,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 351,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 368,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 207,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 140,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 141,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 142,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 143,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 144,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 147,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 155,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 156,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 208,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 210,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 212,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 210,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 211,
+        "function": "<listcomp>",
+        "locals": {
+          "value": [
+            "value['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 337,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 338,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 346,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 347,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 348,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 350,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 351,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 368,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 521,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 140,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 141,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 142,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 143,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 144,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 147,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 155,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 156,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 522,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 523,
+        "function": "__init__",
+        "locals": {
+          "self": [
+            "self.content"
+          ],
+          "state": [
+            "state['content']"
+          ],
+          "load_context": [
+            "load_context.memo[140492810913968].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 524,
+        "function": "__init__",
+        "locals": {
+          "self": [
+            "self.content"
+          ],
+          "state": [
+            "state['content']"
+          ],
+          "load_context": [
+            "load_context.memo[140492810913968].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 369,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content']"
+          ],
+          "load_context": [
+            "load_context.memo[140492810913968].content"
+          ],
+          "loaded_tree": [
+            "loaded_tree.content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 210,
+        "function": "<listcomp>",
+        "locals": {
+          "load_context": [
+            "load_context.memo[140492810913968].content"
+          ],
+          "value": [
+            "value['content']"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 209,
+        "function": "__init__",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ],
+          "load_context": [
+            "load_context.memo[140492810913968].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 369,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['content'][0]['content']"
+          ],
+          "load_context": [
+            "load_context.memo[140492811713360].children['content'][0].content"
+          ],
+          "loaded_tree": [
+            "loaded_tree.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 369,
+        "function": "get_tree",
+        "locals": {
+          "state": [
+            "state['attrs']['content'][0]['content']"
+          ],
+          "load_context": [
+            "load_context.memo[140492810973568].children['attrs'].children['content'][0].content"
+          ],
+          "loaded_tree": [
+            "loaded_tree.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_persist.py",
+        "line": 151,
+        "function": "load",
+        "locals": {
+          "schema": [
+            "schema['attrs']['content'][0]['content']"
+          ],
+          "load_context": [
+            "load_context.memo[140492810973568].children['attrs'].children['content'][0].content"
+          ],
+          "tree": [
+            "tree.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 57,
+        "function": "audit_tree",
+        "locals": {
+          "tree": [
+            "tree.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 220,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 226,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 70,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 70,
+        "function": "<setcomp>",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 71,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 71,
+        "function": "<dictcomp>",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 72,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 73,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 72,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 74,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 75,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 227,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 228,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 199,
+        "function": "is_self_safe",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 231,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 232,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ],
+          "child": [
+            "child.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 237,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ],
+          "child": [
+            "child.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 241,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ],
+          "child": [
+            "child.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 246,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ],
+          "child": [
+            "child.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 248,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ],
+          "child": [
+            "child.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 220,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 226,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 70,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 70,
+        "function": "<setcomp>",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 71,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 71,
+        "function": "<dictcomp>",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 72,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 73,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 72,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 74,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 75,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 227,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 228,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 199,
+        "function": "is_self_safe",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 231,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 232,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ],
+          "child": [
+            "child[0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 237,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ],
+          "child": [
+            "child[0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 239,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ],
+          "child": [
+            "child[0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 240,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ],
+          "child": [
+            "child[0].content"
+          ],
+          "value": [
+            "value.content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 535,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 239,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ],
+          "child": [
+            "child[0].content"
+          ],
+          "value": [
+            "value.content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 231,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ],
+          "child": [
+            "child[0].content"
+          ],
+          "value": [
+            "value.content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 77,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 78,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 81,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 77,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 269,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ],
+          "child": [
+            "child[0].content"
+          ],
+          "value": [
+            "value.content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 231,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ],
+          "child": [
+            "child.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 77,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 78,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 81,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 77,
+        "function": "temp_setattr",
+        "locals": {
+          "obj": [
+            "obj.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 269,
+        "function": "get_unsafe_set",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ],
+          "child": [
+            "child.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 58,
+        "function": "audit_tree",
+        "locals": {
+          "tree": [
+            "tree.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_persist.py",
+        "line": 152,
+        "function": "load",
+        "locals": {
+          "schema": [
+            "schema['attrs']['content'][0]['content']"
+          ],
+          "load_context": [
+            "load_context.memo[140492810973568].children['attrs'].children['content'][0].content"
+          ],
+          "tree": [
+            "tree.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 163,
+        "function": "construct",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 165,
+        "function": "construct",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 630,
+        "function": "_construct",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 631,
+        "function": "_construct",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 163,
+        "function": "construct",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 165,
+        "function": "construct",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 219,
+        "function": "_construct",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 220,
+        "function": "_construct",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 163,
+        "function": "construct",
+        "locals": {
+          "self": [
+            "self.content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 165,
+        "function": "construct",
+        "locals": {
+          "self": [
+            "self.content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 538,
+        "function": "_construct",
+        "locals": {
+          "self": [
+            "self.content"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 166,
+        "function": "construct",
+        "locals": {
+          "self": [
+            "self.content",
+            "self._constructed"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 220,
+        "function": "<genexpr>",
+        "locals": {
+          "value": [
+            "value.content",
+            "value._constructed"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 222,
+        "function": "_construct",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content",
+            "self.children['content'][0]._constructed"
+          ],
+          "content": [
+            "content[0]"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 229,
+        "function": "isnamedtuple",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content",
+            "self.children['content'][0]._constructed"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 230,
+        "function": "isnamedtuple",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content",
+            "self.children['content'][0]._constructed"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 231,
+        "function": "isnamedtuple",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content",
+            "self.children['content'][0]._constructed"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 224,
+        "function": "_construct",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content",
+            "self.children['content'][0]._constructed"
+          ],
+          "content": [
+            "content[0]"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_audit.py",
+        "line": 166,
+        "function": "construct",
+        "locals": {
+          "self": [
+            "self.children['content'][0].content",
+            "self._constructed[0]",
+            "self.children['content'][0]._constructed"
+          ]
+        }
+      },
+      {
+        "file": "skops/io/_general.py",
+        "line": 632,
+        "function": "_construct",
+        "locals": {
+          "self": [
+            "self.children['attrs'].children['content'][0].content",
+            "self.children['attrs']._constructed[0]",
+            "self.children['attrs'].children['content'][0]._constructed"
+          ],
+          "attrs": [
+            "attrs[0]"
+          ]
+        }
+      }
+    ],
+    "identity_transforms": [
+      {
+        "file": "skops/io/_general.py",
+        "line": 538,
+        "function": "_construct",
+        "kind": "json.loads",
+        "result_type": "str",
+        "tracked_result_object_count": 1
+      }
+    ],
+    "entrypoint_arguments": {
+      "positional_count": 1,
+      "keyword_names": [
+        "trusted"
+      ]
+    },
+    "result_type": "NoneType",
+    "stopped_at_sink": true,
+    "sink_call_prevented": true,
+    "limitation": "proof covers this configured entrypoint execution; it follows identities through bounded built-in containers and object dictionaries, records bounded string/bytes preservation at the sink, records the exact execution stack at that sink, records json.loads only when its exact input is tracked, and binds function-parameter sources only to the configured entrypoint argument; stop_at_sink always prevents the exact configured sink call, while acceptance still requires source identity at that argument"
+  },
+  "trace_validation": {
+    "schema_version": "lapis.finding_trace_validation.v2",
+    "finding_count": 2,
+    "accepted_finding_count": 2,
+    "rejected_finding_count": 0,
+    "accepted": true,
+    "expected_source": {
+      "file": "skops/io/_persist.py",
+      "line": 148,
+      "symbol": "schema",
+      "expr": "schema = json.loads(input_zip.read(\"schema.json\"))"
+    },
+    "expected_sink": {
+      "file": "skops/io/_general.py",
+      "line": 632,
+      "callee": "op",
+      "argument": "attrs",
+      "expr": "return op(*attrs)"
+    },
+    "findings": [
+      {
+        "run_index": 0,
+        "index": 0,
+        "location_count": 8,
+        "all_locations_valid": true,
+        "source_endpoint_present": true,
+        "sink_endpoint_present": true,
+        "expected_source_present": true,
+        "source_at_trace_origin": false,
+        "expected_sink_present": true,
+        "accepted": true,
+        "thread_flows": [
+          {
+            "code_flow_index": 0,
+            "thread_flow_index": 0,
+            "location_count": 8,
+            "locations": [
+              {
+                "uri": "file:///skops/io/_persist.py",
+                "line": 149,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+                "source_label": true,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_persist.py",
+                "line": 148,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-source-assignment-call-result: The accepted runtime probe reports an assignment_call source with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and observes the selected identity at the configured sink argument. This edge models only the configured source call result entering schema.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_persist.py",
+                "line": 150,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-load-schema-to-get-tree-state: The runtime identity path carries schema['attrs']['content'][0]['content'] into get_tree's state parameter at the observed call.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_persist.py",
+                "line": 152,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-load-tree-to-construct-receiver: The accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self at tree.construct().",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_audit.py",
+                "line": 165,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-construct-self-to-inner-construct: The runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_audit.py",
+                "line": 368,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-get-tree-state-to-loaded-tree: The runtime path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content after node construction.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_general.py",
+                "line": 631,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-operator-attrs-construct-to-attrs: The runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] after constructing the attrs child.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_general.py",
+                "line": 632,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "op",
+                "source_label": false,
+                "sink_label": true,
+                "contract_evidence": false,
+                "trace_gap": false
+              }
+            ],
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "source_at_trace_origin": false,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "structurally_valid": true,
+            "requires_propagation_review": false,
+            "strict_actual_trace_accepted": false,
+            "runtime_path_evidence": {
+              "accepted": true,
+              "checks": {
+                "runtime_probe_accepted": true,
+                "runtime_probe_source_assignment_observed": true,
+                "runtime_probe_source_return_identity_matches": true,
+                "runtime_probe_source_parameter_binding_observed": false,
+                "runtime_probe_source_binding_proven": true,
+                "runtime_probe_endpoints_match_configuration": true,
+                "runtime_probe_observed_source_identity_at_sink": true,
+                "runtime_identity_path_proven": true,
+                "static_dataflow_path_proven": false,
+                "ctpc_static_path_covered": false,
+                "path_evidence_sites_present_in_sarif": false,
+                "ccec_review_accepted": true,
+                "ccec_application_reliable": true,
+                "ccec_dispatches_exactly_observed": true,
+                "ccec_dispatches_join_static_path": false,
+                "ccec_dispatches_join_runtime_path": true,
+                "ccec_dispatch_sites_present_in_sarif": true,
+                "yasa_source_observed_after_ccec": true,
+                "yasa_sink_observed_after_ccec": true,
+                "yasa_configured_sink_reached_after_ccec": true,
+                "ctpc_review_accepted": true,
+                "ctpc_finding_observed": true,
+                "static_route_proven": false,
+                "runtime_route_proven": true,
+                "route_proof_available": true
+              },
+              "static_path_site_count": 0,
+              "sarif_path_site_count": 0,
+              "reviewed_dispatch_count": 1,
+              "runtime_path_site_count": 74,
+              "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+            },
+            "acceptance_basis": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path",
+            "accepted": true,
+            "failures": []
+          }
+        ],
+        "locations": [
+          {
+            "uri": "file:///skops/io/_persist.py",
+            "line": 149,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+            "source_label": true,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_persist.py",
+            "line": 148,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-source-assignment-call-result: The accepted runtime probe reports an assignment_call source with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and observes the selected identity at the configured sink argument. This edge models only the configured source call result entering schema.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_persist.py",
+            "line": 150,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-load-schema-to-get-tree-state: The runtime identity path carries schema['attrs']['content'][0]['content'] into get_tree's state parameter at the observed call.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_persist.py",
+            "line": 152,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-load-tree-to-construct-receiver: The accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self at tree.construct().",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_audit.py",
+            "line": 165,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-construct-self-to-inner-construct: The runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_audit.py",
+            "line": 368,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-get-tree-state-to-loaded-tree: The runtime path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content after node construction.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_general.py",
+            "line": 631,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-operator-attrs-construct-to-attrs: The runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] after constructing the attrs child.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_general.py",
+            "line": 632,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "op",
+            "source_label": false,
+            "sink_label": true,
+            "contract_evidence": false,
+            "trace_gap": false
+          }
+        ]
+      },
+      {
+        "run_index": 0,
+        "index": 1,
+        "location_count": 8,
+        "all_locations_valid": true,
+        "source_endpoint_present": true,
+        "sink_endpoint_present": true,
+        "expected_source_present": true,
+        "source_at_trace_origin": false,
+        "expected_sink_present": true,
+        "accepted": true,
+        "thread_flows": [
+          {
+            "code_flow_index": 0,
+            "thread_flow_index": 0,
+            "location_count": 8,
+            "locations": [
+              {
+                "uri": "file:///skops/io/_persist.py",
+                "line": 149,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+                "source_label": true,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_persist.py",
+                "line": 148,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-source-assignment-call-result: The accepted runtime probe reports an assignment_call source with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and observes the selected identity at the configured sink argument. This edge models only the configured source call result entering schema.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_persist.py",
+                "line": 150,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-load-schema-to-get-tree-state: The runtime identity path carries schema['attrs']['content'][0]['content'] into get_tree's state parameter at the observed call.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_persist.py",
+                "line": 152,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-load-tree-to-construct-receiver: The accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self at tree.construct().",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_audit.py",
+                "line": 165,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-construct-self-to-inner-construct: The runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_audit.py",
+                "line": 368,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-get-tree-state-to-loaded-tree: The runtime path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content after node construction.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_general.py",
+                "line": 631,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-operator-attrs-construct-to-attrs: The runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] after constructing the attrs child.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///skops/io/_general.py",
+                "line": 632,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "op",
+                "source_label": false,
+                "sink_label": true,
+                "contract_evidence": false,
+                "trace_gap": false
+              }
+            ],
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "source_at_trace_origin": false,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "structurally_valid": true,
+            "requires_propagation_review": false,
+            "strict_actual_trace_accepted": false,
+            "runtime_path_evidence": {
+              "accepted": true,
+              "checks": {
+                "runtime_probe_accepted": true,
+                "runtime_probe_source_assignment_observed": true,
+                "runtime_probe_source_return_identity_matches": true,
+                "runtime_probe_source_parameter_binding_observed": false,
+                "runtime_probe_source_binding_proven": true,
+                "runtime_probe_endpoints_match_configuration": true,
+                "runtime_probe_observed_source_identity_at_sink": true,
+                "runtime_identity_path_proven": true,
+                "static_dataflow_path_proven": false,
+                "ctpc_static_path_covered": false,
+                "path_evidence_sites_present_in_sarif": false,
+                "ccec_review_accepted": true,
+                "ccec_application_reliable": true,
+                "ccec_dispatches_exactly_observed": true,
+                "ccec_dispatches_join_static_path": false,
+                "ccec_dispatches_join_runtime_path": true,
+                "ccec_dispatch_sites_present_in_sarif": true,
+                "yasa_source_observed_after_ccec": true,
+                "yasa_sink_observed_after_ccec": true,
+                "yasa_configured_sink_reached_after_ccec": true,
+                "ctpc_review_accepted": true,
+                "ctpc_finding_observed": true,
+                "static_route_proven": false,
+                "runtime_route_proven": true,
+                "route_proof_available": true
+              },
+              "static_path_site_count": 0,
+              "sarif_path_site_count": 0,
+              "reviewed_dispatch_count": 1,
+              "runtime_path_site_count": 74,
+              "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+            },
+            "acceptance_basis": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path",
+            "accepted": true,
+            "failures": []
+          }
+        ],
+        "locations": [
+          {
+            "uri": "file:///skops/io/_persist.py",
+            "line": 149,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+            "source_label": true,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_persist.py",
+            "line": 148,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-source-assignment-call-result: The accepted runtime probe reports an assignment_call source with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and observes the selected identity at the configured sink argument. This edge models only the configured source call result entering schema.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_persist.py",
+            "line": 150,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-load-schema-to-get-tree-state: The runtime identity path carries schema['attrs']['content'][0]['content'] into get_tree's state parameter at the observed call.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_persist.py",
+            "line": 152,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-load-tree-to-construct-receiver: The accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self at tree.construct().",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_audit.py",
+            "line": 165,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-construct-self-to-inner-construct: The runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_audit.py",
+            "line": 368,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-get-tree-state-to-loaded-tree: The runtime path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content after node construction.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_general.py",
+            "line": 631,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-operator-attrs-construct-to-attrs: The runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] after constructing the attrs child.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///skops/io/_general.py",
+            "line": 632,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "op",
+            "source_label": false,
+            "sink_label": true,
+            "contract_evidence": false,
+            "trace_gap": false
+          }
+        ]
+      }
+    ],
+    "strict_actual_trace_accepted": false,
+    "acceptance_basis": "runtime_identity_probe_plus_reviewed_ctpc_path",
+    "runtime_path_evidence": {
+      "accepted": true,
+      "flows": [
+        {
+          "accepted": true,
+          "checks": {
+            "runtime_probe_accepted": true,
+            "runtime_probe_source_assignment_observed": true,
+            "runtime_probe_source_return_identity_matches": true,
+            "runtime_probe_source_parameter_binding_observed": false,
+            "runtime_probe_source_binding_proven": true,
+            "runtime_probe_endpoints_match_configuration": true,
+            "runtime_probe_observed_source_identity_at_sink": true,
+            "runtime_identity_path_proven": true,
+            "static_dataflow_path_proven": false,
+            "ctpc_static_path_covered": false,
+            "path_evidence_sites_present_in_sarif": false,
+            "ccec_review_accepted": true,
+            "ccec_application_reliable": true,
+            "ccec_dispatches_exactly_observed": true,
+            "ccec_dispatches_join_static_path": false,
+            "ccec_dispatches_join_runtime_path": true,
+            "ccec_dispatch_sites_present_in_sarif": true,
+            "yasa_source_observed_after_ccec": true,
+            "yasa_sink_observed_after_ccec": true,
+            "yasa_configured_sink_reached_after_ccec": true,
+            "ctpc_review_accepted": true,
+            "ctpc_finding_observed": true,
+            "static_route_proven": false,
+            "runtime_route_proven": true,
+            "route_proof_available": true
+          },
+          "static_path_site_count": 0,
+          "sarif_path_site_count": 0,
+          "reviewed_dispatch_count": 1,
+          "runtime_path_site_count": 74,
+          "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+        },
+        {
+          "accepted": true,
+          "checks": {
+            "runtime_probe_accepted": true,
+            "runtime_probe_source_assignment_observed": true,
+            "runtime_probe_source_return_identity_matches": true,
+            "runtime_probe_source_parameter_binding_observed": false,
+            "runtime_probe_source_binding_proven": true,
+            "runtime_probe_endpoints_match_configuration": true,
+            "runtime_probe_observed_source_identity_at_sink": true,
+            "runtime_identity_path_proven": true,
+            "static_dataflow_path_proven": false,
+            "ctpc_static_path_covered": false,
+            "path_evidence_sites_present_in_sarif": false,
+            "ccec_review_accepted": true,
+            "ccec_application_reliable": true,
+            "ccec_dispatches_exactly_observed": true,
+            "ccec_dispatches_join_static_path": false,
+            "ccec_dispatches_join_runtime_path": true,
+            "ccec_dispatch_sites_present_in_sarif": true,
+            "yasa_source_observed_after_ccec": true,
+            "yasa_sink_observed_after_ccec": true,
+            "yasa_configured_sink_reached_after_ccec": true,
+            "ctpc_review_accepted": true,
+            "ctpc_finding_observed": true,
+            "static_route_proven": false,
+            "runtime_route_proven": true,
+            "route_proof_available": true
+          },
+          "static_path_site_count": 0,
+          "sarif_path_site_count": 0,
+          "reviewed_dispatch_count": 1,
+          "runtime_path_site_count": 74,
+          "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+        }
+      ]
+    },
+    "validation_scope": "configured endpoints and per-thread source locations; contract labels alone do not prove propagation"
+  },
+  "ccec_llm_b_review": {
+    "schema_version": "lapis.independent_contract_review.v1",
+    "kind": "ccec",
+    "status": "accepted",
+    "model": "deepseek-chat",
+    "review_mode": "batch",
+    "reviews": [
+      {
+        "edge_id": "ccec-1",
+        "reviewed_target": {
+          "file": "skops/io/_general.py",
+          "line": 629,
+          "function": "_construct"
+        },
+        "positive_example": {
+          "scenario": "A Node subclass instance whose concrete class is OperatorFuncNode (e.g. built by get_tree from a state with __loader__ 'OperatorFuncNode') executes Node.construct at skops/io/_audit.py:165; self._construct() dynamically dispatches to OperatorFuncNode._construct at skops/io/_general.py:629, which computes op = getattr(operator, self.class_name), attrs = self.children['attrs'].construct(), and returns op(*attrs) at line 632.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A DictNode (or ListNode, CachedNode, JsonNode, etc.) instance executes the same Node.construct line 165; self._construct() resolves to DictNode._construct at skops/io/_general.py:77 (or the other subclass override), which never reaches op(*attrs) at line 632.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_audit.py:165",
+          "skops/io/_audit.py:158-166",
+          "skops/io/_general.py:629-632",
+          "skops/io/_general.py:618",
+          "connectivity_candidates[0]",
+          "sink_backward_slice"
+        ],
+        "verdict": "supported",
+        "reason": "The callsite self._construct() at skops/io/_audit.py:165 is a source-reachable local callsite inside Node.construct, and the supplied target skops/io/_general.py:629 is the OperatorFuncNode._construct override that directly reaches the sink op(*attrs) at line 632 (sink_backward_slice shows op and attrs assignments at 630-631). The edge is a control-flow edge only; the guard correctly restricts it to OperatorFuncNode receivers and excludes the other _construct overrides (DictNode:77, ListNode:152, CachedNode:292). No runtime identity probe is claimed, and none is required for a local CCEC control-flow edge."
+      }
+    ],
+    "missing_edge_ids": [],
+    "summary": "Single CCEC edge is supported: the local callsite at skops/io/_audit.py:165 dispatches to the supplied OperatorFuncNode._construct target at skops/io/_general.py:629, which directly reaches the sink at line 632, with the receiver guard correctly excluding sibling overrides. No runtime invocation or value-binding claim is made.",
+    "feedback": []
+  },
+  "ctpc_llm_b_review": {
+    "schema_version": "lapis.independent_contract_review.v1",
+    "kind": "ctpc",
+    "status": "accepted",
+    "model": "deepseek-chat",
+    "review_mode": "batch",
+    "reviews": [
+      {
+        "edge_id": "edge-source-assignment-call-result",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "A configured load() run reads schema.json whose parsed value contains the selected identity; the accepted probe records assignment_call at skops/io/_persist.py:148 with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and the same identity reaches the configured sink argument.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A nearby run where schema is assigned from a different call or the selected identity is not the json.loads return value assigned to schema; the probe would not show call_return_identity_matches_assignment for this callsite.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_persist.py:148",
+          "runtime_probe.source.assignment_observed",
+          "runtime_probe.source.call_return_identity_matches_assignment",
+          "runtime_probe.source.selected_identity_observed",
+          "runtime_probe.sink.observations[0].source_identity_at_argument"
+        ],
+        "verdict": "supported",
+        "reason": "The accepted runtime identity probe matches the exact source callsite, expression, symbol, and source hash, and proves the call result was assigned to schema and the same identity reached the configured sink argument. This supports only this single assignment."
+      },
+      {
+        "edge_id": "edge-load-schema-to-get-tree-state",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "In the configured load() execution, schema is passed as the first argument to get_tree at skops/io/_persist.py:150, and the probe observes the selected identity under schema['attrs']['content'][0]['content'] and under get_tree's state parameter.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A nearby call where get_tree receives a different object or the selected identity is not under schema['attrs']['content'][0]['content']; the probe would not show the identity at state.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_persist.py:150",
+          "runtime_probe.identity_path_observations (skops/io/_persist.py:150, skops/io/_audit.py:337)",
+          "runtime_probe.sink.observations[0].identity_paths"
+        ],
+        "verdict": "supported",
+        "reason": "The cited callsite passes schema as argument 0 to get_tree, whose formal parameter is state, and the accepted probe records the selected identity at schema and at state along the same execution."
+      },
+      {
+        "edge_id": "edge-get-tree-state-to-loaded-tree",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "In get_tree, node_cls(state, load_context, trusted=trusted) at skops/io/_audit.py:368 constructs loaded_tree, and the probe observes the selected identity under state['attrs']['content'][0]['content'] and under loaded_tree.children['attrs'].children['content'][0].content.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A nearby run where node_cls constructs a different node type or the selected identity is not carried into loaded_tree's children; the probe would not show the identity at loaded_tree.children['attrs'].children['content'][0].content.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_audit.py:368",
+          "runtime_probe.identity_path_observations (skops/io/_audit.py:369)",
+          "runtime_probe.sink.observations[0].identity_paths"
+        ],
+        "verdict": "supported",
+        "reason": "The cited assignment constructs loaded_tree from state, and the accepted probe records the selected identity under state and then under loaded_tree's nested children path."
+      },
+      {
+        "edge_id": "edge-load-tree-to-construct-receiver",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "At skops/io/_persist.py:152, tree.construct() is invoked on the source-derived tree; the accepted probe stack shows load -> tree.construct -> Node.construct -> OperatorFuncNode._construct -> op(*attrs), and the identity is under tree.children['attrs'].children['content'][0].content and self.children['attrs'].children['content'][0].content.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A nearby run where tree is a different receiver or construct() dispatches to a node type that does not carry the selected identity; the probe would not show the identity at self.children['attrs'].children['content'][0].content.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_persist.py:152",
+          "factory_resolved_targets[0] (source_rooted_loader_receiver_binding, target_class Node, runtime_probe_accepted true)",
+          "runtime_probe.sink.observations[0].execution_stack",
+          "runtime_probe.identity_path_observations (skops/io/_persist.py:151, skops/io/_audit.py:220)"
+        ],
+        "verdict": "supported",
+        "reason": "The factory-resolved receiver evidence matches the callsite, target class Node, and source hash, and the accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self."
+      },
+      {
+        "edge_id": "edge-construct-self-to-inner-construct",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "Node.construct at skops/io/_audit.py:165 calls self._construct(); the accepted probe stack shows Node.construct -> OperatorFuncNode._construct -> op(*attrs), and the selected identity is under self.children['attrs'].children['content'][0].content in both frames.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A nearby run where self is a node type whose _construct does not reach OperatorFuncNode._construct or does not carry the selected identity; the probe would not show the identity at self.children['attrs'].children['content'][0].content in the inner frame.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_audit.py:165",
+          "factory_resolved_targets[1] (runtime_observed_loader_receiver_binding, target_class OperatorFuncNode)",
+          "runtime_probe.sink.observations[0].execution_stack",
+          "runtime_probe.identity_path_observations (skops/io/_audit.py:220)"
+        ],
+        "verdict": "supported",
+        "reason": "The runtime-observed receiver binding matches the callsite, target class OperatorFuncNode, and source hash, and the accepted stack and identity path show the same selected identity under self in the inner _construct frame."
+      },
+      {
+        "edge_id": "edge-operator-attrs-construct-to-attrs",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "In OperatorFuncNode._construct, attrs = self.children['attrs'].construct() at skops/io/_general.py:631 produces attrs, and the accepted probe observes the selected identity under self.children['attrs'].children['content'][0].content and at attrs[0] at the sink argument.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A nearby run where self.children['attrs'].construct() returns a value that does not contain the selected identity, or attrs is reassigned before op(*attrs); the probe would not show the identity at attrs[0].",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_general.py:631",
+          "skops/io/_general.py:632",
+          "runtime_probe.sink.observations[0].identity_paths",
+          "runtime_probe.identity_path_observations (skops/io/_audit.py:220)"
+        ],
+        "verdict": "supported",
+        "reason": "The cited assignment constructs attrs from self.children['attrs'], and the accepted probe records the selected identity under self.children['attrs'].children['content'][0].content and at attrs[0] at the configured sink argument."
+      }
+    ],
+    "missing_edge_ids": [],
+    "summary": "All six proposed CTPC edges are supported by the accepted runtime identity probe and the cited source. The probe matches the exact source callsite, symbol, and source hash, and shows the selected identity flowing from the json.loads assignment through schema, get_tree's state, loaded_tree, the tree.construct receiver, Node.construct's self, and OperatorFuncNode._construct's attrs to the configured sink argument. The evidence supports only these configured edges and does not establish other propagation paths.",
+    "feedback": []
+  }
+}

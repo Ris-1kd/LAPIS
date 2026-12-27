@@ -32,10 +32,12 @@ def _safe_bundle_path(relative: str) -> Path:
 
 def _verify_checksums() -> list[str]:
     failures: list[str] = []
+    listed: set[str] = set()
     for line in CHECKSUMS.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         expected, relative = line.split("  ", 1)
+        listed.add(relative)
         path = _safe_bundle_path(relative)
         if not path.is_file():
             failures.append(f"missing artifact: {relative}")
@@ -43,6 +45,14 @@ def _verify_checksums() -> list[str]:
         actual = hashlib.sha256(path.read_bytes()).hexdigest()
         if actual != expected:
             failures.append(f"SHA-256 mismatch: {relative}")
+    packaged = {
+        path.relative_to(BUNDLE).as_posix()
+        for area in ("archives", "cases", "evidence", "provenance")
+        for path in (BUNDLE / area).rglob("*")
+        if path.is_file()
+    }
+    for relative in sorted(packaged - listed):
+        failures.append(f"artifact missing from SHA256SUMS: {relative}")
     return failures
 
 
@@ -86,6 +96,65 @@ def _verify_source_summary(case: dict[str, Any]) -> str | None:
     return None
 
 
+def _verify_portable_case(case: dict[str, Any]) -> str | None:
+    case_path = _safe_bundle_path(case["portable_case"])
+    if not case_path.is_file():
+        return f"{case['case_id']}: missing portable case input"
+    data = _read_json(case_path)
+    for key in ("dataset_dir", "rule_file", "baseline_summary"):
+        value = data.get(key)
+        if not isinstance(value, str) or Path(value).is_absolute():
+            return f"{case['case_id']}: {key} is not a portable relative path"
+        if not (case_path.parent / value).resolve().is_file() and key != "dataset_dir":
+            return f"{case['case_id']}: missing {key} artifact"
+    dataset = (case_path.parent / data["dataset_dir"]).resolve()
+    if not dataset.is_dir():
+        return f"{case['case_id']}: missing dataset snapshot"
+    runtime_invocation = data.get("runtime_probe_invocation") or {}
+    if runtime_invocation:
+        probe_dataset = runtime_invocation.get("dataset_dir")
+        if not isinstance(probe_dataset, str) or Path(probe_dataset).is_absolute():
+            return f"{case['case_id']}: runtime probe dataset path is not portable"
+        if not (case_path.parent / probe_dataset).resolve().is_dir():
+            return f"{case['case_id']}: missing runtime probe dataset snapshot"
+        if any(Path(str(arg)).is_absolute() for arg in runtime_invocation.get("entrypoint_args", [])):
+            return f"{case['case_id']}: runtime probe has an absolute entrypoint argument"
+    for endpoint in (data.get("source") or {}, data.get("sink") or {}):
+        relative = endpoint.get("file")
+        if not relative or not (dataset / relative).is_file():
+            return f"{case['case_id']}: missing endpoint source file {relative!r}"
+    return None
+
+
+def _verify_archive(case: dict[str, Any]) -> str | None:
+    root = _safe_bundle_path(case["archive_root"])
+    if not root.is_dir():
+        return f"{case['case_id']}: missing archived run directory"
+    for relative in case.get("archive_required_files", []):
+        if not _safe_bundle_path(str(Path(case["archive_root"]) / relative)).is_file():
+            return f"{case['case_id']}: missing archived evidence {relative}"
+    full_loop = case.get("full_loop_archive")
+    if full_loop:
+        full_loop_root = _safe_bundle_path(full_loop)
+        report_path = full_loop_root / "end_to_end_report.json"
+        if not report_path.is_file():
+            return f"{case['case_id']}: missing full E2E report archive"
+        report = _read_json(report_path)
+        closure = report.get("closure_validation") or {}
+        if closure.get("accepted") is not True or closure.get("failures") != []:
+            return f"{case['case_id']}: archived full E2E report is not accepted"
+        checks = closure.get("checks")
+        if not isinstance(checks, dict) or not checks or not all(value is True for value in checks.values()):
+            return f"{case['case_id']}: archived E2E checks are not all true"
+        for relative in case.get("full_loop_required_files", []):
+            if not (full_loop_root / relative).is_file():
+                return f"{case['case_id']}: missing full-loop evidence {relative}"
+    final_scan = _read_json(_safe_bundle_path(case["final_scan"]))
+    if not isinstance(final_scan.get("findingCount"), int) or final_scan["findingCount"] < 1:
+        return f"{case['case_id']}: archived final scan has no finding"
+    return None
+
+
 def main() -> int:
     manifest = _read_json(MANIFEST)
     cases = manifest.get("cases")
@@ -99,6 +168,12 @@ def main() -> int:
             failures.append(f"{case.get('case_id', '<unknown>')}: manifest does not mark case accepted")
             continue
         error = _verify_source_summary(case)
+        if error:
+            failures.append(error)
+        error = _verify_portable_case(case)
+        if error:
+            failures.append(error)
+        error = _verify_archive(case)
         if error:
             failures.append(error)
         error = _verify_proof(case)

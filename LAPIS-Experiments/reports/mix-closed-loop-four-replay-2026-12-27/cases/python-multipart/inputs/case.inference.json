@@ -1,0 +1,60 @@
+{
+  "cve": "CVE-2026-24486",
+  "dataset_dir": "../dataset",
+  "rule_file": "../rules/final-sink-only.json",
+  "source": {
+    "file": "poc/poc_cve_2026_24486_python_multipart.py",
+    "line": 9,
+    "symbol": "filename",
+    "expr": "filename = cve_2026_24486_source()"
+  },
+  "sink": {
+    "file": "python_multipart/multipart.py",
+    "line": 478,
+    "callee": "open",
+    "argument": "path",
+    "expr": "tmp_file = open(path, \"w+b\")"
+  },
+  "analysis_scope": {
+    "source_files": [
+      "poc/poc_cve_2026_24486_python_multipart.py"
+    ],
+    "sink_files": [
+      "python_multipart/multipart.py"
+    ],
+    "functions_of_interest": [],
+    "scope_source": "derived_from_allowed_source_sink_anchors"
+  },
+  "promotion": {
+    "source": "manifest.json",
+    "oracle_blind": true,
+    "benchmark_dir": "../../../../benchmarks/mixed_case/cve-2026-24486-python-multipart"
+  },
+  "baseline_summary": "../baseline-scan-summary.json",
+  "inference_policy": {
+    "answer_labels_removed": true,
+    "forbidden_keys": [
+      "affected_version",
+      "breakpoint",
+      "case_id",
+      "category",
+      "difficulty",
+      "expected_repair_order",
+      "expected_result",
+      "gap_type",
+      "observed_callsite",
+      "official_references",
+      "oracle",
+      "project",
+      "public_callsite",
+      "references",
+      "repair_branch",
+      "vulnerability"
+    ]
+  },
+  "runtime_probe_invocation": {
+    "entrypoint": "cve_2026_24486_driver",
+    "stop_at_sink": true,
+    "dataset_dir": "../dataset"
+  }
+}

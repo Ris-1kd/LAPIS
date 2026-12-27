@@ -1,0 +1,490 @@
+{
+  "schema_version": "lapis.runtime_feedback.v1",
+  "repair_kind": "ccec",
+  "result": "no_finding",
+  "failure_kind": "unreliable_ccec_application",
+  "contract_materialized": false,
+  "frontier_advanced": null,
+  "matched_count": 13,
+  "diagnostic_count": 4202,
+  "per_edge_application": [
+    {
+      "edge_id": "ccec-1",
+      "callsite": "skops/io/_audit.py:165:construct:self._construct()",
+      "target": {
+        "file": "skops/io/_general.py",
+        "line": 629,
+        "function": "_construct",
+        "args": [
+          "self"
+        ]
+      },
+      "application_status": "observed",
+      "match_record_count": 3,
+      "records": [
+        {
+          "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+          "record_line": 2,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_audit.py",
+          "line": 165,
+          "callsite": "self._construct()",
+          "reason": "materialized ccec call edge matched target fclos",
+          "callsite_check": "exact"
+        },
+        {
+          "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+          "record_line": 4,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_audit.py",
+          "line": 165,
+          "callsite": "self._construct()",
+          "reason": "materialized ccec call edge matched target fclos",
+          "callsite_check": "exact"
+        },
+        {
+          "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+          "record_line": 5,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_audit.py",
+          "line": 165,
+          "callsite": "self._construct()",
+          "reason": "materialized ccec call edge matched target fclos",
+          "callsite_check": "exact"
+        }
+      ],
+      "materialized_match_record_count": 3,
+      "rejections": [],
+      "mismatched_callsite_count": 0,
+      "mismatched_callsites": [],
+      "unverified_callsite_count": 0,
+      "unverified_callsites": [],
+      "contextual_record_count": 8,
+      "contextual_records": [
+        {
+          "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+          "record_line": 255,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+          "line": 632,
+          "callsite": null,
+          "reason": "ccec repaired call edge ccec-1",
+          "callsite_check": "unknown"
+        },
+        {
+          "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+          "record_line": 257,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+          "line": 632,
+          "callsite": null,
+          "reason": "ccec repaired call edge ccec-1",
+          "callsite_check": "unknown"
+        },
+        {
+          "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+          "record_line": 311,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+          "line": 632,
+          "callsite": null,
+          "reason": "ccec repaired call edge ccec-1",
+          "callsite_check": "unknown"
+        },
+        {
+          "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+          "record_line": 313,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+          "line": 632,
+          "callsite": null,
+          "reason": "ccec repaired call edge ccec-1",
+          "callsite_check": "unknown"
+        },
+        {
+          "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+          "record_line": 444,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+          "line": 632,
+          "callsite": null,
+          "reason": "ccec repaired call edge ccec-1",
+          "callsite_check": "unknown"
+        },
+        {
+          "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+          "record_line": 446,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+          "line": 632,
+          "callsite": null,
+          "reason": "ccec repaired call edge ccec-1",
+          "callsite_check": "unknown"
+        },
+        {
+          "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+          "record_line": 4195,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+          "line": 632,
+          "callsite": null,
+          "reason": "ccec repaired call edge ccec-1",
+          "callsite_check": "unknown"
+        },
+        {
+          "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+          "record_line": 4197,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+          "line": 632,
+          "callsite": null,
+          "reason": "ccec repaired call edge ccec-1",
+          "callsite_check": "unknown"
+        }
+      ],
+      "target_entry_status": "unknown",
+      "taint_propagation_status": "unknown",
+      "limitation": "target matching is not target-body execution or source-to-sink propagation; absence of a record is not proof of failure"
+    },
+    {
+      "edge_id": "poc-bound-_persist-152-construct",
+      "callsite": "skops/io/_persist.py:152:load:tree.construct()",
+      "target": {
+        "file": "skops/io/_audit.py",
+        "line": 158,
+        "function": "construct",
+        "args": [
+          "self"
+        ]
+      },
+      "application_status": "unreliable",
+      "match_record_count": 1,
+      "records": [
+        {
+          "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+          "record_line": 1,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_persist.py",
+          "line": 152,
+          "callsite": "tree.construct()",
+          "reason": "materialized ccec call edge matched target fclos",
+          "callsite_check": "exact"
+        }
+      ],
+      "materialized_match_record_count": 1,
+      "rejections": [],
+      "mismatched_callsite_count": 1,
+      "mismatched_callsites": [
+        {
+          "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+          "record_line": 3,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_persist.py",
+          "line": 192,
+          "callsite": "tree.construct()",
+          "reason": "materialized ccec call edge matched target fclos",
+          "callsite_check": "mismatch"
+        }
+      ],
+      "unverified_callsite_count": 0,
+      "unverified_callsites": [],
+      "contextual_record_count": 0,
+      "contextual_records": [],
+      "target_entry_status": "unknown",
+      "taint_propagation_status": "unknown",
+      "limitation": "target matching is not target-body execution or source-to-sink propagation; absence of a record is not proof of failure"
+    }
+  ],
+  "failed_boundaries": [
+    {
+      "edge_id": "poc-bound-_persist-152-construct",
+      "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+      "record_line": 3,
+      "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_persist.py",
+      "line": 192,
+      "callsite": "tree.construct()",
+      "reason": "materialized ccec call edge matched target fclos",
+      "callsite_check": "mismatch"
+    }
+  ],
+  "application_reliable": false,
+  "verified_match_count": 4,
+  "verified_materialized_edge_count": 2,
+  "unattributed_matched_count": 0,
+  "unattributed_diagnostic_count": 4189,
+  "progress_note": "An unreached sink does not establish whether an individual local repair advanced. Use per-edge records; do not assign aggregate counts to edges.",
+  "analyzer_consumption": {
+    "provided": true,
+    "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ccec/candidate_edges.llm-supported-subset.json",
+    "candidateEdges": 2,
+    "checkerDiagnostics": 4197,
+    "checkerMatched": 8,
+    "materializedDiagnostics": 5,
+    "materializedMatched": 5,
+    "postCcecSinkReached": true,
+    "status": "unreliable_application",
+    "applicationReliable": false,
+    "verifiedMatchCount": 4,
+    "verifiedMaterializedEdgeCount": 2,
+    "applicationObservations": {
+      "per_edge_application": [
+        {
+          "edge_id": "ccec-1",
+          "callsite": "skops/io/_audit.py:165:construct:self._construct()",
+          "target": {
+            "file": "skops/io/_general.py",
+            "line": 629,
+            "function": "_construct",
+            "args": [
+              "self"
+            ]
+          },
+          "application_status": "observed",
+          "match_record_count": 3,
+          "records": [
+            {
+              "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+              "record_line": 2,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_audit.py",
+              "line": 165,
+              "callsite": "self._construct()",
+              "reason": "materialized ccec call edge matched target fclos",
+              "callsite_check": "exact"
+            },
+            {
+              "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+              "record_line": 4,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_audit.py",
+              "line": 165,
+              "callsite": "self._construct()",
+              "reason": "materialized ccec call edge matched target fclos",
+              "callsite_check": "exact"
+            },
+            {
+              "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+              "record_line": 5,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_audit.py",
+              "line": 165,
+              "callsite": "self._construct()",
+              "reason": "materialized ccec call edge matched target fclos",
+              "callsite_check": "exact"
+            }
+          ],
+          "materialized_match_record_count": 3,
+          "rejections": [],
+          "mismatched_callsite_count": 0,
+          "mismatched_callsites": [],
+          "unverified_callsite_count": 0,
+          "unverified_callsites": [],
+          "contextual_record_count": 8,
+          "contextual_records": [
+            {
+              "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+              "record_line": 255,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+              "line": 632,
+              "callsite": null,
+              "reason": "ccec repaired call edge ccec-1",
+              "callsite_check": "unknown"
+            },
+            {
+              "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+              "record_line": 257,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+              "line": 632,
+              "callsite": null,
+              "reason": "ccec repaired call edge ccec-1",
+              "callsite_check": "unknown"
+            },
+            {
+              "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+              "record_line": 311,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+              "line": 632,
+              "callsite": null,
+              "reason": "ccec repaired call edge ccec-1",
+              "callsite_check": "unknown"
+            },
+            {
+              "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+              "record_line": 313,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+              "line": 632,
+              "callsite": null,
+              "reason": "ccec repaired call edge ccec-1",
+              "callsite_check": "unknown"
+            },
+            {
+              "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+              "record_line": 444,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+              "line": 632,
+              "callsite": null,
+              "reason": "ccec repaired call edge ccec-1",
+              "callsite_check": "unknown"
+            },
+            {
+              "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+              "record_line": 446,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+              "line": 632,
+              "callsite": null,
+              "reason": "ccec repaired call edge ccec-1",
+              "callsite_check": "unknown"
+            },
+            {
+              "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+              "record_line": 4195,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+              "line": 632,
+              "callsite": null,
+              "reason": "ccec repaired call edge ccec-1",
+              "callsite_check": "unknown"
+            },
+            {
+              "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+              "record_line": 4197,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+              "line": 632,
+              "callsite": null,
+              "reason": "ccec repaired call edge ccec-1",
+              "callsite_check": "unknown"
+            }
+          ],
+          "target_entry_status": "unknown",
+          "taint_propagation_status": "unknown",
+          "limitation": "target matching is not target-body execution or source-to-sink propagation; absence of a record is not proof of failure"
+        },
+        {
+          "edge_id": "poc-bound-_persist-152-construct",
+          "callsite": "skops/io/_persist.py:152:load:tree.construct()",
+          "target": {
+            "file": "skops/io/_audit.py",
+            "line": 158,
+            "function": "construct",
+            "args": [
+              "self"
+            ]
+          },
+          "application_status": "unreliable",
+          "match_record_count": 1,
+          "records": [
+            {
+              "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+              "record_line": 1,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_persist.py",
+              "line": 152,
+              "callsite": "tree.construct()",
+              "reason": "materialized ccec call edge matched target fclos",
+              "callsite_check": "exact"
+            }
+          ],
+          "materialized_match_record_count": 1,
+          "rejections": [],
+          "mismatched_callsite_count": 1,
+          "mismatched_callsites": [
+            {
+              "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+              "record_line": 3,
+              "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_persist.py",
+              "line": 192,
+              "callsite": "tree.construct()",
+              "reason": "materialized ccec call edge matched target fclos",
+              "callsite_check": "mismatch"
+            }
+          ],
+          "unverified_callsite_count": 0,
+          "unverified_callsites": [],
+          "contextual_record_count": 0,
+          "contextual_records": [],
+          "target_entry_status": "unknown",
+          "taint_propagation_status": "unknown",
+          "limitation": "target matching is not target-body execution or source-to-sink propagation; absence of a record is not proof of failure"
+        }
+      ],
+      "failed_boundaries": [
+        {
+          "edge_id": "poc-bound-_persist-152-construct",
+          "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+          "record_line": 3,
+          "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_persist.py",
+          "line": 192,
+          "callsite": "tree.construct()",
+          "reason": "materialized ccec call edge matched target fclos",
+          "callsite_check": "mismatch"
+        }
+      ],
+      "application_reliable": false,
+      "verified_match_count": 4,
+      "verified_materialized_edge_count": 2,
+      "unattributed_matched_count": 0,
+      "unattributed_diagnostic_count": 4189
+    }
+  },
+  "trace_validation": {
+    "available": false,
+    "accepted": false,
+    "expected_source": null,
+    "expected_sink": null,
+    "failed_flows": []
+  },
+  "static_obligations": [
+    {
+      "pattern": "guarded_call_edge",
+      "evidence_kind": "receiver_method_call_to_sink_reaching_definition"
+    },
+    {
+      "pattern": "guarded_call_edge",
+      "evidence_kind": "receiver_method_call_to_sink_reaching_definition"
+    }
+  ],
+  "current_gap_diagnosis": {
+    "predicted_gap_type": "connectivity_gap",
+    "classification_source": "baseline_and_static_evidence_only",
+    "evidence_features": {
+      "source_hit": true,
+      "sink_hit": true,
+      "complete_taint_path_found": false,
+      "symbolic_or_dangling_callee": false,
+      "call_context_reachable": false,
+      "local_connectivity_candidate_count": 2,
+      "source_rooted_connectivity_candidate": false,
+      "path_relevant_symbolic_callee": false,
+      "corridor_anchored": false,
+      "unmapped_local_endpoint": null,
+      "corridor_path_exists": null,
+      "callgraph_path_proven": false,
+      "callgraph_path_support_basis": "unproven",
+      "reviewed_ccec_path_joined": false,
+      "reviewed_ccec_path_dispatch_count": 0,
+      "explicit_corridor_open": false,
+      "source_frontier_dangling": false,
+      "callgraph_complete_for_taint_path": false,
+      "forward_frontier_available": true,
+      "sink_backward_dependency_available": true,
+      "propagation_structure_kinds": [
+        "assignments"
+      ],
+      "negative_evidence_count": 0,
+      "static_dataflow_path_proven": false,
+      "static_dataflow_path_edge_count": 0
+    },
+    "evidence_scores": {
+      "connectivity": 0,
+      "propagation": 7
+    },
+    "confidence": "low",
+    "alternative": "connectivity_gap",
+    "classification_reason": "Local propagation evidence outweighs the available connectivity evidence.",
+    "confirmed_gap_type": null,
+    "primary_gap": null,
+    "secondary_gap": null,
+    "next_step": "run_ccec",
+    "needs_post_ccec_rediagnosis": false,
+    "reason": [
+      "source and sink are observed with local propagation structures: assignments",
+      "forward and backward slices exist but no complete taint path was reported",
+      "CTPC is blocked because a complete source-to-sink callgraph corridor has not been proven",
+      "Local propagation evidence outweighs the available connectivity evidence.",
+      "CCEC actual callsite application is unverified; this run cannot prove graph completion"
+    ],
+    "diagnostic_actions": [],
+    "call_boundary_summary": {
+      "available": false,
+      "counts": {},
+      "graph_location_anomalies": 0,
+      "local_ccec_review_count": 0,
+      "proves_taint_propagation": false
+    },
+    "callgraph_complete_for_taint_path": false,
+    "application_evidence_usable": false
+  },
+  "current_evidence_pack": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/evidence/post-ccec-1/evidence_pack.json"
+}

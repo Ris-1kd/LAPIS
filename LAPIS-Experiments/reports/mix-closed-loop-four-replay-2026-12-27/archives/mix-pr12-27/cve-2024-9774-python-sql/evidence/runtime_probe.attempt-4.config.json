@@ -1,0 +1,20 @@
+{
+  "dataset_dir": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2024-9774-python-sql/dataset",
+  "source": {
+    "file": "app.py",
+    "line": 33,
+    "symbol": "where_fragment",
+    "expr": "where_fragment = get_user_where_fragment()"
+  },
+  "sink": {
+    "file": "sql/operators.py",
+    "line": 124,
+    "callee": "map",
+    "argument": "self",
+    "expr": "return '(' + (' %s ' % self._operator).join(map(str, self)) + ')'"
+  },
+  "entrypoint": "cve_trigger",
+  "invocation": {
+    "stop_at_sink": true
+  }
+}

@@ -1,0 +1,123 @@
+{
+  "projectName": "dataset",
+  "projectPath": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/",
+  "yasaVersion": "0.3.1",
+  "parallelWorkers": 1,
+  "cgAlgorithm": "DEFAULT",
+  "dumpAllCG": false,
+  "dumpAST": false,
+  "scanStartTime": "2026-12-27T06:27:00.077Z",
+  "scanEndTime": "2026-12-27T06:27:07.422Z",
+  "findingCount": 2,
+  "language": "python",
+  "fileCount": 12,
+  "lineCount": 2383,
+  "totalTimeMs": 7345,
+  "markedSourceCount": 4,
+  "matchedSinkCount": 4,
+  "entryPointCount": 19,
+  "parseMs": 2381,
+  "parseCodeMs": 2058,
+  "preloadMs": 15,
+  "processModuleMs": 289,
+  "startAnalyzeMs": 13,
+  "symbolInterpretMs": 4656,
+  "execCount": 24054,
+  "execInstCount": 2468,
+  "avgExecTimePerInst": 0,
+  "avgInstExecCount": 9.746353322528362,
+  "execTimeP70Ms": 0,
+  "execTimeP99Ms": 0,
+  "execTimeP100Ms": 0,
+  "execTimesP70": 2,
+  "execTimesP99": 95,
+  "execTimesP100": 300,
+  "ruleConfig": [
+    {
+      "checkerIds": [
+        "taint_flow_python_input",
+        "taint_flow_python_input_inner"
+      ],
+      "entrypoints": [
+        {
+          "filePath": "/skops/io/_persist.py",
+          "functionName": "load",
+          "attribute": "skops file loader",
+          "funcLocStart": 116,
+          "funcLocEnd": 154
+        },
+        {
+          "filePath": "/skops/io/_persist.py",
+          "functionName": "loads",
+          "attribute": "skops bytes loader",
+          "funcLocStart": 157,
+          "funcLocEnd": 194
+        },
+        {
+          "filePath": "/skops/io/_audit.py",
+          "functionName": "get_tree",
+          "attribute": "schema node factory",
+          "funcLocStart": 302,
+          "funcLocEnd": 369
+        },
+        {
+          "filePath": "/skops/io/_audit.py",
+          "functionName": "construct",
+          "attribute": "node construction dispatcher",
+          "funcLocStart": 158,
+          "funcLocEnd": 166,
+          "funcReceiverType": "Node"
+        },
+        {
+          "filePath": "/skops/io/_general.py",
+          "functionName": "_construct",
+          "attribute": "OperatorFuncNode dynamic operator call",
+          "funcLocStart": 77,
+          "funcLocEnd": 82,
+          "funcReceiverType": "DictNode"
+        }
+      ],
+      "sources": {
+        "TaintSource": [
+          {
+            "path": "schema",
+            "kind": "PYTHON_INPUT",
+            "scopeFile": "/skops/io/_persist.py",
+            "scopeFunc": "load",
+            "locStart": 148,
+            "locEnd": 150,
+            "attribute": "Attacker-controlled schema.json loaded from a skops file"
+          },
+          {
+            "path": "schema",
+            "kind": "PYTHON_INPUT",
+            "scopeFile": "/skops/io/_persist.py",
+            "scopeFunc": "loads",
+            "locStart": 188,
+            "locEnd": 190,
+            "attribute": "Attacker-controlled schema.json loaded from skops bytes"
+          }
+        ]
+      },
+      "sinks": {
+        "FuncCallTaintSink": [
+          {
+            "fsig": "op",
+            "args": [
+              "0"
+            ],
+            "scopeFile": "/skops/io/_general.py",
+            "scopeFunc": "OperatorFuncNode._construct",
+            "locStart": 632,
+            "locEnd": 632,
+            "attribute": "OperatorFuncNode invokes a schema-selected operator function"
+          }
+        ]
+      },
+      "sanitizers": [],
+      "outputAtTaint": {
+        "traceStrategy": "full"
+      }
+    }
+  ]
+}

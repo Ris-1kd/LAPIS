@@ -1,0 +1,131 @@
+{
+  "schema_version": "lapis.independent_contract_review.v1",
+  "kind": "ctpc",
+  "status": "accepted",
+  "model": "deepseek-chat",
+  "review_mode": "batch",
+  "reviews": [
+    {
+      "edge_id": "edge-source-assignment-call-result",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "A configured load() run reads schema.json whose parsed value contains the selected identity; the accepted probe records assignment_call at skops/io/_persist.py:148 with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and the same identity reaches the configured sink argument.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A nearby run where schema is assigned from a different call or the selected identity is not the json.loads return value assigned to schema; the probe would not show call_return_identity_matches_assignment for this callsite.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_persist.py:148",
+        "runtime_probe.source.assignment_observed",
+        "runtime_probe.source.call_return_identity_matches_assignment",
+        "runtime_probe.source.selected_identity_observed",
+        "runtime_probe.sink.observations[0].source_identity_at_argument"
+      ],
+      "verdict": "supported",
+      "reason": "The accepted runtime identity probe matches the exact source callsite, expression, symbol, and source hash, and proves the call result was assigned to schema and the same identity reached the configured sink argument. This supports only this single assignment."
+    },
+    {
+      "edge_id": "edge-load-schema-to-get-tree-state",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "In the configured load() execution, schema is passed as the first argument to get_tree at skops/io/_persist.py:150, and the probe observes the selected identity under schema['attrs']['content'][0]['content'] and under get_tree's state parameter.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A nearby call where get_tree receives a different object or the selected identity is not under schema['attrs']['content'][0]['content']; the probe would not show the identity at state.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_persist.py:150",
+        "runtime_probe.identity_path_observations (skops/io/_persist.py:150, skops/io/_audit.py:337)",
+        "runtime_probe.sink.observations[0].identity_paths"
+      ],
+      "verdict": "supported",
+      "reason": "The cited callsite passes schema as argument 0 to get_tree, whose formal parameter is state, and the accepted probe records the selected identity at schema and at state along the same execution."
+    },
+    {
+      "edge_id": "edge-get-tree-state-to-loaded-tree",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "In get_tree, node_cls(state, load_context, trusted=trusted) at skops/io/_audit.py:368 constructs loaded_tree, and the probe observes the selected identity under state['attrs']['content'][0]['content'] and under loaded_tree.children['attrs'].children['content'][0].content.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A nearby run where node_cls constructs a different node type or the selected identity is not carried into loaded_tree's children; the probe would not show the identity at loaded_tree.children['attrs'].children['content'][0].content.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_audit.py:368",
+        "runtime_probe.identity_path_observations (skops/io/_audit.py:369)",
+        "runtime_probe.sink.observations[0].identity_paths"
+      ],
+      "verdict": "supported",
+      "reason": "The cited assignment constructs loaded_tree from state, and the accepted probe records the selected identity under state and then under loaded_tree's nested children path."
+    },
+    {
+      "edge_id": "edge-load-tree-to-construct-receiver",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "At skops/io/_persist.py:152, tree.construct() is invoked on the source-derived tree; the accepted probe stack shows load -> tree.construct -> Node.construct -> OperatorFuncNode._construct -> op(*attrs), and the identity is under tree.children['attrs'].children['content'][0].content and self.children['attrs'].children['content'][0].content.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A nearby run where tree is a different receiver or construct() dispatches to a node type that does not carry the selected identity; the probe would not show the identity at self.children['attrs'].children['content'][0].content.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_persist.py:152",
+        "factory_resolved_targets[0] (source_rooted_loader_receiver_binding, target_class Node, runtime_probe_accepted true)",
+        "runtime_probe.sink.observations[0].execution_stack",
+        "runtime_probe.identity_path_observations (skops/io/_persist.py:151, skops/io/_audit.py:220)"
+      ],
+      "verdict": "supported",
+      "reason": "The factory-resolved receiver evidence matches the callsite, target class Node, and source hash, and the accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self."
+    },
+    {
+      "edge_id": "edge-construct-self-to-inner-construct",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "Node.construct at skops/io/_audit.py:165 calls self._construct(); the accepted probe stack shows Node.construct -> OperatorFuncNode._construct -> op(*attrs), and the selected identity is under self.children['attrs'].children['content'][0].content in both frames.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A nearby run where self is a node type whose _construct does not reach OperatorFuncNode._construct or does not carry the selected identity; the probe would not show the identity at self.children['attrs'].children['content'][0].content in the inner frame.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_audit.py:165",
+        "factory_resolved_targets[1] (runtime_observed_loader_receiver_binding, target_class OperatorFuncNode)",
+        "runtime_probe.sink.observations[0].execution_stack",
+        "runtime_probe.identity_path_observations (skops/io/_audit.py:220)"
+      ],
+      "verdict": "supported",
+      "reason": "The runtime-observed receiver binding matches the callsite, target class OperatorFuncNode, and source hash, and the accepted stack and identity path show the same selected identity under self in the inner _construct frame."
+    },
+    {
+      "edge_id": "edge-operator-attrs-construct-to-attrs",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "In OperatorFuncNode._construct, attrs = self.children['attrs'].construct() at skops/io/_general.py:631 produces attrs, and the accepted probe observes the selected identity under self.children['attrs'].children['content'][0].content and at attrs[0] at the sink argument.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A nearby run where self.children['attrs'].construct() returns a value that does not contain the selected identity, or attrs is reassigned before op(*attrs); the probe would not show the identity at attrs[0].",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_general.py:631",
+        "skops/io/_general.py:632",
+        "runtime_probe.sink.observations[0].identity_paths",
+        "runtime_probe.identity_path_observations (skops/io/_audit.py:220)"
+      ],
+      "verdict": "supported",
+      "reason": "The cited assignment constructs attrs from self.children['attrs'], and the accepted probe records the selected identity under self.children['attrs'].children['content'][0].content and at attrs[0] at the configured sink argument."
+    }
+  ],
+  "missing_edge_ids": [],
+  "summary": "All six proposed CTPC edges are supported by the accepted runtime identity probe and the cited source. The probe matches the exact source callsite, symbol, and source hash, and shows the selected identity flowing from the json.loads assignment through schema, get_tree's state, loaded_tree, the tree.construct receiver, Node.construct's self, and OperatorFuncNode._construct's attrs to the configured sink argument. The evidence supports only these configured edges and does not establish other propagation paths.",
+  "feedback": []
+}

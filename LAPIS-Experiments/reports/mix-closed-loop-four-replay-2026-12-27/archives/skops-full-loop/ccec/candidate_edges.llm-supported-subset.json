@@ -1,0 +1,151 @@
+{
+  "schema_version": "lapis.ccec_candidates.v1",
+  "case_id": "blind-case",
+  "predicted_gap_type": "unknown",
+  "ccec_mode": "hard",
+  "generation_mechanism": "llm_synthesized_virtual_or_materialized_edge",
+  "llm_role": "Synthesize guarded receiver-dispatch edges from the exposed AST connectivity candidates; no source-rooted bridge is exposed.",
+  "candidate_edges": [
+    {
+      "edge_id": "ccec-1",
+      "caller": "skops.io._audit.Node.construct",
+      "callsite": "skops/io/_audit.py:165",
+      "boundary_callsite": "skops/io/_audit.py:165:construct:self._construct()",
+      "callee": "skops.io._general._construct#line_629",
+      "callee_kind": "real_function",
+      "semantic_role": "ordinary_call",
+      "target": {
+        "file": "skops/io/_general.py",
+        "line": 629,
+        "function": "_construct",
+        "args": [
+          "self"
+        ]
+      },
+      "confidence": 0.45,
+      "guards": [
+        "Receiver self must be an instance whose _construct resolves to skops/io/_general.py:629; name equality alone does not prove dispatch."
+      ],
+      "guard_evidence": [
+        {
+          "condition": "Observed receiver callsite self._construct() names method _construct.",
+          "derived_from": "ast_callsite",
+          "evidence": {
+            "file": "skops/io/_audit.py",
+            "line": 165,
+            "code": "self._construct()"
+          }
+        },
+        {
+          "condition": "Candidate definition _construct at skops/io/_general.py:629 directly reaches the sink op(*attrs).",
+          "derived_from": "baseline_diagnostic",
+          "evidence": {
+            "file": "skops/io/_general.py",
+            "line": 629,
+            "code": "def _construct(self):"
+          }
+        }
+      ],
+      "evidence": [
+        "connectivity_candidates[0] suggests receiver_method_call_to_sink_reaching_definition for self._construct().",
+        "sink_backward_dependency shows op = getattr(operator, self.class_name) and attrs = self.children[\"attrs\"].construct() in _construct."
+      ],
+      "contract": {
+        "preconditions": [
+          "self._construct resolves to the concrete definition at skops/io/_general.py:629."
+        ],
+        "effects": [
+          {
+            "kind": "add_call_edge",
+            "from": "skops.io._audit.Node.construct",
+            "to": "skops.io._general._construct#line_629",
+            "at": "self._construct()"
+          }
+        ],
+        "must_not_apply_when": [
+          "Receiver binding resolves _construct to a different concrete definition."
+        ]
+      },
+      "ccec_location_source": "unique_source_ast"
+    },
+    {
+      "edge_id": "poc-bound-_persist-152-construct",
+      "caller": "load",
+      "callsite": "skops/io/_persist.py:152",
+      "boundary_callsite": "skops/io/_persist.py:152:load:tree.construct()",
+      "callee": "skops.io._audit.Node.construct#line_158",
+      "callee_kind": "real_function",
+      "target": {
+        "file": "skops/io/_audit.py",
+        "line": 158,
+        "function": "construct",
+        "args": [
+          "self"
+        ]
+      },
+      "confidence": 0.8,
+      "guards": [
+        "receiver at skops/io/_persist.py:152 is bound to Node"
+      ],
+      "guard_evidence": [
+        {
+          "condition": "PoC and source constructor evidence bind receiver to Node",
+          "derived_from": "poc_observed_receiver_binding",
+          "evidence": {
+            "file": "skops/io/_persist.py",
+            "line": 152,
+            "code": "tree.construct()"
+          }
+        }
+      ],
+      "evidence": [
+        "POC receiver binding: skops/io/_persist.py:152",
+        "Observed candidate boundary: skops/io/_persist.py:152",
+        "Concrete target definition: skops/io/_audit.py:158:construct"
+      ],
+      "contract": {
+        "preconditions": [
+          "receiver at skops/io/_persist.py:152 is a Node"
+        ],
+        "effects": [
+          {
+            "kind": "add_call_edge",
+            "from": "load",
+            "to": "skops.io._audit.Node.construct#line_158",
+            "at": "tree.construct()"
+          }
+        ],
+        "must_not_apply_when": [
+          "receiver is not a Node"
+        ]
+      },
+      "ccec_location_source": "poc_receiver_binding"
+    }
+  ],
+  "ranking": {
+    "top_k": 2,
+    "ranking_reason": [
+      "Both exposed connectivity candidates are receiver-method calls to _construct definitions that directly reach the sink.",
+      "No source_path_bridges or source-rooted connectivity candidate is exposed, so neither edge is proven to connect the source anchor to the sink."
+    ]
+  },
+  "validation_expectations": {
+    "structural": "callee exists or can be materialized from evidence",
+    "graph_progress": "source frontier advances beyond the symbolic/dangling callsite",
+    "taint_progress": "source becomes closer to sink; possible propagation gaps require post-CCEC rediagnosis"
+  },
+  "dataflow_still_required": true,
+  "notes": [
+    "No source-rooted connectivity candidate or source_path_bridges are exposed; the source anchor is in skops/io/_persist.py while both candidates are in _audit.py/_general.py.",
+    "Receiver bindings for self._construct() and super()._construct() are unproven; these edges are conditional candidates only.",
+    "Decorator evidence for temp_setattr and _get_state is not proof of callback invocation, so no callback edges were generated.",
+    "Dataflow remains pending until post-CCEC rediagnosis confirms propagation."
+  ],
+  "poc_bound_edge_ids": [
+    "poc-bound-_persist-152-construct"
+  ],
+  "dataset_dir": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset",
+  "review_pruned_edge_ids": [
+    "ccec-2"
+  ]
+}

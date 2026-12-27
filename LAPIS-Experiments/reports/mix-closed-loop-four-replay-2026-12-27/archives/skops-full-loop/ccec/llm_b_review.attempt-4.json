@@ -1,0 +1,16 @@
+{
+  "schema_version": "lapis.independent_contract_review.v1",
+  "kind": "ccec",
+  "status": "unknown",
+  "model": "deepseek-chat",
+  "review_mode": "single_edge_retry",
+  "reviews": [],
+  "missing_edge_ids": [
+    "ccec-1",
+    "ccec-2"
+  ],
+  "summary": "Batch review was malformed; independent per-edge retry was used.",
+  "feedback": [
+    "missing reviews: ccec-1, ccec-2"
+  ]
+}

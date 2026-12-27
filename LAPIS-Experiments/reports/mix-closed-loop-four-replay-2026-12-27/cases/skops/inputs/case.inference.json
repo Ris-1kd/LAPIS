@@ -1,0 +1,73 @@
+{
+  "cve": "CVE-2025-54412",
+  "dataset_dir": "../dataset",
+  "rule_file": "../rules/final-sink-only.json",
+  "source": {
+    "file": "skops/io/_persist.py",
+    "line": 148,
+    "symbol": "schema",
+    "expr": "schema = json.loads(input_zip.read(\"schema.json\"))"
+  },
+  "sink": {
+    "file": "skops/io/_general.py",
+    "line": 632,
+    "callee": "op",
+    "argument": "attrs",
+    "expr": "return op(*attrs)"
+  },
+  "analysis_scope": {
+    "source_files": [
+      "skops/io/_persist.py"
+    ],
+    "sink_files": [
+      "skops/io/_general.py"
+    ],
+    "functions_of_interest": [],
+    "scope_source": "derived_from_allowed_source_sink_anchors"
+  },
+  "promotion": {
+    "source": "manifest.json",
+    "oracle_blind": true,
+    "benchmark_dir": "../../../../benchmarks/mixed_case/cve-2025-54412-skops"
+  },
+  "baseline_summary": "../baseline-scan-summary.json",
+  "runtime_probe_invocation": {
+    "dataset_dir": "../runtime-dataset",
+    "entrypoint": "load",
+    "entrypoint_args": [
+      "LAPIS-Experiments/reports/mix-closed-loop-four-replay-2026-12-27/cases/skops/fixtures/lapis-pr12-safe-string.skops"
+    ],
+    "entrypoint_kwargs": {
+      "trusted": [
+        "operator.itemgetter"
+      ]
+    },
+    "identity_selector": {
+      "kind": "unique_string",
+      "value": "\"safe-token\""
+    },
+    "python_executable": "/usr/bin/python3",
+    "stop_at_sink": true
+  },
+  "inference_policy": {
+    "answer_labels_removed": true,
+    "forbidden_keys": [
+      "affected_version",
+      "breakpoint",
+      "case_id",
+      "category",
+      "difficulty",
+      "expected_repair_order",
+      "expected_result",
+      "gap_type",
+      "observed_callsite",
+      "official_references",
+      "oracle",
+      "project",
+      "public_callsite",
+      "references",
+      "repair_branch",
+      "vulnerability"
+    ]
+  }
+}

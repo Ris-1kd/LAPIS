@@ -1,0 +1,119 @@
+{
+  "reviews": [
+    {
+      "edge_id": "edge-source-assignment-call-result",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "load() reads schema.json containing the selected identity under schema['attrs']['content'][0]['content']; json.loads returns the dict and the same object is assigned to schema, then reaches op(*attrs) as attrs[0].",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "load() reads a schema.json whose selected identity is absent, or the call result is rebound to a different object before the sink; the configured identity is not the object assigned to schema.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_persist.py:148",
+        "runtime_probe.source: assignment_call, assignment_observed=true, call_return_identity_matches_assignment=true, selected_identity_observed=true, sha256=1ff09fbd6e1a76ff973a3b69e9b104d72f3c6776d140e4f19704d67fb8ee7039",
+        "runtime_probe.sink.observations[0]: source_identity_at_argument=true, identity_paths=[attrs[0]]"
+      ],
+      "verdict": "supported",
+      "reason": "The accepted runtime identity probe proves the exact configured call result at _persist.py:148 was assigned to schema and the same selected identity reached the configured sink argument; the edge's call expression, target symbol, file, line and code match the probe and cited source."
+    },
+    {
+      "edge_id": "edge-load-schema-to-get-tree-state",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "load() passes the schema dict to get_tree(schema, load_context, trusted=trusted); the selected identity at schema['attrs']['content'][0]['content'] is observed in get_tree's state formal at the same path.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "get_tree is called with a different dict (e.g. a copy or a schema without the selected identity), so state does not carry the selected identity.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_persist.py:150",
+        "skops/io/_audit.py:302",
+        "runtime_probe.identity_path_observations: _persist.py:150 schema -> schema['attrs']['content'][0]['content']; _audit.py:337 state -> state['attrs']['content'][0]['content']"
+      ],
+      "verdict": "supported",
+      "reason": "The cited call passes schema as argument 0 to get_tree, whose formal is state, and the accepted runtime identity path shows the same selected identity under schema['attrs']['content'][0]['content'] and state['attrs']['content'][0]['content']."
+    },
+    {
+      "edge_id": "edge-get-tree-state-to-loaded-tree",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "get_tree constructs node_cls(state, load_context, trusted=trusted) and the selected identity under state['attrs']['content'][0]['content'] is observed under loaded_tree.children['attrs'].children['content'][0].content.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "node_cls is a node type that does not store the selected identity in its children (e.g. a JsonNode or a node whose state lacks the attrs/content path), so loaded_tree does not carry the identity.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_audit.py:368",
+        "runtime_probe.identity_path_observations: _audit.py:369 loaded_tree -> loaded_tree.children['attrs'].children['content'][0].content; _audit.py:369 state -> state['attrs']['content'][0]['content']"
+      ],
+      "verdict": "supported",
+      "reason": "The cited assignment constructs loaded_tree from state, and the accepted runtime identity path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content."
+    },
+    {
+      "edge_id": "edge-load-tree-to-construct-receiver",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "load() calls tree.construct() where tree is the Node returned by get_tree; the selected identity under tree.children['attrs'].children['content'][0].content is bound to Node.construct's self.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "tree.construct() is invoked on a different Node instance (e.g. a CachedNode or a node without the attrs/content children), so self does not carry the selected identity.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_persist.py:152",
+        "skops/io/_audit.py:158",
+        "factory_resolved_targets[0]: callsite _persist.py:152 tree.construct, target_class Node, target_definition _audit.py:158 Node.construct, runtime_probe_accepted=true",
+        "runtime_probe.sink.observations[0].execution_stack: _general.py:632 _construct, _audit.py:165 construct, _persist.py:152 load"
+      ],
+      "verdict": "supported",
+      "reason": "The factory-resolved target evidence matches the callsite, receiver class Node and target Node.construct, and the accepted runtime stack shows load -> tree.construct -> Node.construct with the selected identity under self.children['attrs'].children['content'][0].content."
+    },
+    {
+      "edge_id": "edge-construct-self-to-inner-construct",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "Node.construct calls self._construct() on an OperatorFuncNode receiver; the selected identity under self.children['attrs'].children['content'][0].content is bound to OperatorFuncNode._construct's self.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "Node.construct calls self._construct() on a receiver whose class is not OperatorFuncNode (e.g. DictNode or JsonNode), so the selected identity does not reach OperatorFuncNode._construct's self.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_audit.py:165",
+        "skops/io/_general.py:629",
+        "factory_resolved_targets[1]: callsite _audit.py:165 self._construct, target_class OperatorFuncNode, runtime_stack [_general.py:632, _audit.py:165, _persist.py:152]"
+      ],
+      "verdict": "supported",
+      "reason": "The runtime-observed loader receiver binding matches the callsite and target class OperatorFuncNode, and the accepted runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content."
+    },
+    {
+      "edge_id": "edge-operator-attrs-construct-to-attrs",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "OperatorFuncNode._construct executes attrs = self.children['attrs'].construct(); the selected identity under self.children['attrs'].children['content'][0].content is observed at attrs[0] and then at op(*attrs).",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "self.children['attrs'].construct() returns a tuple that does not contain the selected identity (e.g. the attrs child was constructed from a different state), so attrs[0] is not the selected identity.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "skops/io/_general.py:631",
+        "skops/io/_general.py:632",
+        "runtime_probe.sink.observations[0]: source_identity_at_argument=true, identity_paths=[attrs[0]], execution_stack [_general.py:632, _audit.py:165, _persist.py:152]"
+      ],
+      "verdict": "supported",
+      "reason": "The cited assignment constructs attrs from self.children['attrs'], and the accepted runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] at the configured sink argument."
+    }
+  ],
+  "summary": "All six CTPC edges are supported by the cited source and the accepted runtime identity probe: the probe proves the exact configured call result at _persist.py:148 was assigned to schema and the same selected identity reached op(*attrs) as attrs[0] on one execution stack, and the factory-resolved receiver bindings match the tree.construct and self._construct callsites. The edges model only the configured source assignment and the observed identity path; they do not establish other propagation edges or a complete source-to-sink corridor beyond the probe's configured execution."
+}

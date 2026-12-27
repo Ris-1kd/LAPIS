@@ -10,6 +10,32 @@
       "source_commit": "971f4a52",
       "source_summary": "provenance/saved-six-retest-summary.json",
       "accepted": true,
+      "portable_case": "cases/pyload/inputs/case.inference.json",
+      "archive_root": "archives/saved-six/cve-2025-55156-pyload",
+      "full_loop_archive": "archives/full-loop/cve-2025-55156-pyload",
+      "final_scan": "archives/saved-six/cve-2025-55156-pyload/runs/ccec-plus-ctpc-exact-uast-v3/scan_summary.json",
+      "archive_required_files": [
+        "full-gate-recheck.json",
+        "trace_validation.json",
+        "evidence/runtime_probe.accepted.json",
+        "evidence/runtime_probe.accepted.config.json",
+        "ctpc/ctpc.source-anchor.json",
+        "ctpc/llm_b_review.source-anchor.json",
+        "runs/ccec-plus-ctpc-exact-uast-v3/report.sarif",
+        "runs/ccec-plus-ctpc-exact-uast-v3_full_cve_report.json"
+      ],
+      "full_loop_required_files": [
+        "end_to_end_report.json",
+        "inputs/case.inference.json",
+        "ccec/candidate_edges.json",
+        "ccec/llm_b_review.json",
+        "ctpc/ctpc.llm.json",
+        "ctpc/llm_b_review.json",
+        "trace_validation.json",
+        "runs/post-ccec-ctpc/scan_summary.json",
+        "runs/post-ccec-ctpc/report.sarif",
+        "runs/post-ccec-ctpc_full_cve_report.json"
+      ],
       "proof": "evidence/pyload/full-gate.json",
       "proof_kind": "full_gate"
     },
@@ -20,6 +46,21 @@
       "source_commit": "971f4a52",
       "source_summary": "provenance/saved-six-retest-summary.json",
       "accepted": true,
+      "portable_case": "cases/python-multipart/inputs/case.inference.json",
+      "archive_root": "archives/saved-six/cve-2026-24486-python-multipart",
+      "final_scan": "archives/saved-six/cve-2026-24486-python-multipart/runs/ccec-plus-ctpc-exact-uast-v3/scan_summary.json",
+      "archive_required_files": [
+        "full-gate-recheck.json",
+        "trace_validation.recheck.json",
+        "evidence/runtime_probe.stop-at-sink.json",
+        "evidence/runtime_probe.stop-at-sink.config.json",
+        "ccec/runtime-path-subset.json",
+        "ccec/runtime-path-subset.validation.json",
+        "ctpc/ctpc.source-anchor.json",
+        "ctpc/llm_b_review.source-anchor.json",
+        "runs/ccec-plus-ctpc-exact-uast-v3/report.sarif",
+        "runs/ccec-plus-ctpc-exact-uast-v3_full_cve_report.json"
+      ],
       "proof": "evidence/python-multipart/full-gate.json",
       "proof_kind": "full_gate"
     },
@@ -30,8 +71,30 @@
       "source_commit": "971f4a52",
       "source_summary": "provenance/saved-six-retest-summary.json",
       "accepted": true,
-      "proof": "evidence/skops/trace_validation.json",
-      "proof_kind": "trace_validation"
+      "portable_case": "cases/skops/inputs/case.inference.json",
+      "archive_root": "archives/saved-six/cve-2025-54412-skops",
+      "full_loop_archive": "archives/skops-full-loop",
+      "final_scan": "archives/skops-full-loop/runs/post-ccec-ctpc/scan_summary.json",
+      "archive_required_files": [
+        "trace_validation.json",
+        "runs/ccec-plus-ctpc-retest/report.sarif",
+        "runs/ccec-plus-ctpc-retest_full_cve_report.json",
+        "runs/ccec-plus-ctpc-retest/scan_summary.json"
+      ],
+      "full_loop_required_files": [
+        "end_to_end_report.json",
+        "inputs/case.inference.json",
+        "ccec/candidate_edges.json",
+        "ccec/llm_b_review.json",
+        "ctpc/ctpc.llm.json",
+        "ctpc/llm_b_review.json",
+        "trace_validation.json",
+        "runs/post-ccec-ctpc/scan_summary.json",
+        "runs/post-ccec-ctpc/report.sarif",
+        "runs/post-ccec-ctpc_full_cve_report.json"
+      ],
+      "proof": "evidence/skops/closure.json",
+      "proof_kind": "closure"
     },
     {
       "case_id": "cve-2024-9774-python-sql",
@@ -40,6 +103,22 @@
       "source_commit": "64b0143e",
       "source_summary": "provenance/latest-three-closure-summary.json",
       "accepted": true,
+      "portable_case": "cases/python-sql/inputs/case.inference.json",
+      "archive_root": "archives/mix-pr12-27/cve-2024-9774-python-sql",
+      "final_scan": "archives/mix-pr12-27/cve-2024-9774-python-sql/runs/post-ccec-ctpc-attempt-7/scan_summary.json",
+      "archive_required_files": [
+        "closure-attempt-7.json",
+        "full-gate-attempt-7.json",
+        "inputs/case.inference.json",
+        "evidence/runtime_probe.attempt-4.json",
+        "evidence/runtime_probe.attempt-4.config.json",
+        "ccec/candidate_edges.json",
+        "ccec/llm_b_review.json",
+        "ctpc/ctpc.attempt-7.json",
+        "ctpc/llm_b_review.attempt-7.json",
+        "runs/post-ccec-ctpc-attempt-7/report.sarif",
+        "runs/post-ccec-ctpc-attempt-7_full_cve_report.json"
+      ],
       "proof": "evidence/python-sql/closure.json",
       "proof_kind": "closure"
     }

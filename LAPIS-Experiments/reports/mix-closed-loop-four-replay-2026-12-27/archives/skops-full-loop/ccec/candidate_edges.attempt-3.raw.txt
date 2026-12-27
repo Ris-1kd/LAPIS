@@ -1,0 +1,90 @@
+{
+  "schema_version": "lapis.ccec_candidates.v1",
+  "case_id": "blind-case",
+  "predicted_gap_type": "unknown",
+  "ccec_mode": "hard",
+  "generation_mechanism": "llm_synthesized_virtual_or_materialized_edge",
+  "llm_role": "Retain the single independently supported receiver-dispatch edge and tighten its guard with the concrete owner-class and dispatch evidence; no new edge is added because no factory_resolved_targets, inherited_receiver_bindings, or runtime probe ties the receiver to a concrete _construct definition.",
+  "candidate_edges": [
+    {
+      "edge_id": "ccec-1",
+      "caller": "skops.io._audit.Node.construct",
+      "callsite": "self._construct()",
+      "boundary_callsite": "skops/io/_audit.py:165:construct:self._construct()",
+      "callee": "skops.io._general._construct#line_629",
+      "callee_kind": "real_function",
+      "semantic_role": "ordinary_call",
+      "target": {
+        "file": "skops/io/_general.py",
+        "line": 629,
+        "function": "_construct",
+        "args": [
+          "self"
+        ]
+      },
+      "confidence": 0.4,
+      "guards": [
+        "Receiver self at skops/io/_audit.py:165 must be an OperatorFuncNode instance so that self._construct resolves to skops/io/_general.py:629; name equality alone does not prove dispatch."
+      ],
+      "guard_evidence": [
+        {
+          "condition": "Observed receiver callsite self._construct() names method _construct inside Node.construct.",
+          "derived_from": "ast_callsite",
+          "evidence": {
+            "file": "skops/io/_audit.py",
+            "line": 165,
+            "code": "self._construct()"
+          }
+        },
+        {
+          "condition": "Candidate definition _construct at skops/io/_general.py:629 directly reaches the sink op(*attrs) at line 632.",
+          "derived_from": "baseline_diagnostic",
+          "evidence": {
+            "file": "skops/io/_general.py",
+            "line": 629,
+            "code": "def _construct(self):"
+          }
+        }
+      ],
+      "evidence": [
+        "connectivity_candidates[0] suggests receiver_method_call_to_sink_reaching_definition for self._construct() at skops/io/_audit.py:165.",
+        "sink_backward_dependency shows op = getattr(operator, self.class_name) and attrs = self.children[\"attrs\"].construct() inside _construct at skops/io/_general.py:630-631."
+      ],
+      "contract": {
+        "preconditions": [
+          "self is an OperatorFuncNode instance whose _construct resolves to skops/io/_general.py:629."
+        ],
+        "effects": [
+          {
+            "kind": "add_call_edge",
+            "from": "skops.io._audit.Node.construct",
+            "to": "skops.io._general._construct#line_629",
+            "at": "self._construct()"
+          }
+        ],
+        "must_not_apply_when": [
+          "Receiver binding resolves _construct to a different concrete definition such as DictNode._construct (skops/io/_general.py:77), ListNode._construct (152), or CachedNode._construct (skops/io/_audit.py:292)."
+        ]
+      }
+    }
+  ],
+  "ranking": {
+    "top_k": 1,
+    "ranking_reason": [
+      "ccec-1 is the only connectivity candidate whose exact callsite expression self._construct() was observed at skops/io/_audit.py:165 with no mismatched callsite.",
+      "The super()._construct() candidate at skops/io/_general.py:599 was not retained because its receiver binding is likewise unresolved and it does not advance the source frontier."
+    ]
+  },
+  "validation_expectations": {
+    "structural": "callee exists or can be materialized from evidence",
+    "graph_progress": "source frontier advances beyond the symbolic/dangling callsite",
+    "taint_progress": "source becomes closer to sink; possible propagation gaps require post-CCEC rediagnosis"
+  },
+  "dataflow_still_required": true,
+  "notes": [
+    "Receiver binding for self._construct() remains unproven: connectivity_candidates[0] reports boundary_binding_status requires_receiver_evidence and lists 23 candidate _construct definitions; no factory_resolved_targets, inherited_receiver_bindings, or runtime probe ties the receiver to OperatorFuncNode.",
+    "No source-rooted connectivity candidate or source_path_bridges are exposed; the source anchor is in skops/io/_persist.py while this candidate is in _audit.py/_general.py.",
+    "Decorator evidence for temp_setattr is not proof of callback invocation, so no callback edges were generated.",
+    "Dataflow remains pending until post-CCEC rediagnosis confirms propagation."
+  ]
+}

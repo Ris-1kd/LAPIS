@@ -1,0 +1,911 @@
+{
+  "runner": "yasa",
+  "scope": "full-cve",
+  "label": "ccec-plus-ctpc-retest",
+  "case_id": null,
+  "tool_dir": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Tool",
+  "case_path": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/inputs/case.inference.json",
+  "source_path": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset",
+  "entrypoint_binding": {
+    "status": "not_applicable",
+    "entries": []
+  },
+  "rule_file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/normalized-rules/final-sink-only.json",
+  "uast_sdk_path": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/external-tools/YASA-Engine-upstream/uast4py-linux-amd64",
+  "ctpc_file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ctpc/ctpc.llm.json",
+  "ccec_file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ccec/candidate_edges.attempt-3.json",
+  "checker_ids": "taint_flow_python_input",
+  "dump_cg": true,
+  "status": "reported",
+  "result": "finding",
+  "returncode": 0,
+  "report_dir": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mix-six-saved-contract-retest-main-d034-2026-12-26/cve-2025-54412-skops/runs/ccec-plus-ctpc-retest",
+  "summary": {
+    "projectName": "dataset",
+    "projectPath": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/",
+    "yasaVersion": "0.3.1",
+    "parallelWorkers": 1,
+    "cgAlgorithm": "DEFAULT",
+    "dumpAllCG": false,
+    "dumpAST": false,
+    "scanStartTime": "2026-12-27T06:27:00.077Z",
+    "scanEndTime": "2026-12-27T06:27:07.422Z",
+    "findingCount": 2,
+    "language": "python",
+    "fileCount": 12,
+    "lineCount": 2383,
+    "totalTimeMs": 7345,
+    "markedSourceCount": 4,
+    "matchedSinkCount": 4,
+    "entryPointCount": 19,
+    "parseMs": 2381,
+    "parseCodeMs": 2058,
+    "preloadMs": 15,
+    "processModuleMs": 289,
+    "startAnalyzeMs": 13,
+    "symbolInterpretMs": 4656,
+    "execCount": 24054,
+    "execInstCount": 2468,
+    "avgExecTimePerInst": 0,
+    "avgInstExecCount": 9.746353322528362,
+    "execTimeP70Ms": 0,
+    "execTimeP99Ms": 0,
+    "execTimeP100Ms": 0,
+    "execTimesP70": 2,
+    "execTimesP99": 95,
+    "execTimesP100": 300,
+    "ruleConfig": [
+      {
+        "checkerIds": [
+          "taint_flow_python_input",
+          "taint_flow_python_input_inner"
+        ],
+        "entrypoints": [
+          {
+            "filePath": "/skops/io/_persist.py",
+            "functionName": "load",
+            "attribute": "skops file loader",
+            "funcLocStart": 116,
+            "funcLocEnd": 154
+          },
+          {
+            "filePath": "/skops/io/_persist.py",
+            "functionName": "loads",
+            "attribute": "skops bytes loader",
+            "funcLocStart": 157,
+            "funcLocEnd": 194
+          },
+          {
+            "filePath": "/skops/io/_audit.py",
+            "functionName": "get_tree",
+            "attribute": "schema node factory",
+            "funcLocStart": 302,
+            "funcLocEnd": 369
+          },
+          {
+            "filePath": "/skops/io/_audit.py",
+            "functionName": "construct",
+            "attribute": "node construction dispatcher",
+            "funcLocStart": 158,
+            "funcLocEnd": 166,
+            "funcReceiverType": "Node"
+          },
+          {
+            "filePath": "/skops/io/_general.py",
+            "functionName": "_construct",
+            "attribute": "OperatorFuncNode dynamic operator call",
+            "funcLocStart": 77,
+            "funcLocEnd": 82,
+            "funcReceiverType": "DictNode"
+          }
+        ],
+        "sources": {
+          "TaintSource": [
+            {
+              "path": "schema",
+              "kind": "PYTHON_INPUT",
+              "scopeFile": "/skops/io/_persist.py",
+              "scopeFunc": "load",
+              "locStart": 148,
+              "locEnd": 150,
+              "attribute": "Attacker-controlled schema.json loaded from a skops file"
+            },
+            {
+              "path": "schema",
+              "kind": "PYTHON_INPUT",
+              "scopeFile": "/skops/io/_persist.py",
+              "scopeFunc": "loads",
+              "locStart": 188,
+              "locEnd": 190,
+              "attribute": "Attacker-controlled schema.json loaded from skops bytes"
+            }
+          ]
+        },
+        "sinks": {
+          "FuncCallTaintSink": [
+            {
+              "fsig": "op",
+              "args": [
+                "0"
+              ],
+              "scopeFile": "/skops/io/_general.py",
+              "scopeFunc": "OperatorFuncNode._construct",
+              "locStart": 632,
+              "locEnd": 632,
+              "attribute": "OperatorFuncNode invokes a schema-selected operator function"
+            }
+          ]
+        },
+        "sanitizers": [],
+        "outputAtTaint": {
+          "traceStrategy": "full"
+        }
+      }
+    ]
+  },
+  "trace_quality": {
+    "findingCount": 2,
+    "ccecVirtualSink": false,
+    "ctpcVirtualSink": false,
+    "factTraceGap": false,
+    "ctpcFactTrace": true,
+    "actualSourceToBoundaryTrace": false,
+    "claimedSourceToBoundaryTrace": false,
+    "endpointValidation": {
+      "schema_version": "lapis.finding_trace_validation.v2",
+      "finding_count": 2,
+      "accepted_finding_count": 0,
+      "rejected_finding_count": 2,
+      "accepted": false,
+      "expected_source": {
+        "file": "skops/io/_persist.py",
+        "line": 148,
+        "symbol": "schema",
+        "expr": "schema = json.loads(input_zip.read(\"schema.json\"))"
+      },
+      "expected_sink": {
+        "file": "skops/io/_general.py",
+        "line": 632,
+        "callee": "op",
+        "argument": "attrs",
+        "expr": "return op(*attrs)"
+      },
+      "findings": [
+        {
+          "run_index": 0,
+          "index": 0,
+          "location_count": 8,
+          "all_locations_valid": true,
+          "source_endpoint_present": true,
+          "sink_endpoint_present": true,
+          "expected_source_present": true,
+          "source_at_trace_origin": false,
+          "expected_sink_present": true,
+          "accepted": false,
+          "thread_flows": [
+            {
+              "code_flow_index": 0,
+              "thread_flow_index": 0,
+              "location_count": 8,
+              "locations": [
+                {
+                  "uri": "file:///skops/io/_persist.py",
+                  "line": 149,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+                  "source_label": true,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_persist.py",
+                  "line": 148,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-source-assignment-call-result: The accepted runtime probe reports an assignment_call source with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and observes the selected identity at the configured sink argument. This edge models only the configured source call result entering schema.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_persist.py",
+                  "line": 150,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-load-schema-to-get-tree-state: The runtime identity path carries schema['attrs']['content'][0]['content'] into get_tree's state parameter at the observed call.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_persist.py",
+                  "line": 152,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-load-tree-to-construct-receiver: The accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self at tree.construct().",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_audit.py",
+                  "line": 165,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-construct-self-to-inner-construct: The runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_audit.py",
+                  "line": 368,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-get-tree-state-to-loaded-tree: The runtime path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content after node construction.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_general.py",
+                  "line": 631,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-operator-attrs-construct-to-attrs: The runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] after constructing the attrs child.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_general.py",
+                  "line": 632,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "op",
+                  "source_label": false,
+                  "sink_label": true,
+                  "contract_evidence": false,
+                  "trace_gap": false
+                }
+              ],
+              "all_locations_valid": true,
+              "source_endpoint_present": true,
+              "sink_endpoint_present": true,
+              "source_at_trace_origin": false,
+              "expected_source_present": true,
+              "expected_sink_present": true,
+              "structurally_valid": false,
+              "requires_propagation_review": true,
+              "strict_actual_trace_accepted": false,
+              "runtime_path_evidence": {
+                "accepted": false,
+                "checks": {
+                  "runtime_probe_accepted": false,
+                  "runtime_probe_source_assignment_observed": false,
+                  "runtime_probe_source_return_identity_matches": false,
+                  "runtime_probe_source_parameter_binding_observed": false,
+                  "runtime_probe_source_binding_proven": false,
+                  "runtime_probe_endpoints_match_configuration": false,
+                  "runtime_probe_observed_source_identity_at_sink": false,
+                  "runtime_identity_path_proven": false,
+                  "static_dataflow_path_proven": false,
+                  "ctpc_static_path_covered": false,
+                  "path_evidence_sites_present_in_sarif": false,
+                  "ccec_review_accepted": false,
+                  "ccec_application_reliable": false,
+                  "ccec_dispatches_exactly_observed": false,
+                  "ccec_dispatches_join_static_path": false,
+                  "ccec_dispatches_join_runtime_path": false,
+                  "ccec_dispatch_sites_present_in_sarif": false,
+                  "yasa_source_observed_after_ccec": false,
+                  "yasa_sink_observed_after_ccec": false,
+                  "yasa_configured_sink_reached_after_ccec": false,
+                  "ctpc_review_accepted": false,
+                  "ctpc_finding_observed": false,
+                  "static_route_proven": false,
+                  "runtime_route_proven": false,
+                  "route_proof_available": false
+                },
+                "static_path_site_count": 0,
+                "sarif_path_site_count": 0,
+                "reviewed_dispatch_count": 0,
+                "runtime_path_site_count": 0,
+                "proof_kind": null
+              },
+              "acceptance_basis": null,
+              "accepted": false,
+              "failures": [
+                "configured_source_not_at_trace_origin_without_runtime_route_proof",
+                "contract_evidence_requires_actual_propagation_proof"
+              ]
+            }
+          ],
+          "locations": [
+            {
+              "uri": "file:///skops/io/_persist.py",
+              "line": 149,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+              "source_label": true,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_persist.py",
+              "line": 148,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-source-assignment-call-result: The accepted runtime probe reports an assignment_call source with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and observes the selected identity at the configured sink argument. This edge models only the configured source call result entering schema.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_persist.py",
+              "line": 150,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-load-schema-to-get-tree-state: The runtime identity path carries schema['attrs']['content'][0]['content'] into get_tree's state parameter at the observed call.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_persist.py",
+              "line": 152,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-load-tree-to-construct-receiver: The accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self at tree.construct().",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_audit.py",
+              "line": 165,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-construct-self-to-inner-construct: The runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_audit.py",
+              "line": 368,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-get-tree-state-to-loaded-tree: The runtime path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content after node construction.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_general.py",
+              "line": 631,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-operator-attrs-construct-to-attrs: The runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] after constructing the attrs child.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_general.py",
+              "line": 632,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "op",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": false,
+              "trace_gap": false
+            }
+          ]
+        },
+        {
+          "run_index": 0,
+          "index": 1,
+          "location_count": 8,
+          "all_locations_valid": true,
+          "source_endpoint_present": true,
+          "sink_endpoint_present": true,
+          "expected_source_present": true,
+          "source_at_trace_origin": false,
+          "expected_sink_present": true,
+          "accepted": false,
+          "thread_flows": [
+            {
+              "code_flow_index": 0,
+              "thread_flow_index": 0,
+              "location_count": 8,
+              "locations": [
+                {
+                  "uri": "file:///skops/io/_persist.py",
+                  "line": 149,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+                  "source_label": true,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_persist.py",
+                  "line": 148,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-source-assignment-call-result: The accepted runtime probe reports an assignment_call source with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and observes the selected identity at the configured sink argument. This edge models only the configured source call result entering schema.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_persist.py",
+                  "line": 150,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-load-schema-to-get-tree-state: The runtime identity path carries schema['attrs']['content'][0]['content'] into get_tree's state parameter at the observed call.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_persist.py",
+                  "line": 152,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-load-tree-to-construct-receiver: The accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self at tree.construct().",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_audit.py",
+                  "line": 165,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-construct-self-to-inner-construct: The runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_audit.py",
+                  "line": 368,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-get-tree-state-to-loaded-tree: The runtime path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content after node construction.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_general.py",
+                  "line": 631,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge-operator-attrs-construct-to-attrs: The runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] after constructing the attrs child.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///skops/io/_general.py",
+                  "line": 632,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "op",
+                  "source_label": false,
+                  "sink_label": true,
+                  "contract_evidence": false,
+                  "trace_gap": false
+                }
+              ],
+              "all_locations_valid": true,
+              "source_endpoint_present": true,
+              "sink_endpoint_present": true,
+              "source_at_trace_origin": false,
+              "expected_source_present": true,
+              "expected_sink_present": true,
+              "structurally_valid": false,
+              "requires_propagation_review": true,
+              "strict_actual_trace_accepted": false,
+              "runtime_path_evidence": {
+                "accepted": false,
+                "checks": {
+                  "runtime_probe_accepted": false,
+                  "runtime_probe_source_assignment_observed": false,
+                  "runtime_probe_source_return_identity_matches": false,
+                  "runtime_probe_source_parameter_binding_observed": false,
+                  "runtime_probe_source_binding_proven": false,
+                  "runtime_probe_endpoints_match_configuration": false,
+                  "runtime_probe_observed_source_identity_at_sink": false,
+                  "runtime_identity_path_proven": false,
+                  "static_dataflow_path_proven": false,
+                  "ctpc_static_path_covered": false,
+                  "path_evidence_sites_present_in_sarif": false,
+                  "ccec_review_accepted": false,
+                  "ccec_application_reliable": false,
+                  "ccec_dispatches_exactly_observed": false,
+                  "ccec_dispatches_join_static_path": false,
+                  "ccec_dispatches_join_runtime_path": false,
+                  "ccec_dispatch_sites_present_in_sarif": false,
+                  "yasa_source_observed_after_ccec": false,
+                  "yasa_sink_observed_after_ccec": false,
+                  "yasa_configured_sink_reached_after_ccec": false,
+                  "ctpc_review_accepted": false,
+                  "ctpc_finding_observed": false,
+                  "static_route_proven": false,
+                  "runtime_route_proven": false,
+                  "route_proof_available": false
+                },
+                "static_path_site_count": 0,
+                "sarif_path_site_count": 0,
+                "reviewed_dispatch_count": 0,
+                "runtime_path_site_count": 0,
+                "proof_kind": null
+              },
+              "acceptance_basis": null,
+              "accepted": false,
+              "failures": [
+                "configured_source_not_at_trace_origin_without_runtime_route_proof",
+                "contract_evidence_requires_actual_propagation_proof"
+              ]
+            }
+          ],
+          "locations": [
+            {
+              "uri": "file:///skops/io/_persist.py",
+              "line": 149,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+              "source_label": true,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_persist.py",
+              "line": 148,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-source-assignment-call-result: The accepted runtime probe reports an assignment_call source with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and observes the selected identity at the configured sink argument. This edge models only the configured source call result entering schema.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_persist.py",
+              "line": 150,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-load-schema-to-get-tree-state: The runtime identity path carries schema['attrs']['content'][0]['content'] into get_tree's state parameter at the observed call.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_persist.py",
+              "line": 152,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-load-tree-to-construct-receiver: The accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self at tree.construct().",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_audit.py",
+              "line": 165,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-construct-self-to-inner-construct: The runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_audit.py",
+              "line": 368,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-get-tree-state-to-loaded-tree: The runtime path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content after node construction.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_general.py",
+              "line": 631,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge-operator-attrs-construct-to-attrs: The runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] after constructing the attrs child.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///skops/io/_general.py",
+              "line": 632,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "op",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": false,
+              "trace_gap": false
+            }
+          ]
+        }
+      ],
+      "strict_actual_trace_accepted": false,
+      "acceptance_basis": null,
+      "runtime_path_evidence": {
+        "accepted": false,
+        "flows": [
+          {
+            "accepted": false,
+            "checks": {
+              "runtime_probe_accepted": false,
+              "runtime_probe_source_assignment_observed": false,
+              "runtime_probe_source_return_identity_matches": false,
+              "runtime_probe_source_parameter_binding_observed": false,
+              "runtime_probe_source_binding_proven": false,
+              "runtime_probe_endpoints_match_configuration": false,
+              "runtime_probe_observed_source_identity_at_sink": false,
+              "runtime_identity_path_proven": false,
+              "static_dataflow_path_proven": false,
+              "ctpc_static_path_covered": false,
+              "path_evidence_sites_present_in_sarif": false,
+              "ccec_review_accepted": false,
+              "ccec_application_reliable": false,
+              "ccec_dispatches_exactly_observed": false,
+              "ccec_dispatches_join_static_path": false,
+              "ccec_dispatches_join_runtime_path": false,
+              "ccec_dispatch_sites_present_in_sarif": false,
+              "yasa_source_observed_after_ccec": false,
+              "yasa_sink_observed_after_ccec": false,
+              "yasa_configured_sink_reached_after_ccec": false,
+              "ctpc_review_accepted": false,
+              "ctpc_finding_observed": false,
+              "static_route_proven": false,
+              "runtime_route_proven": false,
+              "route_proof_available": false
+            },
+            "static_path_site_count": 0,
+            "sarif_path_site_count": 0,
+            "reviewed_dispatch_count": 0,
+            "runtime_path_site_count": 0,
+            "proof_kind": null
+          },
+          {
+            "accepted": false,
+            "checks": {
+              "runtime_probe_accepted": false,
+              "runtime_probe_source_assignment_observed": false,
+              "runtime_probe_source_return_identity_matches": false,
+              "runtime_probe_source_parameter_binding_observed": false,
+              "runtime_probe_source_binding_proven": false,
+              "runtime_probe_endpoints_match_configuration": false,
+              "runtime_probe_observed_source_identity_at_sink": false,
+              "runtime_identity_path_proven": false,
+              "static_dataflow_path_proven": false,
+              "ctpc_static_path_covered": false,
+              "path_evidence_sites_present_in_sarif": false,
+              "ccec_review_accepted": false,
+              "ccec_application_reliable": false,
+              "ccec_dispatches_exactly_observed": false,
+              "ccec_dispatches_join_static_path": false,
+              "ccec_dispatches_join_runtime_path": false,
+              "ccec_dispatch_sites_present_in_sarif": false,
+              "yasa_source_observed_after_ccec": false,
+              "yasa_sink_observed_after_ccec": false,
+              "yasa_configured_sink_reached_after_ccec": false,
+              "ctpc_review_accepted": false,
+              "ctpc_finding_observed": false,
+              "static_route_proven": false,
+              "runtime_route_proven": false,
+              "route_proof_available": false
+            },
+            "static_path_site_count": 0,
+            "sarif_path_site_count": 0,
+            "reviewed_dispatch_count": 0,
+            "runtime_path_site_count": 0,
+            "proof_kind": null
+          }
+        ]
+      },
+      "validation_scope": "configured endpoints and per-thread source locations; contract labels alone do not prove propagation"
+    },
+    "traceStatus": "ctpc_fact_unverified",
+    "needsCtpc": false,
+    "needsTraceReview": true,
+    "decisionBasis": "Trace validation checks the configured endpoints in each individual thread flow. Contract descriptions and source-to-boundary claims do not prove executed propagation."
+  },
+  "contract_consumption": {
+    "ccec": {
+      "provided": true,
+      "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ccec/candidate_edges.attempt-3.json",
+      "candidateEdges": 1,
+      "checkerDiagnostics": 4177,
+      "checkerMatched": 4,
+      "materializedDiagnostics": 1,
+      "materializedMatched": 1,
+      "postCcecSinkReached": true,
+      "status": "materialized_call_edge_consumed",
+      "applicationReliable": true,
+      "verifiedMatchCount": 1,
+      "verifiedMaterializedEdgeCount": 1,
+      "applicationObservations": {
+        "per_edge_application": [
+          {
+            "edge_id": "ccec-1",
+            "callsite": "skops/io/_audit.py:165:construct:self._construct()",
+            "target": {
+              "file": "skops/io/_general.py",
+              "line": 629,
+              "function": "_construct",
+              "args": [
+                "self"
+              ]
+            },
+            "application_status": "observed",
+            "match_record_count": 1,
+            "records": [
+              {
+                "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+                "record_line": 1,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_audit.py",
+                "line": 165,
+                "callsite": "self._construct()",
+                "reason": "materialized ccec call edge matched target fclos",
+                "callsite_check": "exact"
+              }
+            ],
+            "materialized_match_record_count": 1,
+            "rejections": [],
+            "mismatched_callsite_count": 0,
+            "mismatched_callsites": [],
+            "unverified_callsite_count": 0,
+            "unverified_callsites": [],
+            "contextual_record_count": 4,
+            "contextual_records": [
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 424,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 426,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 4175,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 4177,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              }
+            ],
+            "target_entry_status": "unknown",
+            "taint_propagation_status": "unknown",
+            "limitation": "target matching is not target-body execution or source-to-sink propagation; absence of a record is not proof of failure"
+          }
+        ],
+        "failed_boundaries": [],
+        "application_reliable": true,
+        "verified_match_count": 1,
+        "verified_materialized_edge_count": 1,
+        "unattributed_matched_count": 0,
+        "unattributed_diagnostic_count": 4173
+      }
+    },
+    "ctpc": {
+      "provided": true,
+      "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ctpc/ctpc.llm.json",
+      "rules": 6,
+      "diagnostics": 4,
+      "forcedFindings": 4,
+      "suppressedFindings": 0,
+      "status": "fact_forced_finding"
+    },
+    "summaryProgress": {
+      "sources": 4,
+      "sinks": 4,
+      "findings": 2
+    },
+    "interpretation": "Contract consumption is derived from YASA report-directory diagnostics and scan summary. A materialized CCEC match means the analyzer redirected a call to a real target function; a CTPC force means validated propagation facts were used to report a sink."
+  },
+  "run": {
+    "command": [
+      "timeout",
+      "300s",
+      "node",
+      "--import",
+      "tsx",
+      "src/main.ts",
+      "--sourcePath",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset",
+      "--language",
+      "python",
+      "--report",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mix-six-saved-contract-retest-main-d034-2026-12-26/cve-2025-54412-skops/runs/ccec-plus-ctpc-retest",
+      "--ruleConfigFile",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/normalized-rules/final-sink-only.json",
+      "--checkerIds",
+      "taint_flow_python_input",
+      "--entrypointMode",
+      "ONLY_CUSTOM",
+      "--workerCount",
+      "1",
+      "--incremental",
+      "false",
+      "--taintTraceOutputStrategy",
+      "full",
+      "--uastSDKPath",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/external-tools/YASA-Engine-upstream/uast4py-linux-amd64",
+      "--lapisCtpcFile",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ctpc/ctpc.llm.json",
+      "--lapisCcecFile",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ccec/candidate_edges.attempt-3.json",
+      "--dumpCG"
+    ],
+    "cwd": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Tool",
+    "returncode": 0,
+    "stdout_tail": " skops/io/_persist.py\n  AffectedNodeName: LAPIS CTPC edge-source-assignment-call-result: The accepted runtime probe reports an assignment_call source with assignment_observed, call_return_identity_matches_assignment, and selected_identity_observed, and observes the selected identity at the configured sink argument. This edge models only the configured source call result entering schema.\n  148: Var Pass:  undefined\n skops/io/_persist.py\n  AffectedNodeName: LAPIS CTPC edge-load-schema-to-get-tree-state: The runtime identity path carries schema['attrs']['content'][0]['content'] into get_tree's state parameter at the observed call.\n  150: ARG PASS:  undefined\n skops/io/_persist.py\n  AffectedNodeName: LAPIS CTPC edge-load-tree-to-construct-receiver: The accepted runtime stack and identity path bind the source-derived tree receiver to Node.construct's self at tree.construct().\n  152: ARG PASS:  undefined\n skops/io/_audit.py\n  AffectedNodeName: LAPIS CTPC edge-construct-self-to-inner-construct: The runtime stack shows Node.construct invoking self._construct() and reaching OperatorFuncNode._construct with the same selected identity under self.children['attrs'].children['content'][0].content.\n  165: ARG PASS:  undefined\n skops/io/_audit.py\n  AffectedNodeName: LAPIS CTPC edge-get-tree-state-to-loaded-tree: The runtime path shows the selected identity under state['attrs']['content'][0]['content'] and then under loaded_tree.children['attrs'].children['content'][0].content after node construction.\n  368: Var Pass:  undefined\n skops/io/_general.py\n  AffectedNodeName: LAPIS CTPC edge-operator-attrs-construct-to-attrs: The runtime identity path shows the selected identity under self.children['attrs'].children['content'][0].content and then at attrs[0] after constructing the attrs child.\n  631: Var Pass:  undefined\n /skops/io/_general.py\n  AffectedNodeName: op\n  632: SINK:          return op(*attrs)\n==========================================================\n  # Total-findings : 2\n========================================================== \n\nreport is write to /home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mix-six-saved-contract-retest-main-d034-2026-12-26/cve-2025-54412-skops/runs/ccec-plus-ctpc-retest/report.sarif\nstart dump CG to /home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mix-six-saved-contract-retest-main-d034-2026-12-26/cve-2025-54412-skops/runs/ccec-plus-ctpc-retest/callgraph.json\nCG info is write to /home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mix-six-saved-contract-retest-main-d034-2026-12-26/cve-2025-54412-skops/runs/ccec-plus-ctpc-retest/callgraph.json\n================================================================\n\nanalyze done\n[YASA] Execution completed, cost: 7345ms, heap: 58.96/83.36 MB, rss: 173.56 MB, arrayBuffers: 0.46 MB\n\n======================  Analysis Overview  =====================\nLanguage                           : python\nFiles analyzed                     : 12\nLines of code                      : 2,383\nTotal time                         : 7s317ms\nExecuted instruction               : 2468\nExecution count                    : 24054\nSources marked                     : 4\nSinks matched                      : 4\nValid entrypoints                  : 19\nFindings                           : 2\nAvg execution time per instruction : 0.00ms\nAvg instruction execution count    : 9.75\nExecution time 70%/99%/100%        : 0.00ms/0.00ms/0.00ms\nExecution times 70%/99%/100%       : 2.00/95.00/300.00\n================================================================\n\n\n===================  Performance Statistics  ===================\ntotal cost: 7s345ms\npreProcess cost: 2s381ms (32.4%)\n  parseCode cost: 2s58ms (86.4%)\n  preload cost: 0s15ms (0.6%)\n  processModule cost: 0s289ms (12.1%)\n  other cost: 0s19ms (0.8%)\nstartAnalyze cost: 0s13ms (0.2%)\nsymbolInterpret cost: 4s656ms (63.4%)\nother cost: 0s295ms (4.0%)\n================================================================\n\n",
+    "stderr_tail": ""
+  },
+  "interpretation": "This is a full original-CVE run. A finding here is evidence that the enhanced analyzer connected the case entrypoint, interprocedural execution context, CTPC access-path facts, and final sink rule on the original dataset."
+}

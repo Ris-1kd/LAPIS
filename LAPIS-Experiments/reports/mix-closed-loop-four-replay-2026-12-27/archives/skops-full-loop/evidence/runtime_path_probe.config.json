@@ -1,0 +1,35 @@
+{
+  "dataset_dir": "/tmp/lapis-pr12-skops-runtime",
+  "source": {
+    "file": "skops/io/_persist.py",
+    "line": 148,
+    "symbol": "schema",
+    "expr": "schema = json.loads(input_zip.read(\"schema.json\"))"
+  },
+  "sink": {
+    "file": "skops/io/_general.py",
+    "line": 632,
+    "callee": "op",
+    "argument": "attrs",
+    "expr": "return op(*attrs)"
+  },
+  "entrypoint": "load",
+  "invocation": {
+    "dataset_dir": "/tmp/lapis-pr12-skops-runtime",
+    "entrypoint": "load",
+    "entrypoint_args": [
+      "/tmp/lapis-pr12-safe-string.skops"
+    ],
+    "entrypoint_kwargs": {
+      "trusted": [
+        "operator.itemgetter"
+      ]
+    },
+    "identity_selector": {
+      "kind": "unique_string",
+      "value": "\"safe-token\""
+    },
+    "python_executable": "/usr/bin/python3",
+    "stop_at_sink": true
+  }
+}

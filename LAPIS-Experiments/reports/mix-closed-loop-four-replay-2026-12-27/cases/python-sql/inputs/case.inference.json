@@ -1,0 +1,60 @@
+{
+  "cve": "CVE-2024-9774",
+  "dataset_dir": "../dataset",
+  "rule_file": "../rules/final-sink-only.json",
+  "source": {
+    "file": "app.py",
+    "line": 33,
+    "symbol": "where_fragment",
+    "expr": "where_fragment = get_user_where_fragment()"
+  },
+  "sink": {
+    "file": "sql/operators.py",
+    "line": 124,
+    "callee": "map",
+    "argument": "self",
+    "expr": "return '(' + (' %s ' % self._operator).join(map(str, self)) + ')'"
+  },
+  "analysis_scope": {
+    "source_files": [
+      "app.py"
+    ],
+    "sink_files": [
+      "sql/operators.py"
+    ],
+    "functions_of_interest": [],
+    "scope_source": "derived_from_allowed_source_sink_anchors"
+  },
+  "promotion": {
+    "source": "manifest.json",
+    "oracle_blind": true,
+    "benchmark_dir": "../../../../benchmarks/mixed_case/cve-2024-9774-python-sql"
+  },
+  "baseline_summary": "../baseline-scan-summary.json",
+  "inference_policy": {
+    "answer_labels_removed": true,
+    "forbidden_keys": [
+      "affected_version",
+      "breakpoint",
+      "case_id",
+      "category",
+      "difficulty",
+      "expected_repair_order",
+      "expected_result",
+      "gap_type",
+      "observed_callsite",
+      "official_references",
+      "oracle",
+      "project",
+      "public_callsite",
+      "references",
+      "repair_branch",
+      "vulnerability"
+    ]
+  },
+  "runtime_probe_invocation": {
+    "stop_at_sink": true,
+    "entrypoint": "cve_trigger",
+    "dataset_dir": "../dataset"
+  }
+}

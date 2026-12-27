@@ -1,0 +1,423 @@
+{
+  "runner": "yasa",
+  "scope": "full-cve",
+  "label": "post-ccec",
+  "case_id": null,
+  "tool_dir": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Tool",
+  "case_path": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/inputs/case.inference.json",
+  "source_path": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset",
+  "entrypoint_binding": {
+    "status": "not_applicable",
+    "entries": []
+  },
+  "rule_file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/normalized-rules/final-sink-only.json",
+  "uast_sdk_path": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/external-tools/YASA-Engine-upstream/uast4py-linux-amd64",
+  "ctpc_file": null,
+  "ccec_file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ccec/candidate_edges.llm-supported-subset.json",
+  "checker_ids": "taint_flow_python_input",
+  "dump_cg": true,
+  "status": "not_reported",
+  "result": "no_finding",
+  "returncode": 0,
+  "report_dir": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/runs/post-ccec",
+  "summary": {
+    "projectName": "dataset",
+    "projectPath": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/",
+    "yasaVersion": "0.3.1",
+    "parallelWorkers": 1,
+    "cgAlgorithm": "DEFAULT",
+    "dumpAllCG": false,
+    "dumpAST": false,
+    "scanStartTime": "2026-12-26T12:31:54.158Z",
+    "scanEndTime": "2026-12-26T12:31:59.554Z",
+    "findingCount": 0,
+    "language": "python",
+    "fileCount": 12,
+    "lineCount": 2383,
+    "totalTimeMs": 5396,
+    "markedSourceCount": 4,
+    "matchedSinkCount": 8,
+    "entryPointCount": 19,
+    "parseMs": 2220,
+    "parseCodeMs": 1983,
+    "preloadMs": 7,
+    "processModuleMs": 215,
+    "startAnalyzeMs": 20,
+    "symbolInterpretMs": 2857,
+    "execCount": 24140,
+    "execInstCount": 2468,
+    "avgExecTimePerInst": 0,
+    "avgInstExecCount": 9.781199351701783,
+    "execTimeP70Ms": 0,
+    "execTimeP99Ms": 0,
+    "execTimeP100Ms": 0,
+    "execTimesP70": 2,
+    "execTimesP99": 95,
+    "execTimesP100": 300,
+    "ruleConfig": [
+      {
+        "checkerIds": [
+          "taint_flow_python_input",
+          "taint_flow_python_input_inner"
+        ],
+        "entrypoints": [
+          {
+            "filePath": "/skops/io/_persist.py",
+            "functionName": "load",
+            "attribute": "skops file loader",
+            "funcLocStart": 116,
+            "funcLocEnd": 154
+          },
+          {
+            "filePath": "/skops/io/_persist.py",
+            "functionName": "loads",
+            "attribute": "skops bytes loader",
+            "funcLocStart": 157,
+            "funcLocEnd": 194
+          },
+          {
+            "filePath": "/skops/io/_audit.py",
+            "functionName": "get_tree",
+            "attribute": "schema node factory",
+            "funcLocStart": 302,
+            "funcLocEnd": 369
+          },
+          {
+            "filePath": "/skops/io/_audit.py",
+            "functionName": "construct",
+            "attribute": "node construction dispatcher",
+            "funcLocStart": 158,
+            "funcLocEnd": 166,
+            "funcReceiverType": "Node"
+          },
+          {
+            "filePath": "/skops/io/_general.py",
+            "functionName": "_construct",
+            "attribute": "OperatorFuncNode dynamic operator call",
+            "funcLocStart": 77,
+            "funcLocEnd": 82,
+            "funcReceiverType": "DictNode"
+          }
+        ],
+        "sources": {
+          "TaintSource": [
+            {
+              "path": "schema",
+              "kind": "PYTHON_INPUT",
+              "scopeFile": "/skops/io/_persist.py",
+              "scopeFunc": "load",
+              "locStart": 148,
+              "locEnd": 150,
+              "attribute": "Attacker-controlled schema.json loaded from a skops file"
+            },
+            {
+              "path": "schema",
+              "kind": "PYTHON_INPUT",
+              "scopeFile": "/skops/io/_persist.py",
+              "scopeFunc": "loads",
+              "locStart": 188,
+              "locEnd": 190,
+              "attribute": "Attacker-controlled schema.json loaded from skops bytes"
+            }
+          ]
+        },
+        "sinks": {
+          "FuncCallTaintSink": [
+            {
+              "fsig": "op",
+              "args": [
+                "0"
+              ],
+              "scopeFile": "/skops/io/_general.py",
+              "scopeFunc": "OperatorFuncNode._construct",
+              "locStart": 632,
+              "locEnd": 632,
+              "attribute": "OperatorFuncNode invokes a schema-selected operator function"
+            }
+          ]
+        },
+        "sanitizers": [],
+        "outputAtTaint": {
+          "traceStrategy": "full"
+        }
+      }
+    ]
+  },
+  "trace_quality": {
+    "findingCount": 0,
+    "ccecVirtualSink": false,
+    "ctpcVirtualSink": false,
+    "factTraceGap": false,
+    "ctpcFactTrace": false,
+    "actualSourceToBoundaryTrace": false,
+    "claimedSourceToBoundaryTrace": false,
+    "endpointValidation": null,
+    "traceStatus": "no_finding_trace",
+    "needsCtpc": false,
+    "needsTraceReview": false,
+    "decisionBasis": "Trace validation checks the configured endpoints in each individual thread flow. Contract descriptions and source-to-boundary claims do not prove executed propagation."
+  },
+  "contract_consumption": {
+    "ccec": {
+      "provided": true,
+      "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ccec/candidate_edges.llm-supported-subset.json",
+      "candidateEdges": 2,
+      "checkerDiagnostics": 4197,
+      "checkerMatched": 8,
+      "materializedDiagnostics": 5,
+      "materializedMatched": 5,
+      "postCcecSinkReached": true,
+      "status": "unreliable_application",
+      "applicationReliable": false,
+      "verifiedMatchCount": 4,
+      "verifiedMaterializedEdgeCount": 2,
+      "applicationObservations": {
+        "per_edge_application": [
+          {
+            "edge_id": "ccec-1",
+            "callsite": "skops/io/_audit.py:165:construct:self._construct()",
+            "target": {
+              "file": "skops/io/_general.py",
+              "line": 629,
+              "function": "_construct",
+              "args": [
+                "self"
+              ]
+            },
+            "application_status": "observed",
+            "match_record_count": 3,
+            "records": [
+              {
+                "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+                "record_line": 2,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_audit.py",
+                "line": 165,
+                "callsite": "self._construct()",
+                "reason": "materialized ccec call edge matched target fclos",
+                "callsite_check": "exact"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+                "record_line": 4,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_audit.py",
+                "line": 165,
+                "callsite": "self._construct()",
+                "reason": "materialized ccec call edge matched target fclos",
+                "callsite_check": "exact"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+                "record_line": 5,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_audit.py",
+                "line": 165,
+                "callsite": "self._construct()",
+                "reason": "materialized ccec call edge matched target fclos",
+                "callsite_check": "exact"
+              }
+            ],
+            "materialized_match_record_count": 3,
+            "rejections": [],
+            "mismatched_callsite_count": 0,
+            "mismatched_callsites": [],
+            "unverified_callsite_count": 0,
+            "unverified_callsites": [],
+            "contextual_record_count": 8,
+            "contextual_records": [
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 255,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 257,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 311,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 313,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 444,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 446,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 4195,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              },
+              {
+                "diagnostic_file": "lapis-ccec-diagnostics.jsonl",
+                "record_line": 4197,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_general.py",
+                "line": 632,
+                "callsite": null,
+                "reason": "ccec repaired call edge ccec-1",
+                "callsite_check": "unknown"
+              }
+            ],
+            "target_entry_status": "unknown",
+            "taint_propagation_status": "unknown",
+            "limitation": "target matching is not target-body execution or source-to-sink propagation; absence of a record is not proof of failure"
+          },
+          {
+            "edge_id": "poc-bound-_persist-152-construct",
+            "callsite": "skops/io/_persist.py:152:load:tree.construct()",
+            "target": {
+              "file": "skops/io/_audit.py",
+              "line": 158,
+              "function": "construct",
+              "args": [
+                "self"
+              ]
+            },
+            "application_status": "unreliable",
+            "match_record_count": 1,
+            "records": [
+              {
+                "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+                "record_line": 1,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_persist.py",
+                "line": 152,
+                "callsite": "tree.construct()",
+                "reason": "materialized ccec call edge matched target fclos",
+                "callsite_check": "exact"
+              }
+            ],
+            "materialized_match_record_count": 1,
+            "rejections": [],
+            "mismatched_callsite_count": 1,
+            "mismatched_callsites": [
+              {
+                "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+                "record_line": 3,
+                "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_persist.py",
+                "line": 192,
+                "callsite": "tree.construct()",
+                "reason": "materialized ccec call edge matched target fclos",
+                "callsite_check": "mismatch"
+              }
+            ],
+            "unverified_callsite_count": 0,
+            "unverified_callsites": [],
+            "contextual_record_count": 0,
+            "contextual_records": [],
+            "target_entry_status": "unknown",
+            "taint_propagation_status": "unknown",
+            "limitation": "target matching is not target-body execution or source-to-sink propagation; absence of a record is not proof of failure"
+          }
+        ],
+        "failed_boundaries": [
+          {
+            "edge_id": "poc-bound-_persist-152-construct",
+            "diagnostic_file": "lapis-ccec-materialized-diagnostics.jsonl",
+            "record_line": 3,
+            "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset/skops/io/_persist.py",
+            "line": 192,
+            "callsite": "tree.construct()",
+            "reason": "materialized ccec call edge matched target fclos",
+            "callsite_check": "mismatch"
+          }
+        ],
+        "application_reliable": false,
+        "verified_match_count": 4,
+        "verified_materialized_edge_count": 2,
+        "unattributed_matched_count": 0,
+        "unattributed_diagnostic_count": 4189
+      }
+    },
+    "ctpc": {
+      "provided": false,
+      "file": null,
+      "rules": 0,
+      "diagnostics": 0,
+      "forcedFindings": 0,
+      "suppressedFindings": 0,
+      "status": "not_provided"
+    },
+    "summaryProgress": {
+      "sources": 4,
+      "sinks": 8,
+      "findings": 0
+    },
+    "interpretation": "Contract consumption is derived from YASA report-directory diagnostics and scan summary. A materialized CCEC match means the analyzer redirected a call to a real target function; a CTPC force means validated propagation facts were used to report a sink."
+  },
+  "run": {
+    "command": [
+      "timeout",
+      "600s",
+      "node",
+      "--import",
+      "tsx",
+      "src/main.ts",
+      "--sourcePath",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset",
+      "--language",
+      "python",
+      "--report",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/runs/post-ccec",
+      "--ruleConfigFile",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/normalized-rules/final-sink-only.json",
+      "--checkerIds",
+      "taint_flow_python_input",
+      "--entrypointMode",
+      "ONLY_CUSTOM",
+      "--workerCount",
+      "1",
+      "--incremental",
+      "false",
+      "--taintTraceOutputStrategy",
+      "full",
+      "--uastSDKPath",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/external-tools/YASA-Engine-upstream/uast4py-linux-amd64",
+      "--lapisCcecFile",
+      "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ccec/candidate_edges.llm-supported-subset.json",
+      "--dumpCG"
+    ],
+    "cwd": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Tool",
+    "returncode": 0,
+    "stdout_tail": "callgraph]\n[YASA] Executing preProcess\n[YASA][preProcess] Executing parseCode\n[YASA][preProcess] Completed parseCode, cost: 1983ms, heap: 35.1/58.21 MB, rss: 143.56 MB, arrayBuffers: 0.06 MB\n[YASA][preProcess] Executing preload\n[YASA][preProcess] Completed preload, cost: 7ms, heap: 35.78/58.21 MB, rss: 143.56 MB, arrayBuffers: 0.06 MB\n[YASA][preProcess] Executing processModule\n[YASA][preProcess] Completed processModule, cost: 215ms, heap: 42.91/62.08 MB, rss: 147.46 MB, arrayBuffers: 0.06 MB\n[YASA] Completed preProcess, cost: 2220ms, heap: 42.92/62.08 MB, rss: 147.46 MB, arrayBuffers: 0.06 MB\n[YASA] Executing startAnalyze\n[YASA] Completed startAnalyze, cost: 20ms, heap: 44.35/62.08 MB, rss: 147.47 MB, arrayBuffers: 0.06 MB\n[YASA] Executing symbolInterpret\nEntryPoint [/skops/io/_persist.load] is executing\nEntryPoint [/skops/io/_persist.loads] is executing\nEntryPoint [/skops/io/_audit.get_tree] is executing\nEntryPoint [/skops/io/_audit.construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\nEntryPoint [/skops/io/_general._construct] is executing\n[YASA] Completed symbolInterpret, cost: 2857ms, heap: 48.13/80.7 MB, rss: 170.34 MB, arrayBuffers: 0.06 MB\nFound 4 potential output strategy files\nRegistered strategy: callchain from callchain-output-strategy.ts\nRegistered strategy: callgraph from callgraph-output-strategy.ts\nRegistered strategy: interactive from interactive-output-strategy.ts\nRegistered strategy: taintflow from taint-output-strategy.ts\nSuccessfully registered 4 output strategies\n\n=======================  outputFindings  =======================\nstart dump CG to /home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/runs/post-ccec/callgraph.json\nCG info is write to /home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/runs/post-ccec/callgraph.json\n================================================================\n\nanalyze done\n[YASA] Execution completed, cost: 5396ms, heap: 50.6/81.14 MB, rss: 170.81 MB, arrayBuffers: 0.28 MB\n\n======================  Analysis Overview  =====================\nLanguage                           : python\nFiles analyzed                     : 12\nLines of code                      : 2,383\nTotal time                         : 5s375ms\nExecuted instruction               : 2468\nExecution count                    : 24140\nSources marked                     : 4\nSinks matched                      : 8\nValid entrypoints                  : 19\nFindings                           : 0\nAvg execution time per instruction : 0.00ms\nAvg instruction execution count    : 9.78\nExecution time 70%/99%/100%        : 0.00ms/0.00ms/0.00ms\nExecution times 70%/99%/100%       : 2.00/95.00/300.00\n================================================================\n\n\n===================  Performance Statistics  ===================\ntotal cost: 5s396ms\npreProcess cost: 2s220ms (41.1%)\n  parseCode cost: 1s983ms (89.3%)\n  preload cost: 0s7ms (0.3%)\n  processModule cost: 0s215ms (9.7%)\n  other cost: 0s15ms (0.7%)\nstartAnalyze cost: 0s20ms (0.4%)\nsymbolInterpret cost: 2s857ms (52.9%)\nother cost: 0s299ms (5.5%)\n================================================================\n\n",
+    "stderr_tail": ""
+  },
+  "interpretation": "This is a full original-CVE run. A finding here is evidence that the enhanced analyzer connected the case entrypoint, interprocedural execution context, CTPC access-path facts, and final sink rule on the original dataset."
+}

@@ -1,0 +1,151 @@
+{
+  "schema_version": "lapis.ccec_candidates.v1",
+  "case_id": "blind-case",
+  "predicted_gap_type": "unknown",
+  "ccec_mode": "hard",
+  "generation_mechanism": "llm_synthesized_virtual_or_materialized_edge",
+  "llm_role": "Synthesize guarded receiver-dispatch edges from the exposed AST connectivity candidates; no source-rooted bridge is exposed.",
+  "candidate_edges": [
+    {
+      "edge_id": "ccec-1",
+      "caller": "skops.io._audit.Node.construct",
+      "callsite": "self._construct()",
+      "boundary_callsite": "skops/io/_audit.py:165:construct:self._construct()",
+      "callee": "skops.io._general._construct#line_629",
+      "callee_kind": "real_function",
+      "semantic_role": "ordinary_call",
+      "target": {
+        "file": "skops/io/_general.py",
+        "line": 629,
+        "function": "_construct",
+        "args": [
+          "self"
+        ]
+      },
+      "confidence": 0.45,
+      "guards": [
+        "Receiver self must be an instance whose _construct resolves to skops/io/_general.py:629; name equality alone does not prove dispatch."
+      ],
+      "guard_evidence": [
+        {
+          "condition": "Observed receiver callsite self._construct() names method _construct.",
+          "derived_from": "ast_callsite",
+          "evidence": {
+            "file": "skops/io/_audit.py",
+            "line": 165,
+            "code": "self._construct()"
+          }
+        },
+        {
+          "condition": "Candidate definition _construct at skops/io/_general.py:629 directly reaches the sink op(*attrs).",
+          "derived_from": "baseline_diagnostic",
+          "evidence": {
+            "file": "skops/io/_general.py",
+            "line": 629,
+            "code": "def _construct(self):"
+          }
+        }
+      ],
+      "evidence": [
+        "connectivity_candidates[0] suggests receiver_method_call_to_sink_reaching_definition for self._construct().",
+        "sink_backward_dependency shows op = getattr(operator, self.class_name) and attrs = self.children[\"attrs\"].construct() in _construct."
+      ],
+      "contract": {
+        "preconditions": [
+          "self._construct resolves to the concrete definition at skops/io/_general.py:629."
+        ],
+        "effects": [
+          {
+            "kind": "add_call_edge",
+            "from": "skops.io._audit.Node.construct",
+            "to": "skops.io._general._construct#line_629",
+            "at": "self._construct()"
+          }
+        ],
+        "must_not_apply_when": [
+          "Receiver binding resolves _construct to a different concrete definition."
+        ]
+      }
+    },
+    {
+      "edge_id": "ccec-2",
+      "caller": "skops.io._general._construct",
+      "callsite": "super()._construct()",
+      "boundary_callsite": "skops/io/_general.py:599:_construct:super()._construct()",
+      "callee": "skops.io._general._construct#line_629",
+      "callee_kind": "real_function",
+      "semantic_role": "ordinary_call",
+      "target": {
+        "file": "skops/io/_general.py",
+        "line": 629,
+        "function": "_construct",
+        "args": [
+          "self"
+        ]
+      },
+      "confidence": 0.35,
+      "guards": [
+        "super()._construct() must resolve to the concrete definition at skops/io/_general.py:629; the exposed evidence does not prove the MRO binding."
+      ],
+      "guard_evidence": [
+        {
+          "condition": "Observed receiver callsite super()._construct() names method _construct.",
+          "derived_from": "ast_callsite",
+          "evidence": {
+            "file": "skops/io/_general.py",
+            "line": 599,
+            "code": "super()._construct()"
+          }
+        },
+        {
+          "condition": "Candidate definition _construct at skops/io/_general.py:629 directly reaches the sink op(*attrs).",
+          "derived_from": "baseline_diagnostic",
+          "evidence": {
+            "file": "skops/io/_general.py",
+            "line": 629,
+            "code": "def _construct(self):"
+          }
+        }
+      ],
+      "evidence": [
+        "connectivity_candidates[1] suggests receiver_method_call_to_sink_reaching_definition for super()._construct().",
+        "The candidate reason states the boundary receiver binding requires independent validation."
+      ],
+      "contract": {
+        "preconditions": [
+          "super()._construct resolves to the concrete definition at skops/io/_general.py:629."
+        ],
+        "effects": [
+          {
+            "kind": "add_call_edge",
+            "from": "skops.io._general._construct",
+            "to": "skops.io._general._construct#line_629",
+            "at": "super()._construct()"
+          }
+        ],
+        "must_not_apply_when": [
+          "MRO resolution binds super()._construct to a different concrete definition."
+        ]
+      }
+    }
+  ],
+  "ranking": {
+    "top_k": 2,
+    "ranking_reason": [
+      "Both exposed connectivity candidates are receiver-method calls to _construct definitions that directly reach the sink.",
+      "No source_path_bridges or source-rooted connectivity candidate is exposed, so neither edge is proven to connect the source anchor to the sink."
+    ]
+  },
+  "validation_expectations": {
+    "structural": "callee exists or can be materialized from evidence",
+    "graph_progress": "source frontier advances beyond the symbolic/dangling callsite",
+    "taint_progress": "source becomes closer to sink; possible propagation gaps require post-CCEC rediagnosis"
+  },
+  "dataflow_still_required": true,
+  "notes": [
+    "No source-rooted connectivity candidate or source_path_bridges are exposed; the source anchor is in skops/io/_persist.py while both candidates are in _audit.py/_general.py.",
+    "Receiver bindings for self._construct() and super()._construct() are unproven; these edges are conditional candidates only.",
+    "Decorator evidence for temp_setattr and _get_state is not proof of callback invocation, so no callback edges were generated.",
+    "Dataflow remains pending until post-CCEC rediagnosis confirms propagation."
+  ]
+}

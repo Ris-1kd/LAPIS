@@ -1,0 +1,352 @@
+{
+  "schema_version": "lapis.runtime_feedback.v1",
+  "repair_kind": "ctpc",
+  "result": "finding",
+  "failure_kind": "finding_trace_unverified",
+  "contract_materialized": true,
+  "forced_count": 4,
+  "suppressed_count": 0,
+  "observed_fact_families": [
+    "genericFacts",
+    "sqlStructureVars",
+    "taintedSymbols"
+  ],
+  "sink_reasons": [],
+  "analyzer_consumption": {
+    "provided": true,
+    "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ctpc/ctpc.llm.json",
+    "rules": 6,
+    "diagnostics": 4,
+    "forcedFindings": 4,
+    "suppressedFindings": 0,
+    "status": "fact_forced_finding"
+  },
+  "trace_validation": {
+    "available": true,
+    "accepted": false,
+    "expected_source": {
+      "file": "skops/io/_persist.py",
+      "line": 148,
+      "symbol": "schema",
+      "expr": "schema = json.loads(input_zip.read(\"schema.json\"))"
+    },
+    "expected_sink": {
+      "file": "skops/io/_general.py",
+      "line": 632,
+      "callee": "op",
+      "argument": "attrs",
+      "expr": "return op(*attrs)"
+    },
+    "failed_flows": [
+      {
+        "finding_index": 0,
+        "thread_flow_index": 0,
+        "failures": [
+          "configured_source_not_at_trace_origin_without_runtime_route_proof",
+          "contract_evidence_requires_actual_propagation_proof"
+        ],
+        "reported_origin": {
+          "uri": "file:///skops/io/_persist.py",
+          "line": 149,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+          "source_label": true,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        }
+      },
+      {
+        "finding_index": 1,
+        "thread_flow_index": 0,
+        "failures": [
+          "configured_source_not_at_trace_origin_without_runtime_route_proof",
+          "contract_evidence_requires_actual_propagation_proof"
+        ],
+        "reported_origin": {
+          "uri": "file:///skops/io/_persist.py",
+          "line": 149,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+          "source_label": true,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        }
+      }
+    ]
+  },
+  "static_obligations": [
+    {
+      "pattern": "static_dataflow_path_unproven",
+      "reason": "the extracted AST transfer graph does not currently connect the declared source and sink; do not synthesize a missing edge without evidence",
+      "evidence": {
+        "source_node": "skops/io/_persist.py::load::source:schema",
+        "sink_node": "skops/io/_general.py::OperatorFuncNode._construct::sink:op",
+        "frontier_edges": [
+          {
+            "edge_id": "dfg-0246-call_result_to_assignment",
+            "kind": "call_result_to_assignment",
+            "from": "skops/io/_audit.py::Node._construct::return_value:$return",
+            "to": "skops/io/_audit.py::Node.construct::value:self._constructed",
+            "evidence": {
+              "file": "skops/io/_audit.py",
+              "line": 165,
+              "code": "self._construct()"
+            },
+            "callee": "_construct",
+            "resolution": "unique_static_dispatch"
+          },
+          {
+            "edge_id": "dfg-0265-call_result_to_assignment",
+            "kind": "call_result_to_assignment",
+            "from": "skops/io/_audit.py::Node.construct::return_value:$return",
+            "to": "skops/io/_general.py::OperatorFuncNode._construct::value:attrs",
+            "evidence": {
+              "file": "skops/io/_audit.py",
+              "line": 631,
+              "code": "self.children[\"attrs\"].construct()"
+            },
+            "callee": "construct",
+            "resolution": "unique_static_dispatch"
+          },
+          {
+            "edge_id": "dfg-0297-return_value",
+            "kind": "return_value",
+            "from": "skops/io/_audit.py::Node.construct::value:self._constructed",
+            "to": "skops/io/_audit.py::Node.construct::return_value:$return",
+            "evidence": {
+              "file": "skops/io/_audit.py",
+              "line": 164,
+              "code": "return self._constructed"
+            },
+            "callee": "construct",
+            "argument_index": null
+          },
+          {
+            "edge_id": "dfg-0299-return_value",
+            "kind": "return_value",
+            "from": "skops/io/_audit.py::Node.construct::value:self._constructed",
+            "to": "skops/io/_audit.py::Node.construct::return_value:$return",
+            "evidence": {
+              "file": "skops/io/_audit.py",
+              "line": 166,
+              "code": "return self._constructed"
+            },
+            "callee": "construct",
+            "argument_index": null
+          },
+          {
+            "edge_id": "dfg-0380-sink-argument",
+            "kind": "sink_argument",
+            "from": "skops/io/_general.py::OperatorFuncNode._construct::value:attrs",
+            "to": "skops/io/_general.py::OperatorFuncNode._construct::sink:op",
+            "evidence": {
+              "file": "skops/io/_general.py",
+              "line": 632,
+              "code": "return op(*attrs)"
+            },
+            "argument_index": 0
+          },
+          {
+            "edge_id": "dfg-0381-sink-sql-value",
+            "kind": "sink_argument",
+            "from": "skops/io/_general.py::OperatorFuncNode._construct::sql_structure_value:attrs",
+            "to": "skops/io/_general.py::OperatorFuncNode._construct::sink:op",
+            "evidence": {
+              "file": "skops/io/_general.py",
+              "line": 632,
+              "code": "return op(*attrs)"
+            },
+            "argument_index": 0,
+            "fact_kind": "sql_structure_value"
+          }
+        ],
+        "source_frontier_nodes": [
+          {
+            "id": "skops/io/_audit.py::Node._construct::value:self",
+            "file": "skops/io/_audit.py",
+            "function": "_construct",
+            "owner_class": "Node",
+            "access_path": "self",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::Node.construct::value:self",
+            "file": "skops/io/_audit.py",
+            "function": "construct",
+            "owner_class": "Node",
+            "access_path": "self",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::audit_tree::value:tree",
+            "file": "skops/io/_audit.py",
+            "function": "audit_tree",
+            "owner_class": null,
+            "access_path": "tree",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::return_value:$return",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "$return",
+            "kind": "return_value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::tuple_value:key",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "key",
+            "kind": "tuple_value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::tuple_value:key[1]",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "key[1]",
+            "kind": "tuple_value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::value:load_context",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "load_context",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::value:loaded_tree",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "loaded_tree",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::value:protocol",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "protocol",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::value:state",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "state",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::value:type_name",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "type_name",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_persist.py::load::value:load_context",
+            "file": "skops/io/_persist.py",
+            "function": "load",
+            "owner_class": null,
+            "access_path": "load_context",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_persist.py::load::value:schema",
+            "file": "skops/io/_persist.py",
+            "function": "load",
+            "owner_class": null,
+            "access_path": "schema",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_persist.py::load::value:tree",
+            "file": "skops/io/_persist.py",
+            "function": "load",
+            "owner_class": null,
+            "access_path": "tree",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_persist.py::loads::value:tree",
+            "file": "skops/io/_persist.py",
+            "function": "loads",
+            "owner_class": null,
+            "access_path": "tree",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_utils.py::LoadContext.get_object::value:self",
+            "file": "skops/io/_utils.py",
+            "function": "get_object",
+            "owner_class": "LoadContext",
+            "access_path": "self",
+            "kind": "value"
+          }
+        ],
+        "sink_frontier_nodes": [
+          {
+            "id": "skops/io/_audit.py::Node._construct::return_value:$return",
+            "file": "skops/io/_audit.py",
+            "function": "_construct",
+            "owner_class": "Node",
+            "access_path": "$return",
+            "kind": "return_value"
+          },
+          {
+            "id": "skops/io/_audit.py::Node.construct::return_value:$return",
+            "file": "skops/io/_audit.py",
+            "function": "construct",
+            "owner_class": "Node",
+            "access_path": "$return",
+            "kind": "return_value"
+          },
+          {
+            "id": "skops/io/_audit.py::Node.construct::value:self._constructed",
+            "file": "skops/io/_audit.py",
+            "function": "construct",
+            "owner_class": "Node",
+            "access_path": "self._constructed",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_general.py::OperatorFuncNode._construct::sql_structure_value:attrs",
+            "file": "skops/io/_general.py",
+            "function": "_construct",
+            "owner_class": "OperatorFuncNode",
+            "access_path": "attrs",
+            "kind": "sql_structure_value"
+          },
+          {
+            "id": "skops/io/_general.py::OperatorFuncNode._construct::value:attrs",
+            "file": "skops/io/_general.py",
+            "function": "_construct",
+            "owner_class": "OperatorFuncNode",
+            "access_path": "attrs",
+            "kind": "value"
+          }
+        ],
+        "near_misses": []
+      }
+    }
+  ],
+  "contract_patterns_present": [
+    "direct_assignment",
+    "method_argument_propagation",
+    "receiver_argument_propagation",
+    "static_evidence_transfer"
+  ],
+  "contract_patterns_missing": [
+    "static_dataflow_path_unproven"
+  ]
+}

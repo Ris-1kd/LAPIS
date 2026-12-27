@@ -1,0 +1,91 @@
+{
+  "schema_version": "lapis.ccec_candidates.v1",
+  "case_id": "blind-case",
+  "predicted_gap_type": "unknown",
+  "ccec_mode": "hard",
+  "generation_mechanism": "llm_synthesized_virtual_or_materialized_edge",
+  "llm_role": "Retain the independently supported receiver-dispatch edge whose exact callsite was observed; drop the edge whose application was unreliable because a second same-expression callsite mismatched.",
+  "candidate_edges": [
+    {
+      "edge_id": "ccec-1",
+      "caller": "skops.io._audit.Node.construct",
+      "callsite": "self._construct()",
+      "boundary_callsite": "skops/io/_audit.py:165:construct:self._construct()",
+      "callee": "skops.io._general._construct#line_629",
+      "callee_kind": "real_function",
+      "semantic_role": "ordinary_call",
+      "target": {
+        "file": "skops/io/_general.py",
+        "line": 629,
+        "function": "_construct",
+        "args": [
+          "self"
+        ]
+      },
+      "confidence": 0.45,
+      "guards": [
+        "Receiver self must be an instance whose _construct resolves to skops/io/_general.py:629; name equality alone does not prove dispatch."
+      ],
+      "guard_evidence": [
+        {
+          "condition": "Observed receiver callsite self._construct() names method _construct.",
+          "derived_from": "ast_callsite",
+          "evidence": {
+            "file": "skops/io/_audit.py",
+            "line": 165,
+            "code": "self._construct()"
+          }
+        },
+        {
+          "condition": "Candidate definition _construct at skops/io/_general.py:629 directly reaches the sink op(*attrs).",
+          "derived_from": "baseline_diagnostic",
+          "evidence": {
+            "file": "skops/io/_general.py",
+            "line": 629,
+            "code": "def _construct(self):"
+          }
+        }
+      ],
+      "evidence": [
+        "connectivity_candidates[0] suggests receiver_method_call_to_sink_reaching_definition for self._construct().",
+        "sink_backward_dependency shows op = getattr(operator, self.class_name) and attrs = self.children[\"attrs\"].construct() in _construct."
+      ],
+      "contract": {
+        "preconditions": [
+          "self._construct resolves to the concrete definition at skops/io/_general.py:629."
+        ],
+        "effects": [
+          {
+            "kind": "add_call_edge",
+            "from": "skops.io._audit.Node.construct",
+            "to": "skops.io._general._construct#line_629",
+            "at": "self._construct()"
+          }
+        ],
+        "must_not_apply_when": [
+          "Receiver binding resolves _construct to a different concrete definition."
+        ]
+      }
+    }
+  ],
+  "ranking": {
+    "top_k": 1,
+    "ranking_reason": [
+      "ccec-1 was observed with exact callsite matches at skops/io/_audit.py:165 and no mismatched callsites.",
+      "The _persist.py:152 tree.construct() edge was unreliable: the same expression at line 192 mismatched, so its application evidence cannot be used."
+    ]
+  },
+  "validation_expectations": {
+    "structural": "callee exists or can be materialized from evidence",
+    "graph_progress": "source frontier advances beyond the symbolic/dangling callsite",
+    "taint_progress": "source becomes closer to sink; possible propagation gaps require post-CCEC rediagnosis"
+  },
+  "dataflow_still_required": true,
+  "notes": [
+    "No source-rooted connectivity candidate or source_path_bridges are exposed; the source anchor is in skops/io/_persist.py while the retained candidate is in _audit.py/_general.py.",
+    "Receiver binding for self._construct() is unproven; this edge is a conditional candidate only.",
+    "The _persist.py:152 edge is dropped because its application was unreliable (mismatched callsite at line 192); no replacement edge is fabricated.",
+    "Decorator evidence for temp_setattr is not proof of callback invocation, so no callback edges were generated.",
+    "Dataflow remains pending until post-CCEC rediagnosis confirms propagation."
+  ]
+}

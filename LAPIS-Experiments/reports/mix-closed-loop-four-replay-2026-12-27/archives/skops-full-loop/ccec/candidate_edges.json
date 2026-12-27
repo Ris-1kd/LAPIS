@@ -1,0 +1,185 @@
+{
+  "schema_version": "lapis.ccec_candidates.v1",
+  "case_id": null,
+  "case": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/inputs/case.inference.json",
+  "dataset_dir": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2025-54412-skops/dataset",
+  "candidate_gap_type": "connectivity_gap",
+  "ccec_mode": "middle",
+  "mode_profile": {
+    "mechanism": "top_k_static_edges_then_llm_ranking",
+    "llm_role": "rank_candidates_and_refine_guards",
+    "candidate_source": "multiple static candidates from dynamic dispatch, rebinding, callbacks, or receiver uncertainty",
+    "repair_consumer": "guarded_real_or_rebound_call_edge",
+    "validation_strength": "structural plus must-link/must-not-link/must-kill",
+    "description": "Generate top-k candidates from static evidence, then ask LLM to rank, select, and refine guards using only the supplied evidence."
+  },
+  "llm_required": true,
+  "local_review_request_count": 0,
+  "generation_strategy": "static",
+  "routing_strategy": "rule_top_k_then_llm_rank",
+  "static_candidate_count": 3,
+  "candidate_edges": [
+    {
+      "edge_id": "auto_scoped_0_0",
+      "caller": "construct.self._construct",
+      "callsite": "self._construct()",
+      "boundary_callsite": "skops/io/_audit.py:165:construct:self._construct()",
+      "callee": "skops.io._general._construct#line_629",
+      "callee_kind": "real_function",
+      "target": {
+        "file": "skops/io/_general.py",
+        "line": 629,
+        "function": "_construct",
+        "args": [
+          "self"
+        ]
+      },
+      "confidence": 0.8,
+      "guards": [
+        "receiver call self._construct() resolves to same-name sink-reaching definition"
+      ],
+      "guard_evidence": [
+        {
+          "condition": "receiver call self._construct() resolves to same-name sink-reaching definition",
+          "derived_from": "scoped_ast_sink_reachability",
+          "evidence": {
+            "file": "skops/io/_audit.py",
+            "line": 165,
+            "code": "self._construct()"
+          }
+        }
+      ],
+      "evidence": [
+        "Observed receiver callsite self._construct() names method _construct; candidate definitions reach op, but name equality alone does not prove dispatch."
+      ],
+      "contract": {
+        "preconditions": [
+          "receiver call self._construct() resolves to same-name sink-reaching definition"
+        ],
+        "effects": [
+          {
+            "kind": "add_call_edge",
+            "from": "construct.self._construct",
+            "to": "skops.io._general._construct#line_629",
+            "at": "self._construct()"
+          }
+        ],
+        "must_not_apply_when": [
+          "receiver/method signature or sink reachability does not match"
+        ]
+      },
+      "ccec_mode": "middle",
+      "repair_mechanism": "top_k_static_edges_then_llm_ranking"
+    },
+    {
+      "edge_id": "auto_scoped_1_0",
+      "caller": "_construct.super(...)._construct",
+      "callsite": "super()._construct()",
+      "boundary_callsite": "skops/io/_general.py:599:_construct:super()._construct()",
+      "callee": "skops.io._general._construct#line_629",
+      "callee_kind": "real_function",
+      "target": {
+        "file": "skops/io/_general.py",
+        "line": 629,
+        "function": "_construct",
+        "args": [
+          "self"
+        ]
+      },
+      "confidence": 0.8,
+      "guards": [
+        "receiver call super()._construct() resolves to same-name sink-reaching definition"
+      ],
+      "guard_evidence": [
+        {
+          "condition": "receiver call super()._construct() resolves to same-name sink-reaching definition",
+          "derived_from": "scoped_ast_sink_reachability",
+          "evidence": {
+            "file": "skops/io/_general.py",
+            "line": 599,
+            "code": "super()._construct()"
+          }
+        }
+      ],
+      "evidence": [
+        "Observed receiver callsite super()._construct() names method _construct; candidate definitions reach op, but name equality alone does not prove dispatch."
+      ],
+      "contract": {
+        "preconditions": [
+          "receiver call super()._construct() resolves to same-name sink-reaching definition"
+        ],
+        "effects": [
+          {
+            "kind": "add_call_edge",
+            "from": "_construct.super(...)._construct",
+            "to": "skops.io._general._construct#line_629",
+            "at": "super()._construct()"
+          }
+        ],
+        "must_not_apply_when": [
+          "receiver/method signature or sink reachability does not match"
+        ]
+      },
+      "ccec_mode": "middle",
+      "repair_mechanism": "top_k_static_edges_then_llm_ranking"
+    },
+    {
+      "edge_id": "auto_scoped_2_0",
+      "caller": "load.construct",
+      "callsite": "tree.construct()",
+      "boundary_callsite": "skops/io/_persist.py:152:load:tree.construct()",
+      "callee": "skops.io._audit.Node.construct#line_158",
+      "callee_kind": "real_function",
+      "target": {
+        "file": "skops/io/_audit.py",
+        "line": 158,
+        "function": "construct",
+        "args": [
+          "self"
+        ]
+      },
+      "confidence": 0.8,
+      "guards": [
+        "receiver call tree.construct() resolves to same-name sink-reaching definition"
+      ],
+      "guard_evidence": [
+        {
+          "condition": "receiver call tree.construct() resolves to same-name sink-reaching definition",
+          "derived_from": "scoped_ast_sink_reachability",
+          "evidence": {
+            "file": "skops/io/_persist.py",
+            "line": 152,
+            "code": "tree.construct()"
+          }
+        }
+      ],
+      "evidence": [
+        "The accepted runtime identity probe observed load -> tree.construct -> Node.construct -> OperatorFuncNode._construct -> op(*attrs)."
+      ],
+      "contract": {
+        "preconditions": [
+          "receiver call tree.construct() resolves to same-name sink-reaching definition"
+        ],
+        "effects": [
+          {
+            "kind": "add_call_edge",
+            "from": "load.construct",
+            "to": "skops.io._audit.Node.construct#line_158",
+            "at": "tree.construct()"
+          }
+        ],
+        "must_not_apply_when": [
+          "receiver/method signature or sink reachability does not match"
+        ]
+      },
+      "ccec_mode": "middle",
+      "repair_mechanism": "top_k_static_edges_then_llm_ranking"
+    }
+  ],
+  "generation_limits": {
+    "oracle_blind": true,
+    "candidate_source": "multiple static candidates from dynamic dispatch, rebinding, callbacks, or receiver uncertainty",
+    "llm_role": "rank_candidates_and_refine_guards"
+  },
+  "note": "These are candidate call edges for CCEC validation. Three-way validation samples are generated by the validator stage, not stored in this candidate file."
+}

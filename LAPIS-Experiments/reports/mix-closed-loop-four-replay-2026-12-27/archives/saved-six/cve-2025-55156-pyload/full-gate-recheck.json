@@ -1,0 +1,979 @@
+{
+  "accepted": true,
+  "checks": {
+    "oracle_accessed_false": true,
+    "analysis_process_completed": true,
+    "final_finding": true,
+    "ccec_materialized_when_required": true,
+    "ccec_application_reliable_when_required": true,
+    "ctpc_forced_when_required": true,
+    "ccec_llm_b_review_when_required": true,
+    "ctpc_llm_b_review_when_required": true,
+    "ctpc_path_proven_by_static_or_runtime_when_required": true,
+    "trace_validation_accepted": true
+  },
+  "failures": [],
+  "raw_result": "finding",
+  "ccec_required": true,
+  "ctpc_required": true,
+  "static_dataflow_graph_coverage": {
+    "available": false,
+    "path_found": null,
+    "covered": false,
+    "missing": [],
+    "reason": "static dataflow graph is missing"
+  },
+  "ccec_checkerMatched": 0,
+  "ctpc_path_proof_basis": "runtime_identity_plus_reviewed_consumed_ccec",
+  "ccec_materializedMatched": 1,
+  "ccec_verifiedMaterializedEdgeCount": 1,
+  "ctpc_forcedFindings": 4,
+  "runtime_path_probe": {
+    "schema_version": "lapis.runtime_identity_probe.v1",
+    "status": "accepted",
+    "accepted": true,
+    "probe_kind": "runtime_object_identity_from_configured_source_binding_to_sink_argument",
+    "entrypoint": "cve_2025_55156_driver",
+    "source": {
+      "kind": "assignment_call",
+      "file": "poc/poc_cve_2025_55156_pyload.py",
+      "line": 16,
+      "symbol": "url",
+      "call": "cve_2025_55156_source",
+      "assignment_observed": true,
+      "call_return_identity_matches_assignment": true,
+      "parameter_binding_observed": false,
+      "parameter_binding_matches_entrypoint_argument": false,
+      "identity_selector": null,
+      "selected_identity_observed": true,
+      "identity_selector_error": null,
+      "sha256": "63aa2e4c97db220585b115907f145bd434dc496cd7d9cec64395865510834fb4"
+    },
+    "sink": {
+      "file": "pyload/core/database/file_database.py",
+      "line": 271,
+      "callee": "self.c.execute",
+      "argument": "SQL f-string",
+      "invocation_count": 1,
+      "scope": "update_link_info",
+      "source_identity_at_argument": false,
+      "source_value_contained_at_argument": true,
+      "sha256": "ab8f3ed7344ab99ff324da4c6d558b6c5fbba490c10abaff42da3994fbb4a3d3",
+      "observations": [
+        {
+          "line": 271,
+          "scope": "update_link_info",
+          "source_identity_at_argument": false,
+          "source_value_contained_at_argument": true,
+          "source_value_match": "primitive_fragment",
+          "argument_type": "str",
+          "execution_stack": [
+            {
+              "file": "pyload/core/database/file_database.py",
+              "line": 271,
+              "function": "update_link_info"
+            },
+            {
+              "file": "poc/poc_cve_2025_55156_pyload.py",
+              "line": 40,
+              "function": "queue"
+            },
+            {
+              "file": "pyload/core/utils/struct/style.py",
+              "line": 23,
+              "function": "x"
+            },
+            {
+              "file": "poc/poc_cve_2025_55156_pyload.py",
+              "line": 18,
+              "function": "cve_2025_55156_driver"
+            }
+          ],
+          "identity_paths": []
+        }
+      ]
+    },
+    "identity_path_observations": [
+      {
+        "file": "poc/poc_cve_2025_55156_pyload.py",
+        "line": 17,
+        "function": "cve_2025_55156_driver",
+        "locals": {
+          "url": [
+            "url"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2025_55156_pyload.py",
+        "line": 18,
+        "function": "cve_2025_55156_driver",
+        "locals": {
+          "url": [
+            "url"
+          ],
+          "data": [
+            "data[0][3]"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/utils/struct/style.py",
+        "line": 23,
+        "function": "x",
+        "locals": {
+          "args": [
+            "args[0][0][3]"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2025_55156_pyload.py",
+        "line": 40,
+        "function": "queue",
+        "locals": {
+          "args": [
+            "args[0][0][3]"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/database/file_database.py",
+        "line": 265,
+        "function": "update_link_info",
+        "locals": {
+          "data": [
+            "data[0][3]"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/database/file_database.py",
+        "line": 266,
+        "function": "update_link_info",
+        "locals": {
+          "data": [
+            "data[0][3]"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/database/file_database.py",
+        "line": 267,
+        "function": "update_link_info",
+        "locals": {
+          "data": [
+            "data[0][3]"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/database/file_database.py",
+        "line": 265,
+        "function": "update_link_info",
+        "locals": {
+          "data": [
+            "data[0][3]"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2025_55156_pyload.py",
+        "line": 27,
+        "function": "executemany",
+        "locals": {
+          "rows": [
+            "rows[0][3]"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/database/file_database.py",
+        "line": 269,
+        "function": "update_link_info",
+        "locals": {
+          "data": [
+            "data[0][3]"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/database/file_database.py",
+        "line": 270,
+        "function": "update_link_info",
+        "locals": {
+          "data": [
+            "data[0][3]"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/database/file_database.py",
+        "line": 270,
+        "function": "<genexpr>",
+        "locals": {
+          "x": [
+            "x[3]"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/database/file_database.py",
+        "line": 271,
+        "function": "update_link_info",
+        "locals": {
+          "data": [
+            "data[0][3]"
+          ],
+          "statuses": [
+            "statuses"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/database/file_database.py",
+        "line": 272,
+        "function": "update_link_info",
+        "locals": {
+          "data": [
+            "data[0][3]"
+          ],
+          "statuses": [
+            "statuses"
+          ]
+        }
+      },
+      {
+        "file": "pyload/core/database/file_database.py",
+        "line": 274,
+        "function": "update_link_info",
+        "locals": {
+          "data": [
+            "data[0][3]"
+          ],
+          "statuses": [
+            "statuses"
+          ]
+        }
+      }
+    ],
+    "identity_transforms": [],
+    "entrypoint_arguments": {
+      "positional_count": 0,
+      "keyword_names": []
+    },
+    "result_type": "list",
+    "stopped_at_sink": false,
+    "sink_call_prevented": false,
+    "limitation": "proof covers this configured entrypoint execution; it follows identities through bounded built-in containers and object dictionaries, records bounded string/bytes preservation at the sink, records the exact execution stack at that sink, records json.loads only when its exact input is tracked, and binds function-parameter sources only to the configured entrypoint argument; stop_at_sink always prevents the exact configured sink call, while acceptance still requires source identity at that argument"
+  },
+  "trace_validation": {
+    "schema_version": "lapis.finding_trace_validation.v2",
+    "finding_count": 2,
+    "accepted_finding_count": 2,
+    "rejected_finding_count": 0,
+    "accepted": true,
+    "expected_source": {
+      "file": "poc/poc_cve_2025_55156_pyload.py",
+      "line": 16,
+      "symbol": "url",
+      "expr": "url = cve_2025_55156_source()"
+    },
+    "expected_sink": {
+      "file": "pyload/core/database/file_database.py",
+      "line": 271,
+      "callee": "self.c.execute",
+      "argument": "SQL f-string",
+      "expr": "self.c.execute(f\"SELECT id FROM links WHERE url IN ('{statuses}')\")"
+    },
+    "findings": [
+      {
+        "run_index": 0,
+        "index": 0,
+        "location_count": 7,
+        "all_locations_valid": true,
+        "source_endpoint_present": true,
+        "sink_endpoint_present": true,
+        "expected_source_present": true,
+        "source_at_trace_origin": false,
+        "expected_sink_present": true,
+        "accepted": true,
+        "thread_flows": [
+          {
+            "code_flow_index": 0,
+            "thread_flow_index": 0,
+            "location_count": 7,
+            "locations": [
+              {
+                "uri": "file:///pyload/core/database/file_database.py",
+                "line": 267,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC: ctpc access-path propagation reached sql_injection value statuses; final sink self.c.execute",
+                "source_label": true,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+                "line": 16,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC ctpc-source-anchor-configured-url: This is the configured taint-source assignment that starts the source-to-sink path. The static dataflow graph independently records this exact source anchor before the sequence container, update_link_info argument, statuses assignment, and SQL sink.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+                "line": 17,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC static-obligation-transfer-sequence_item_to_container-17-data: Static AST evidence supports the sequence_item_to_container transfer in this source-to-sink path.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+                "line": 18,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC static-obligation-argument-18-0: Source-linked call argument is bound to the statically resolved callee formal parameter.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///pyload/core/database/file_database.py",
+                "line": 270,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge_direct_assignment_statuses: The source-derived data container is joined into the statuses string via a generator expression; this local alias assignment carries the taint into the SQL f-string dependency.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///pyload/core/database/file_database.py",
+                "line": 271,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC async propagation boundary: self.c.execute",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///pyload/core/database/file_database.py",
+                "line": 271,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge_sink_argument_execute: The source-derived statuses value is interpolated into the SQL f-string passed as argument 0 to the configured sink self.c.execute; this virtual-final-sink edge repairs the unresolved cross-object/access-path semantics after the complete call graph reached the sink.",
+                "source_label": false,
+                "sink_label": true,
+                "contract_evidence": true,
+                "trace_gap": false
+              }
+            ],
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "source_at_trace_origin": false,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "structurally_valid": true,
+            "requires_propagation_review": false,
+            "strict_actual_trace_accepted": false,
+            "runtime_path_evidence": {
+              "accepted": true,
+              "checks": {
+                "runtime_probe_accepted": true,
+                "runtime_probe_source_assignment_observed": true,
+                "runtime_probe_source_return_identity_matches": true,
+                "runtime_probe_source_parameter_binding_observed": false,
+                "runtime_probe_source_binding_proven": true,
+                "runtime_probe_endpoints_match_configuration": true,
+                "runtime_probe_observed_source_identity_at_sink": true,
+                "runtime_identity_path_proven": true,
+                "static_dataflow_path_proven": false,
+                "ctpc_static_path_covered": false,
+                "path_evidence_sites_present_in_sarif": false,
+                "ccec_review_accepted": true,
+                "ccec_application_reliable": true,
+                "ccec_dispatches_exactly_observed": true,
+                "ccec_dispatches_join_static_path": false,
+                "ccec_dispatches_join_runtime_path": true,
+                "ccec_dispatch_sites_present_in_sarif": true,
+                "yasa_source_observed_after_ccec": true,
+                "yasa_sink_observed_after_ccec": true,
+                "yasa_configured_sink_reached_after_ccec": true,
+                "ctpc_review_accepted": true,
+                "ctpc_finding_observed": true,
+                "static_route_proven": false,
+                "runtime_route_proven": true,
+                "route_proof_available": true
+              },
+              "static_path_site_count": 0,
+              "sarif_path_site_count": 0,
+              "reviewed_dispatch_count": 1,
+              "runtime_path_site_count": 13,
+              "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+            },
+            "acceptance_basis": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path",
+            "accepted": true,
+            "failures": []
+          }
+        ],
+        "locations": [
+          {
+            "uri": "file:///pyload/core/database/file_database.py",
+            "line": 267,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC: ctpc access-path propagation reached sql_injection value statuses; final sink self.c.execute",
+            "source_label": true,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+            "line": 16,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC ctpc-source-anchor-configured-url: This is the configured taint-source assignment that starts the source-to-sink path. The static dataflow graph independently records this exact source anchor before the sequence container, update_link_info argument, statuses assignment, and SQL sink.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+            "line": 17,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC static-obligation-transfer-sequence_item_to_container-17-data: Static AST evidence supports the sequence_item_to_container transfer in this source-to-sink path.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+            "line": 18,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC static-obligation-argument-18-0: Source-linked call argument is bound to the statically resolved callee formal parameter.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///pyload/core/database/file_database.py",
+            "line": 270,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge_direct_assignment_statuses: The source-derived data container is joined into the statuses string via a generator expression; this local alias assignment carries the taint into the SQL f-string dependency.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///pyload/core/database/file_database.py",
+            "line": 271,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC async propagation boundary: self.c.execute",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///pyload/core/database/file_database.py",
+            "line": 271,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge_sink_argument_execute: The source-derived statuses value is interpolated into the SQL f-string passed as argument 0 to the configured sink self.c.execute; this virtual-final-sink edge repairs the unresolved cross-object/access-path semantics after the complete call graph reached the sink.",
+            "source_label": false,
+            "sink_label": true,
+            "contract_evidence": true,
+            "trace_gap": false
+          }
+        ]
+      },
+      {
+        "run_index": 0,
+        "index": 1,
+        "location_count": 7,
+        "all_locations_valid": true,
+        "source_endpoint_present": true,
+        "sink_endpoint_present": true,
+        "expected_source_present": true,
+        "source_at_trace_origin": false,
+        "expected_sink_present": true,
+        "accepted": true,
+        "thread_flows": [
+          {
+            "code_flow_index": 0,
+            "thread_flow_index": 0,
+            "location_count": 7,
+            "locations": [
+              {
+                "uri": "file:///pyload/core/database/file_database.py",
+                "line": 267,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC source-origin fact statuses reached the validated sink argument",
+                "source_label": true,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+                "line": 16,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC ctpc-source-anchor-configured-url: This is the configured taint-source assignment that starts the source-to-sink path. The static dataflow graph independently records this exact source anchor before the sequence container, update_link_info argument, statuses assignment, and SQL sink.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+                "line": 17,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC static-obligation-transfer-sequence_item_to_container-17-data: Static AST evidence supports the sequence_item_to_container transfer in this source-to-sink path.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+                "line": 18,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC static-obligation-argument-18-0: Source-linked call argument is bound to the statically resolved callee formal parameter.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///pyload/core/database/file_database.py",
+                "line": 270,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge_direct_assignment_statuses: The source-derived data container is joined into the statuses string via a generator expression; this local alias assignment carries the taint into the SQL f-string dependency.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///pyload/core/database/file_database.py",
+                "line": 271,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge_sink_argument_execute: The source-derived statuses value is interpolated into the SQL f-string passed as argument 0 to the configured sink self.c.execute; this virtual-final-sink edge repairs the unresolved cross-object/access-path semantics after the complete call graph reached the sink.",
+                "source_label": false,
+                "sink_label": true,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///pyload/core/database/file_database.py",
+                "line": 271,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "self.c.execute",
+                "source_label": false,
+                "sink_label": true,
+                "contract_evidence": false,
+                "trace_gap": false
+              }
+            ],
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "source_at_trace_origin": false,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "structurally_valid": true,
+            "requires_propagation_review": false,
+            "strict_actual_trace_accepted": false,
+            "runtime_path_evidence": {
+              "accepted": true,
+              "checks": {
+                "runtime_probe_accepted": true,
+                "runtime_probe_source_assignment_observed": true,
+                "runtime_probe_source_return_identity_matches": true,
+                "runtime_probe_source_parameter_binding_observed": false,
+                "runtime_probe_source_binding_proven": true,
+                "runtime_probe_endpoints_match_configuration": true,
+                "runtime_probe_observed_source_identity_at_sink": true,
+                "runtime_identity_path_proven": true,
+                "static_dataflow_path_proven": false,
+                "ctpc_static_path_covered": false,
+                "path_evidence_sites_present_in_sarif": false,
+                "ccec_review_accepted": true,
+                "ccec_application_reliable": true,
+                "ccec_dispatches_exactly_observed": true,
+                "ccec_dispatches_join_static_path": false,
+                "ccec_dispatches_join_runtime_path": true,
+                "ccec_dispatch_sites_present_in_sarif": true,
+                "yasa_source_observed_after_ccec": true,
+                "yasa_sink_observed_after_ccec": true,
+                "yasa_configured_sink_reached_after_ccec": true,
+                "ctpc_review_accepted": true,
+                "ctpc_finding_observed": true,
+                "static_route_proven": false,
+                "runtime_route_proven": true,
+                "route_proof_available": true
+              },
+              "static_path_site_count": 0,
+              "sarif_path_site_count": 0,
+              "reviewed_dispatch_count": 1,
+              "runtime_path_site_count": 13,
+              "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+            },
+            "acceptance_basis": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path",
+            "accepted": true,
+            "failures": []
+          }
+        ],
+        "locations": [
+          {
+            "uri": "file:///pyload/core/database/file_database.py",
+            "line": 267,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC source-origin fact statuses reached the validated sink argument",
+            "source_label": true,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+            "line": 16,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC ctpc-source-anchor-configured-url: This is the configured taint-source assignment that starts the source-to-sink path. The static dataflow graph independently records this exact source anchor before the sequence container, update_link_info argument, statuses assignment, and SQL sink.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+            "line": 17,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC static-obligation-transfer-sequence_item_to_container-17-data: Static AST evidence supports the sequence_item_to_container transfer in this source-to-sink path.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2025_55156_pyload.py",
+            "line": 18,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC static-obligation-argument-18-0: Source-linked call argument is bound to the statically resolved callee formal parameter.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///pyload/core/database/file_database.py",
+            "line": 270,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge_direct_assignment_statuses: The source-derived data container is joined into the statuses string via a generator expression; this local alias assignment carries the taint into the SQL f-string dependency.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///pyload/core/database/file_database.py",
+            "line": 271,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge_sink_argument_execute: The source-derived statuses value is interpolated into the SQL f-string passed as argument 0 to the configured sink self.c.execute; this virtual-final-sink edge repairs the unresolved cross-object/access-path semantics after the complete call graph reached the sink.",
+            "source_label": false,
+            "sink_label": true,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///pyload/core/database/file_database.py",
+            "line": 271,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "self.c.execute",
+            "source_label": false,
+            "sink_label": true,
+            "contract_evidence": false,
+            "trace_gap": false
+          }
+        ]
+      }
+    ],
+    "strict_actual_trace_accepted": false,
+    "acceptance_basis": "runtime_identity_probe_plus_reviewed_ctpc_path",
+    "runtime_path_evidence": {
+      "accepted": true,
+      "flows": [
+        {
+          "accepted": true,
+          "checks": {
+            "runtime_probe_accepted": true,
+            "runtime_probe_source_assignment_observed": true,
+            "runtime_probe_source_return_identity_matches": true,
+            "runtime_probe_source_parameter_binding_observed": false,
+            "runtime_probe_source_binding_proven": true,
+            "runtime_probe_endpoints_match_configuration": true,
+            "runtime_probe_observed_source_identity_at_sink": true,
+            "runtime_identity_path_proven": true,
+            "static_dataflow_path_proven": false,
+            "ctpc_static_path_covered": false,
+            "path_evidence_sites_present_in_sarif": false,
+            "ccec_review_accepted": true,
+            "ccec_application_reliable": true,
+            "ccec_dispatches_exactly_observed": true,
+            "ccec_dispatches_join_static_path": false,
+            "ccec_dispatches_join_runtime_path": true,
+            "ccec_dispatch_sites_present_in_sarif": true,
+            "yasa_source_observed_after_ccec": true,
+            "yasa_sink_observed_after_ccec": true,
+            "yasa_configured_sink_reached_after_ccec": true,
+            "ctpc_review_accepted": true,
+            "ctpc_finding_observed": true,
+            "static_route_proven": false,
+            "runtime_route_proven": true,
+            "route_proof_available": true
+          },
+          "static_path_site_count": 0,
+          "sarif_path_site_count": 0,
+          "reviewed_dispatch_count": 1,
+          "runtime_path_site_count": 13,
+          "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+        },
+        {
+          "accepted": true,
+          "checks": {
+            "runtime_probe_accepted": true,
+            "runtime_probe_source_assignment_observed": true,
+            "runtime_probe_source_return_identity_matches": true,
+            "runtime_probe_source_parameter_binding_observed": false,
+            "runtime_probe_source_binding_proven": true,
+            "runtime_probe_endpoints_match_configuration": true,
+            "runtime_probe_observed_source_identity_at_sink": true,
+            "runtime_identity_path_proven": true,
+            "static_dataflow_path_proven": false,
+            "ctpc_static_path_covered": false,
+            "path_evidence_sites_present_in_sarif": false,
+            "ccec_review_accepted": true,
+            "ccec_application_reliable": true,
+            "ccec_dispatches_exactly_observed": true,
+            "ccec_dispatches_join_static_path": false,
+            "ccec_dispatches_join_runtime_path": true,
+            "ccec_dispatch_sites_present_in_sarif": true,
+            "yasa_source_observed_after_ccec": true,
+            "yasa_sink_observed_after_ccec": true,
+            "yasa_configured_sink_reached_after_ccec": true,
+            "ctpc_review_accepted": true,
+            "ctpc_finding_observed": true,
+            "static_route_proven": false,
+            "runtime_route_proven": true,
+            "route_proof_available": true
+          },
+          "static_path_site_count": 0,
+          "sarif_path_site_count": 0,
+          "reviewed_dispatch_count": 1,
+          "runtime_path_site_count": 13,
+          "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+        }
+      ]
+    },
+    "validation_scope": "configured endpoints and per-thread source locations; contract labels alone do not prove propagation"
+  },
+  "ccec_llm_b_review": {
+    "schema_version": "lapis.independent_contract_review.v1",
+    "kind": "ccec",
+    "status": "accepted",
+    "model": "deepseek-chat",
+    "review_mode": "batch",
+    "reviews": [
+      {
+        "edge_id": "auto_scoped_0_0",
+        "positive_example": {
+          "scenario": "cve_2025_55156_driver is invoked with db bound to a FileDatabaseMethods instance (the class that defines update_link_info at pyload/core/database/file_database.py:261); line 18 executes db.update_link_info(data), so the receiver method call resolves to that definition, whose body reaches self.c.execute at line 271 with the f-string built from statuses.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "cve_2025_55156_driver is invoked with db bound to an unrelated object that merely has a same-named update_link_info method (e.g. a stub/other class) that does not contain the self.c.execute sink, or the call is made on a different receiver variable than db; the same-name definition in FileDatabaseMethods is then not the resolved target.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "poc/poc_cve_2025_55156_pyload.py:18",
+          "poc/poc_cve_2025_55156_pyload.py:8",
+          "poc/poc_cve_2025_55156_pyload.py:15",
+          "pyload/core/database/file_database.py:261",
+          "pyload/core/database/file_database.py:271",
+          "connectivity_candidates[0].sink_reaching_definitions[0].sink_reachability=direct",
+          "static_dataflow_graph.path_edges dfg-0035-call_argument_to_parameter",
+          "static_dataflow_graph.path_edges dfg-0103-sink-argument"
+        ],
+        "verdict": "supported",
+        "reason": "The callsite db.update_link_info(data) at poc line 18 has a single candidate definition update_link_info(self, data) at file_database.py:261 owned by FileDatabaseMethods, which the driver imports (line 8) and annotates as the db type (line 15). That definition directly contains the sink self.c.execute at line 271, and the supplied static dataflow path runs source url -> data -> update_link_info.data -> statuses -> sink, so adding this edge advances the Source-to-Sink corridor. No factory_resolved_targets or inherited_receiver_bindings evidence contradicts the receiver resolution."
+      }
+    ],
+    "missing_edge_ids": [],
+    "summary": "The single proposed CCEC edge is supported: the observed receiver callsite resolves to the unique same-name sink-reaching definition, the argument binding data->data matches, and the edge lies on the supplied source-to-sink corridor.",
+    "feedback": []
+  },
+  "ctpc_llm_b_review": {
+    "schema_version": "lapis.independent_contract_review.v1",
+    "kind": "ctpc",
+    "status": "accepted",
+    "model": "deepseek-chat",
+    "review_mode": "batch",
+    "reviews": [
+      {
+        "edge_id": "ctpc-source-anchor-configured-url",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "cve_2025_55156_driver executes line 16, so url receives the string returned by cve_2025_55156_source() and the tainted_symbol fact for url is established.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A different function assigns url = 'https://example.invalid/' from a literal; the configured source anchor at poc/poc_cve_2025_55156_pyload.py:16 is not executed and no tainted_symbol url is produced.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "poc/poc_cve_2025_55156_pyload.py:16",
+          "program_evidence.source",
+          "program_evidence.source_forward_slice"
+        ],
+        "verdict": "supported",
+        "reason": "The cited line is exactly the configured source assignment, program_evidence.source matches the anchor by exact expression, and the forward slice records url as the reached source symbol."
+      },
+      {
+        "edge_id": "edge_direct_assignment_statuses",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "update_link_info is called with data = [('name', 1, 2, \"https://example.invalid/'); DROP TABLE links; --\")]; line 270 joins x[3] for x in data into statuses, so the tainted data container flows into statuses.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "update_link_info is called with data = [('name', 1, 2, 'https://example.invalid/')] built from a literal; statuses is assigned but carries no tainted_symbol data, so the edge is not exercised.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "pyload/core/database/file_database.py:270",
+          "program_evidence.static_dataflow_graph.candidate_edges dfg-0004-assignment",
+          "program_evidence.source_forward_slice"
+        ],
+        "verdict": "supported",
+        "reason": "The cited assignment reads data via the generator x[3] for x in data and writes statuses; the static graph records the matching data-to-statuses assignment edge at the same line."
+      },
+      {
+        "edge_id": "edge_sink_argument_execute",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "statuses holds the joined source-derived value and line 271 evaluates self.c.execute(f\"SELECT id FROM links WHERE url IN ('{statuses}')\"), so the tainted statuses value reaches argument 0 of the configured sink.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "statuses is a constant string such as '1,2' not derived from the source; the same self.c.execute call is made but the tainted_symbol statuses fact does not reach argument 0.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "pyload/core/database/file_database.py:271",
+          "program_evidence.sink",
+          "program_evidence.static_dataflow_graph.path_edges dfg-0103-sink-argument"
+        ],
+        "verdict": "supported",
+        "reason": "The sink anchor matches the exact self.c.execute f-string expression, and the static graph records the statuses-to-sink argument edge at line 271; the sink is the configured self.c.execute, not a fabricated target."
+      },
+      {
+        "edge_id": "static-fallback-0-method_argument_propagation",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "cve_2025_55156_driver calls db.update_link_info(data) at line 18 with the source-derived data list, binding it to the update_link_info formal parameter data.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A call db.update_link_info(other) passes an unrelated list, or a same-named update_link_info on a different receiver is invoked; the source-derived data is not bound to the formal parameter.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "poc/poc_cve_2025_55156_pyload.py:18",
+          "program_evidence.static_dataflow_graph.candidate_edges dfg-0035-call_argument_to_parameter",
+          "program_evidence.connectivity_candidates"
+        ],
+        "verdict": "supported",
+        "reason": "The callsite db.update_link_info(data) is observed, the unique resolved definition update_link_info(self, data) exists in FileDatabaseMethods, and the static graph records the argument-0-to-formal-data binding with receiver_offset 1."
+      },
+      {
+        "edge_id": "static-obligation-transfer-sequence_item_to_container-17-data",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "Line 17 builds data = [('name', 1, 2, url)] where url is the source-derived string, so the sequence item url is transferred into the data container.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "Line 17 builds data = [('name', 1, 2, 'https://example.invalid/')] from a literal, so no source-derived url item is transferred into data.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "poc/poc_cve_2025_55156_pyload.py:17",
+          "program_evidence.static_dataflow_graph.candidate_edges dfg-0003-sequence_item_to_container",
+          "program_evidence.source_forward_slice"
+        ],
+        "verdict": "supported",
+        "reason": "The cited line is exactly the list/tuple construction containing url, and the static graph records the sequence_item_to_container edge from url to data at that line."
+      },
+      {
+        "edge_id": "static-obligation-argument-18-0",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "cve_2025_55156_driver calls db.update_link_info(data) at line 18 with the source-derived data list, binding it to the update_link_info formal parameter data.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A call db.update_link_info(other) passes an unrelated list, or a same-named update_link_info on a different receiver is invoked; the source-derived data is not bound to the formal parameter.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "poc/poc_cve_2025_55156_pyload.py:18",
+          "program_evidence.static_dataflow_graph.candidate_edges dfg-0035-call_argument_to_parameter",
+          "program_evidence.connectivity_candidates"
+        ],
+        "verdict": "supported",
+        "reason": "The callsite db.update_link_info(data) is observed, the unique resolved definition update_link_info(self, data) exists in FileDatabaseMethods, and the static graph records the argument-0-to-formal-data binding with receiver_offset 1."
+      }
+    ],
+    "missing_edge_ids": [],
+    "summary": "All six proposed CTPC edges are supported by the supplied oracle-blind evidence: the source anchor, the sequence-item-to-container transfer, the argument binding at db.update_link_info(data), the data-to-statuses assignment, and the statuses-to-self.c.execute sink argument each match cited source text and the static dataflow graph. No runtime_callback_binding, factory, or virtual-final-sink shortcut is claimed, and no edge relies on configuration alone.",
+    "feedback": []
+  }
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "edge_id": "ccec-1",
+    "scope": {
+      "status": "passed",
+      "reason": "no_known_callsite_collision",
+      "intended_count": 1,
+      "conflicting_calls": [],
+      "conflict_count": 0,
+      "unreadable_sources": [],
+      "proves_runtime_dispatch": false
+    },
+    "arguments": {
+      "status": "not_applicable"
+    }
+  },
+  {
+    "edge_id": "poc-bound-_persist-152-construct",
+    "scope": {
+      "status": "passed",
+      "reason": "no_known_callsite_collision",
+      "intended_count": 1,
+      "conflicting_calls": [],
+      "conflict_count": 0,
+      "unreadable_sources": [],
+      "proves_runtime_dispatch": false
+    },
+    "arguments": {
+      "status": "not_applicable"
+    }
+  }
+]

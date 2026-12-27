@@ -1,0 +1,480 @@
+{
+  "schema_version": "lapis.runtime_feedback.v1",
+  "repair_kind": "ctpc",
+  "result": "finding",
+  "failure_kind": "llm_b_review_unknown",
+  "contract_materialized": true,
+  "forced_count": 4,
+  "suppressed_count": 0,
+  "observed_fact_families": [
+    "genericFacts",
+    "sqlStructureVars",
+    "taintedSymbols"
+  ],
+  "sink_reasons": [],
+  "analyzer_consumption": {
+    "provided": true,
+    "file": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/pr12-local-closure-rehearsal/cve-2025-54412-skops/ctpc/ctpc.llm.json",
+    "rules": 6,
+    "diagnostics": 4,
+    "forcedFindings": 4,
+    "suppressedFindings": 0,
+    "status": "fact_forced_finding"
+  },
+  "trace_validation": {
+    "available": true,
+    "accepted": false,
+    "expected_source": {
+      "file": "skops/io/_persist.py",
+      "line": 148,
+      "symbol": "schema",
+      "expr": "schema = json.loads(input_zip.read(\"schema.json\"))"
+    },
+    "expected_sink": {
+      "file": "skops/io/_general.py",
+      "line": 632,
+      "callee": "op",
+      "argument": "attrs",
+      "expr": "return op(*attrs)"
+    },
+    "failed_flows": [
+      {
+        "finding_index": 0,
+        "thread_flow_index": 0,
+        "failures": [
+          "configured_source_not_at_trace_origin_without_runtime_route_proof",
+          "contract_evidence_requires_actual_propagation_proof"
+        ],
+        "reported_origin": {
+          "uri": "file:///skops/io/_persist.py",
+          "line": 149,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+          "source_label": true,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        }
+      },
+      {
+        "finding_index": 1,
+        "thread_flow_index": 0,
+        "failures": [
+          "configured_source_not_at_trace_origin_without_runtime_route_proof",
+          "contract_evidence_requires_actual_propagation_proof"
+        ],
+        "reported_origin": {
+          "uri": "file:///skops/io/_persist.py",
+          "line": 149,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC source-origin fact attrs reached the validated sink argument",
+          "source_label": true,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        }
+      }
+    ]
+  },
+  "static_obligations": [
+    {
+      "pattern": "static_dataflow_path_unproven",
+      "reason": "the extracted AST transfer graph does not currently connect the declared source and sink; do not synthesize a missing edge without evidence",
+      "evidence": {
+        "source_node": "skops/io/_persist.py::load::source:schema",
+        "sink_node": "skops/io/_general.py::OperatorFuncNode._construct::sink:op",
+        "frontier_edges": [
+          {
+            "edge_id": "dfg-0246-call_result_to_assignment",
+            "kind": "call_result_to_assignment",
+            "from": "skops/io/_audit.py::Node._construct::return_value:$return",
+            "to": "skops/io/_audit.py::Node.construct::value:self._constructed",
+            "evidence": {
+              "file": "skops/io/_audit.py",
+              "line": 165,
+              "code": "self._construct()"
+            },
+            "callee": "_construct",
+            "resolution": "unique_static_dispatch"
+          },
+          {
+            "edge_id": "dfg-0265-call_result_to_assignment",
+            "kind": "call_result_to_assignment",
+            "from": "skops/io/_audit.py::Node.construct::return_value:$return",
+            "to": "skops/io/_general.py::OperatorFuncNode._construct::value:attrs",
+            "evidence": {
+              "file": "skops/io/_audit.py",
+              "line": 631,
+              "code": "self.children[\"attrs\"].construct()"
+            },
+            "callee": "construct",
+            "resolution": "unique_static_dispatch"
+          },
+          {
+            "edge_id": "dfg-0297-return_value",
+            "kind": "return_value",
+            "from": "skops/io/_audit.py::Node.construct::value:self._constructed",
+            "to": "skops/io/_audit.py::Node.construct::return_value:$return",
+            "evidence": {
+              "file": "skops/io/_audit.py",
+              "line": 164,
+              "code": "return self._constructed"
+            },
+            "callee": "construct",
+            "argument_index": null
+          },
+          {
+            "edge_id": "dfg-0299-return_value",
+            "kind": "return_value",
+            "from": "skops/io/_audit.py::Node.construct::value:self._constructed",
+            "to": "skops/io/_audit.py::Node.construct::return_value:$return",
+            "evidence": {
+              "file": "skops/io/_audit.py",
+              "line": 166,
+              "code": "return self._constructed"
+            },
+            "callee": "construct",
+            "argument_index": null
+          },
+          {
+            "edge_id": "dfg-0380-sink-argument",
+            "kind": "sink_argument",
+            "from": "skops/io/_general.py::OperatorFuncNode._construct::value:attrs",
+            "to": "skops/io/_general.py::OperatorFuncNode._construct::sink:op",
+            "evidence": {
+              "file": "skops/io/_general.py",
+              "line": 632,
+              "code": "return op(*attrs)"
+            },
+            "argument_index": 0
+          },
+          {
+            "edge_id": "dfg-0381-sink-sql-value",
+            "kind": "sink_argument",
+            "from": "skops/io/_general.py::OperatorFuncNode._construct::sql_structure_value:attrs",
+            "to": "skops/io/_general.py::OperatorFuncNode._construct::sink:op",
+            "evidence": {
+              "file": "skops/io/_general.py",
+              "line": 632,
+              "code": "return op(*attrs)"
+            },
+            "argument_index": 0,
+            "fact_kind": "sql_structure_value"
+          }
+        ],
+        "source_frontier_nodes": [
+          {
+            "id": "skops/io/_audit.py::Node._construct::value:self",
+            "file": "skops/io/_audit.py",
+            "function": "_construct",
+            "owner_class": "Node",
+            "access_path": "self",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::Node.construct::value:self",
+            "file": "skops/io/_audit.py",
+            "function": "construct",
+            "owner_class": "Node",
+            "access_path": "self",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::audit_tree::value:tree",
+            "file": "skops/io/_audit.py",
+            "function": "audit_tree",
+            "owner_class": null,
+            "access_path": "tree",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::return_value:$return",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "$return",
+            "kind": "return_value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::tuple_value:key",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "key",
+            "kind": "tuple_value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::tuple_value:key[1]",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "key[1]",
+            "kind": "tuple_value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::value:load_context",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "load_context",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::value:loaded_tree",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "loaded_tree",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::value:protocol",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "protocol",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::value:state",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "state",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_audit.py::get_tree::value:type_name",
+            "file": "skops/io/_audit.py",
+            "function": "get_tree",
+            "owner_class": null,
+            "access_path": "type_name",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_persist.py::load::value:load_context",
+            "file": "skops/io/_persist.py",
+            "function": "load",
+            "owner_class": null,
+            "access_path": "load_context",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_persist.py::load::value:schema",
+            "file": "skops/io/_persist.py",
+            "function": "load",
+            "owner_class": null,
+            "access_path": "schema",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_persist.py::load::value:tree",
+            "file": "skops/io/_persist.py",
+            "function": "load",
+            "owner_class": null,
+            "access_path": "tree",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_persist.py::loads::value:tree",
+            "file": "skops/io/_persist.py",
+            "function": "loads",
+            "owner_class": null,
+            "access_path": "tree",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_utils.py::LoadContext.get_object::value:self",
+            "file": "skops/io/_utils.py",
+            "function": "get_object",
+            "owner_class": "LoadContext",
+            "access_path": "self",
+            "kind": "value"
+          }
+        ],
+        "sink_frontier_nodes": [
+          {
+            "id": "skops/io/_audit.py::Node._construct::return_value:$return",
+            "file": "skops/io/_audit.py",
+            "function": "_construct",
+            "owner_class": "Node",
+            "access_path": "$return",
+            "kind": "return_value"
+          },
+          {
+            "id": "skops/io/_audit.py::Node.construct::return_value:$return",
+            "file": "skops/io/_audit.py",
+            "function": "construct",
+            "owner_class": "Node",
+            "access_path": "$return",
+            "kind": "return_value"
+          },
+          {
+            "id": "skops/io/_audit.py::Node.construct::value:self._constructed",
+            "file": "skops/io/_audit.py",
+            "function": "construct",
+            "owner_class": "Node",
+            "access_path": "self._constructed",
+            "kind": "value"
+          },
+          {
+            "id": "skops/io/_general.py::OperatorFuncNode._construct::sql_structure_value:attrs",
+            "file": "skops/io/_general.py",
+            "function": "_construct",
+            "owner_class": "OperatorFuncNode",
+            "access_path": "attrs",
+            "kind": "sql_structure_value"
+          },
+          {
+            "id": "skops/io/_general.py::OperatorFuncNode._construct::value:attrs",
+            "file": "skops/io/_general.py",
+            "function": "_construct",
+            "owner_class": "OperatorFuncNode",
+            "access_path": "attrs",
+            "kind": "value"
+          }
+        ],
+        "near_misses": []
+      }
+    }
+  ],
+  "contract_patterns_present": [
+    "direct_assignment",
+    "method_argument_propagation",
+    "receiver_argument_propagation",
+    "static_evidence_transfer"
+  ],
+  "contract_patterns_missing": [
+    "static_dataflow_path_unproven"
+  ],
+  "independent_review": {
+    "schema_version": "lapis.independent_review_feedback.v1",
+    "repair_kind": "ctpc",
+    "result": "validation_rejected",
+    "failure_kind": "llm_b_review_unknown",
+    "validation_status": "unknown",
+    "edge_reviews": [
+      {
+        "edge_id": "edge-source-assignment-call-result",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "load() reads schema.json whose parsed dict contains the tracked unique string \"safe-token\"; the accepted probe observes json.loads' return object assigned to schema at _persist.py:148 and the same identity later at op(*attrs).",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A schema.json whose parsed value is a different object (e.g. schema reassigned from another source, or the probe's selected identity absent from the json.loads return) — the probe's call_return_identity_matches_assignment would not hold.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_persist.py:148",
+          "runtime_probe.source (assignment_call, assignment_observed, call_return_identity_matches_assignment, selected_identity_observed, sha256 1ff09fbd...)",
+          "runtime_probe.sink.observations[0] (source_identity_at_argument, execution_stack)"
+        ],
+        "verdict": "unknown",
+        "reason": "Core requires an exact accepted runtime callback binding or configured source assignment witness for this CTPC transfer; the edge does not match its runtime callback binding or configured source assignment. The accepted runtime identity probe is an assignment_call source at the exact cited file/line/code, shows the call return identity matches the schema assignment, and the same selected identity reaches the configured sink argument; the edge is the single permitted call_result_to_assignment shape and matches the probe and source hash.",
+        "llm_verdict": "supported"
+      },
+      {
+        "edge_id": "edge-load-schema-to-get-tree-state",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "load() calls get_tree(schema, load_context, trusted=trusted) at _persist.py:150 with the schema dict carrying the tracked identity at schema['attrs']['content'][0]['content']; get_tree's state formal receives that same object.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A call get_tree(other_dict, load_context, trusted=trusted) where the first argument is a different dict not derived from the schema assignment, or a call passing schema as a keyword argument other than the first positional parameter.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_persist.py:150",
+          "skops/io/_audit.py:302 (get_tree args: state, load_context, trusted)",
+          "runtime_probe.identity_path_observations (_persist.py:150 schema; _audit.py:337 state)"
+        ],
+        "verdict": "supported",
+        "reason": "The cited callsite passes schema as positional argument 0, matching get_tree's first formal parameter state, and the accepted probe records the same selected identity under schema at _persist.py:150 and under state in get_tree."
+      },
+      {
+        "edge_id": "edge-get-tree-state-to-loaded-tree",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "get_tree constructs node_cls(state, load_context, trusted=trusted) at _audit.py:368 with state carrying the tracked identity at state['attrs']['content'][0]['content']; the resulting loaded_tree carries it at loaded_tree.children['attrs'].children['content'][0].content.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A get_tree invocation where node_cls is a node type that does not store the state content (e.g. a node whose constructor drops the attrs child), so loaded_tree does not contain the tracked identity.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_audit.py:368",
+          "runtime_probe.identity_path_observations (_audit.py:369 loaded_tree.children['attrs'].children['content'][0].content)",
+          "runtime_probe.sink.observations[0].execution_stack"
+        ],
+        "verdict": "supported",
+        "reason": "The cited assignment is the exact node_cls(state, ...) call, and the accepted probe records the selected identity under state and then under loaded_tree at the same access path after node construction."
+      },
+      {
+        "edge_id": "edge-load-tree-to-construct-receiver",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "load() executes tree.construct() at _persist.py:152 where tree is the Node returned by get_tree and carries the tracked identity at tree.children['attrs'].children['content'][0].content; Node.construct's self is that same receiver.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A call to construct() on a different object (e.g. a Node built from a different state, or a non-Node object with a construct method) at the same line shape.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_persist.py:152",
+          "factory_resolved_targets[0] (source_rooted_loader_receiver_binding, target_class Node, runtime_probe_accepted true)",
+          "runtime_probe.sink.observations[0].execution_stack (_persist.py:152 load -> _audit.py:165 construct)"
+        ],
+        "verdict": "supported",
+        "reason": "The factory evidence binds the tree receiver at _persist.py:152 to Node.construct with an accepted runtime probe, and the probe's execution stack shows load at line 152 invoking Node.construct with the same selected identity under the receiver."
+      },
+      {
+        "edge_id": "edge-construct-self-to-inner-construct",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "Node.construct executes self._construct() at _audit.py:165 on an OperatorFuncNode receiver carrying the tracked identity at self.children['attrs'].children['content'][0].content; OperatorFuncNode._construct receives that same self.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A Node subclass whose _construct override does not read self.children['attrs'] (e.g. JsonNode._construct returning json.loads(self.content)), so the tracked identity is not carried into the inner _construct.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_audit.py:165",
+          "factory_resolved_targets[1] (runtime_observed_loader_receiver_binding, target_class OperatorFuncNode, runtime_stack)",
+          "runtime_probe.sink.observations[0].execution_stack"
+        ],
+        "verdict": "supported",
+        "reason": "The runtime-observed receiver binding at _audit.py:165 targets OperatorFuncNode._construct, and the accepted probe's stack shows Node.construct invoking self._construct with the same selected identity under self.children['attrs'].children['content'][0].content."
+      },
+      {
+        "edge_id": "edge-operator-attrs-construct-to-attrs",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "OperatorFuncNode._construct executes attrs = self.children[\"attrs\"].construct() at _general.py:631; the constructed attrs tuple contains the tracked identity at attrs[0], which is then passed to op(*attrs).",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "An OperatorFuncNode whose attrs child constructs to a tuple not containing the tracked identity (e.g. attrs built from a different child node), so attrs[0] is not the selected identity.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "skops/io/_general.py:631",
+          "skops/io/_general.py:632",
+          "runtime_probe.sink.observations[0] (identity_paths: attrs[0], source_identity_at_argument true)"
+        ],
+        "verdict": "supported",
+        "reason": "The cited assignment is the exact attrs construction, and the accepted probe records the selected identity at attrs[0] at the sink argument op(*attrs) on the same execution stack."
+      }
+    ],
+    "feedback": [
+      "edge-source-assignment-call-result: unknown: Core requires an exact accepted runtime callback binding or configured source assignment witness for this CTPC transfer; the edge does not match its runtime callback binding or configured source assignment. The accepted runtime identity probe is an assignment_call source at the exact cited file/line/code, shows the call return identity matches the schema assignment, and the same selected identity reaches the configured sink argument; the edge is the single permitted call_result_to_assignment shape and matches the probe and source hash."
+    ],
+    "instruction": "Revise only edges contradicted by program evidence. Add concrete owner, argument, field, guard, and evidence details for unknown edges. Preserve supported edges."
+  }
+}
