@@ -1,0 +1,1927 @@
+{
+  "accepted": true,
+  "checks": {
+    "oracle_accessed_false": true,
+    "analysis_process_completed": true,
+    "final_finding": true,
+    "ccec_materialized_when_required": true,
+    "ccec_application_reliable_when_required": true,
+    "ctpc_forced_when_required": true,
+    "ccec_llm_b_review_when_required": true,
+    "ctpc_llm_b_review_when_required": true,
+    "ctpc_path_proven_by_static_or_runtime_when_required": true,
+    "trace_validation_accepted": true
+  },
+  "failures": [],
+  "raw_result": "finding",
+  "ccec_required": true,
+  "ctpc_required": true,
+  "static_dataflow_graph_coverage": {
+    "available": false,
+    "path_found": null,
+    "covered": false,
+    "missing": [],
+    "reason": "static dataflow graph is missing"
+  },
+  "ccec_checkerMatched": 0,
+  "ctpc_path_proof_basis": "runtime_identity_plus_reviewed_consumed_ccec",
+  "ccec_materializedMatched": 16,
+  "ccec_verifiedMaterializedEdgeCount": 9,
+  "ctpc_forcedFindings": 6,
+  "runtime_path_probe": {
+    "schema_version": "lapis.runtime_identity_probe.v1",
+    "status": "accepted",
+    "accepted": true,
+    "probe_kind": "runtime_object_identity_from_configured_source_binding_to_sink_argument",
+    "entrypoint": "cve_2026_24486_driver",
+    "source": {
+      "kind": "assignment_call",
+      "file": "poc/poc_cve_2026_24486_python_multipart.py",
+      "line": 9,
+      "symbol": "filename",
+      "call": "cve_2026_24486_source",
+      "assignment_observed": true,
+      "call_return_identity_matches_assignment": true,
+      "parameter_binding_observed": false,
+      "parameter_binding_matches_entrypoint_argument": false,
+      "identity_selector": null,
+      "selected_identity_observed": true,
+      "identity_selector_error": null,
+      "sha256": "e09e264068843c5886632c611219d3e874d4850cf4f3ba615d9092e4ab203c53"
+    },
+    "sink": {
+      "file": "python_multipart/multipart.py",
+      "line": 478,
+      "callee": "open",
+      "argument": "path",
+      "invocation_count": 1,
+      "scope": "_get_disk_file",
+      "source_identity_at_argument": false,
+      "source_value_contained_at_argument": true,
+      "sha256": "ed8287b79b21a25c77f54fab7ae26557c495ecab739cd613fc08b8e71c2426b2",
+      "observations": [
+        {
+          "line": 478,
+          "scope": "_get_disk_file",
+          "source_identity_at_argument": false,
+          "source_value_contained_at_argument": true,
+          "source_value_match": "primitive_fragment",
+          "argument_type": "bytes",
+          "execution_stack": [
+            {
+              "file": "python_multipart/multipart.py",
+              "line": 478,
+              "function": "_get_disk_file"
+            },
+            {
+              "file": "python_multipart/multipart.py",
+              "line": 439,
+              "function": "flush_to_disk"
+            },
+            {
+              "file": "python_multipart/multipart.py",
+              "line": 548,
+              "function": "on_data"
+            },
+            {
+              "file": "python_multipart/multipart.py",
+              "line": 522,
+              "function": "write"
+            },
+            {
+              "file": "python_multipart/multipart.py",
+              "line": 1562,
+              "function": "on_data"
+            },
+            {
+              "file": "python_multipart/multipart.py",
+              "line": 625,
+              "function": "callback"
+            },
+            {
+              "file": "python_multipart/multipart.py",
+              "line": 710,
+              "function": "write"
+            },
+            {
+              "file": "python_multipart/multipart.py",
+              "line": 1765,
+              "function": "write"
+            },
+            {
+              "file": "poc/poc_cve_2026_24486_python_multipart.py",
+              "line": 23,
+              "function": "cve_2026_24486_driver"
+            }
+          ],
+          "identity_paths": []
+        }
+      ]
+    },
+    "identity_path_observations": [
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 11,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 12,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 13,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 14,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 10,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 16,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 17,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 18,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 19,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 20,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 21,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 16,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1529,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1532,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1533,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1534,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1535,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1538,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1539,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1540,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1543,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1544,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1547,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1548,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1550,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1553,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1554,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1556,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1560,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1564,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1578,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1579,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1580,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1578,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1750,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "poc/poc_cve_2026_24486_python_multipart.py",
+        "line": 23,
+        "function": "cve_2026_24486_driver",
+        "locals": {
+          "filename": [
+            "filename"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1558,
+        "function": "on_start",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 362,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 363,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 364,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 365,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 366,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 369,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 370,
+        "function": "__init__",
+        "locals": {
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 374,
+        "function": "__init__",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ],
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 377,
+        "function": "__init__",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ],
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 378,
+        "function": "__init__",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ],
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 379,
+        "function": "__init__",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ],
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 380,
+        "function": "__init__",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ],
+          "file_name": [
+            "file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 1562,
+        "function": "on_data",
+        "locals": {
+          "file": [
+            "file._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 522,
+        "function": "write",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 534,
+        "function": "on_data",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 537,
+        "function": "on_data",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 542,
+        "function": "on_data",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 545,
+        "function": "on_data",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 546,
+        "function": "on_data",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 547,
+        "function": "on_data",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 548,
+        "function": "on_data",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 431,
+        "function": "flush_to_disk",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 436,
+        "function": "flush_to_disk",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 439,
+        "function": "flush_to_disk",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 459,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 461,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 462,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 463,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 464,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 465,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 468,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 469,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 473,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 475,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 476,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 477,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      },
+      {
+        "file": "python_multipart/multipart.py",
+        "line": 478,
+        "function": "_get_disk_file",
+        "locals": {
+          "self": [
+            "self._file_name"
+          ]
+        }
+      }
+    ],
+    "identity_transforms": [],
+    "entrypoint_arguments": {
+      "positional_count": 0,
+      "keyword_names": []
+    },
+    "result_type": "NoneType",
+    "stopped_at_sink": true,
+    "sink_call_prevented": true,
+    "limitation": "proof covers this configured entrypoint execution; it follows identities through bounded built-in containers and object dictionaries, records bounded string/bytes preservation at the sink, records the exact execution stack at that sink, records json.loads only when its exact input is tracked, and binds function-parameter sources only to the configured entrypoint argument; stop_at_sink always prevents the exact configured sink call, while acceptance still requires source identity at that argument"
+  },
+  "trace_validation": {
+    "schema_version": "lapis.finding_trace_validation.v2",
+    "finding_count": 3,
+    "accepted_finding_count": 3,
+    "rejected_finding_count": 0,
+    "accepted": true,
+    "expected_source": {
+      "file": "poc/poc_cve_2026_24486_python_multipart.py",
+      "line": 9,
+      "symbol": "filename",
+      "expr": "filename = cve_2026_24486_source()"
+    },
+    "expected_sink": {
+      "file": "python_multipart/multipart.py",
+      "line": 478,
+      "callee": "open",
+      "argument": "path",
+      "expr": "tmp_file = open(path, \"w+b\")"
+    },
+    "findings": [
+      {
+        "run_index": 0,
+        "index": 0,
+        "location_count": 6,
+        "all_locations_valid": true,
+        "source_endpoint_present": true,
+        "sink_endpoint_present": true,
+        "expected_source_present": true,
+        "source_at_trace_origin": true,
+        "expected_sink_present": true,
+        "accepted": true,
+        "thread_flows": [
+          {
+            "code_flow_index": 0,
+            "thread_flow_index": 0,
+            "location_count": 6,
+            "locations": [
+              {
+                "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+                "line": 9,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC: ctpc access-path propagation reached filesystem_path value filename; final sink open",
+                "source_label": true,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+                "line": 16,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-constructor-filename-capture: The source-derived filename is captured through the observed FormParser file_name constructor keyword and stored on the parser object.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+                "line": 9,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC ctpc-source-anchor-configured-filename: Configured source endpoint in the checked-in POC; the accepted stop-at-sink runtime probe observes this source-derived bytes value at the exact open(path) argument.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 475,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-filesystem-path-assignment: The sink backward slice assigns the filesystem path by joining the upload directory with the source-derived filename component.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 478,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC async propagation boundary: open",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 478,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-sink-open-path: The configured open sink consumes the source-derived filesystem path as argument 0; this is the evidence-backed virtual final sink edge for the complete-callgraph case.",
+                "source_label": false,
+                "sink_label": true,
+                "contract_evidence": true,
+                "trace_gap": false
+              }
+            ],
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "source_at_trace_origin": true,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "structurally_valid": true,
+            "requires_propagation_review": false,
+            "strict_actual_trace_accepted": false,
+            "runtime_path_evidence": {
+              "accepted": true,
+              "checks": {
+                "runtime_probe_accepted": true,
+                "runtime_probe_source_assignment_observed": true,
+                "runtime_probe_source_return_identity_matches": true,
+                "runtime_probe_source_parameter_binding_observed": false,
+                "runtime_probe_source_binding_proven": true,
+                "runtime_probe_endpoints_match_configuration": true,
+                "runtime_probe_observed_source_identity_at_sink": true,
+                "runtime_identity_path_proven": true,
+                "static_dataflow_path_proven": false,
+                "ctpc_static_path_covered": false,
+                "path_evidence_sites_present_in_sarif": false,
+                "ccec_review_accepted": true,
+                "ccec_application_reliable": true,
+                "ccec_dispatches_exactly_observed": true,
+                "ccec_dispatches_join_static_path": false,
+                "ccec_dispatches_join_runtime_path": true,
+                "ccec_dispatch_sites_present_in_sarif": true,
+                "yasa_source_observed_after_ccec": true,
+                "yasa_sink_observed_after_ccec": true,
+                "yasa_configured_sink_reached_after_ccec": true,
+                "ctpc_review_accepted": true,
+                "ctpc_finding_observed": true,
+                "static_route_proven": false,
+                "runtime_route_proven": true,
+                "route_proof_available": true
+              },
+              "static_path_site_count": 0,
+              "sarif_path_site_count": 0,
+              "reviewed_dispatch_count": 9,
+              "runtime_path_site_count": 75,
+              "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+            },
+            "acceptance_basis": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path",
+            "accepted": true,
+            "failures": []
+          }
+        ],
+        "locations": [
+          {
+            "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+            "line": 9,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC: ctpc access-path propagation reached filesystem_path value filename; final sink open",
+            "source_label": true,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+            "line": 16,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-constructor-filename-capture: The source-derived filename is captured through the observed FormParser file_name constructor keyword and stored on the parser object.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+            "line": 9,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC ctpc-source-anchor-configured-filename: Configured source endpoint in the checked-in POC; the accepted stop-at-sink runtime probe observes this source-derived bytes value at the exact open(path) argument.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 475,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-filesystem-path-assignment: The sink backward slice assigns the filesystem path by joining the upload directory with the source-derived filename component.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 478,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC async propagation boundary: open",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 478,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-sink-open-path: The configured open sink consumes the source-derived filesystem path as argument 0; this is the evidence-backed virtual final sink edge for the complete-callgraph case.",
+            "source_label": false,
+            "sink_label": true,
+            "contract_evidence": true,
+            "trace_gap": false
+          }
+        ]
+      },
+      {
+        "run_index": 0,
+        "index": 1,
+        "location_count": 6,
+        "all_locations_valid": true,
+        "source_endpoint_present": true,
+        "sink_endpoint_present": true,
+        "expected_source_present": true,
+        "source_at_trace_origin": false,
+        "expected_sink_present": true,
+        "accepted": true,
+        "thread_flows": [
+          {
+            "code_flow_index": 0,
+            "thread_flow_index": 0,
+            "location_count": 6,
+            "locations": [
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 1558,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC: ctpc access-path propagation reached filesystem_path value path; final sink open",
+                "source_label": true,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+                "line": 16,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-constructor-filename-capture: The source-derived filename is captured through the observed FormParser file_name constructor keyword and stored on the parser object.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+                "line": 9,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC ctpc-source-anchor-configured-filename: Configured source endpoint in the checked-in POC; the accepted stop-at-sink runtime probe observes this source-derived bytes value at the exact open(path) argument.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 475,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-filesystem-path-assignment: The sink backward slice assigns the filesystem path by joining the upload directory with the source-derived filename component.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 478,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC async propagation boundary: open",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 478,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-sink-open-path: The configured open sink consumes the source-derived filesystem path as argument 0; this is the evidence-backed virtual final sink edge for the complete-callgraph case.",
+                "source_label": false,
+                "sink_label": true,
+                "contract_evidence": true,
+                "trace_gap": false
+              }
+            ],
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "source_at_trace_origin": false,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "structurally_valid": true,
+            "requires_propagation_review": false,
+            "strict_actual_trace_accepted": false,
+            "runtime_path_evidence": {
+              "accepted": true,
+              "checks": {
+                "runtime_probe_accepted": true,
+                "runtime_probe_source_assignment_observed": true,
+                "runtime_probe_source_return_identity_matches": true,
+                "runtime_probe_source_parameter_binding_observed": false,
+                "runtime_probe_source_binding_proven": true,
+                "runtime_probe_endpoints_match_configuration": true,
+                "runtime_probe_observed_source_identity_at_sink": true,
+                "runtime_identity_path_proven": true,
+                "static_dataflow_path_proven": false,
+                "ctpc_static_path_covered": false,
+                "path_evidence_sites_present_in_sarif": false,
+                "ccec_review_accepted": true,
+                "ccec_application_reliable": true,
+                "ccec_dispatches_exactly_observed": true,
+                "ccec_dispatches_join_static_path": false,
+                "ccec_dispatches_join_runtime_path": true,
+                "ccec_dispatch_sites_present_in_sarif": true,
+                "yasa_source_observed_after_ccec": true,
+                "yasa_sink_observed_after_ccec": true,
+                "yasa_configured_sink_reached_after_ccec": true,
+                "ctpc_review_accepted": true,
+                "ctpc_finding_observed": true,
+                "static_route_proven": false,
+                "runtime_route_proven": true,
+                "route_proof_available": true
+              },
+              "static_path_site_count": 0,
+              "sarif_path_site_count": 0,
+              "reviewed_dispatch_count": 9,
+              "runtime_path_site_count": 75,
+              "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+            },
+            "acceptance_basis": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path",
+            "accepted": true,
+            "failures": []
+          }
+        ],
+        "locations": [
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 1558,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC: ctpc access-path propagation reached filesystem_path value path; final sink open",
+            "source_label": true,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+            "line": 16,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-constructor-filename-capture: The source-derived filename is captured through the observed FormParser file_name constructor keyword and stored on the parser object.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+            "line": 9,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC ctpc-source-anchor-configured-filename: Configured source endpoint in the checked-in POC; the accepted stop-at-sink runtime probe observes this source-derived bytes value at the exact open(path) argument.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 475,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-filesystem-path-assignment: The sink backward slice assigns the filesystem path by joining the upload directory with the source-derived filename component.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 478,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC async propagation boundary: open",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 478,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-sink-open-path: The configured open sink consumes the source-derived filesystem path as argument 0; this is the evidence-backed virtual final sink edge for the complete-callgraph case.",
+            "source_label": false,
+            "sink_label": true,
+            "contract_evidence": true,
+            "trace_gap": false
+          }
+        ]
+      },
+      {
+        "run_index": 0,
+        "index": 2,
+        "location_count": 6,
+        "all_locations_valid": true,
+        "source_endpoint_present": true,
+        "sink_endpoint_present": true,
+        "expected_source_present": true,
+        "source_at_trace_origin": false,
+        "expected_sink_present": true,
+        "accepted": true,
+        "thread_flows": [
+          {
+            "code_flow_index": 0,
+            "thread_flow_index": 0,
+            "location_count": 6,
+            "locations": [
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 1558,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC source-origin fact path reached the validated sink argument",
+                "source_label": true,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+                "line": 16,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-constructor-filename-capture: The source-derived filename is captured through the observed FormParser file_name constructor keyword and stored on the parser object.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+                "line": 9,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC ctpc-source-anchor-configured-filename: Configured source endpoint in the checked-in POC; the accepted stop-at-sink runtime probe observes this source-derived bytes value at the exact open(path) argument.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 475,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-filesystem-path-assignment: The sink backward slice assigns the filesystem path by joining the upload directory with the source-derived filename component.",
+                "source_label": false,
+                "sink_label": false,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 478,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "LAPIS CTPC edge-sink-open-path: The configured open sink consumes the source-derived filesystem path as argument 0; this is the evidence-backed virtual final sink edge for the complete-callgraph case.",
+                "source_label": false,
+                "sink_label": true,
+                "contract_evidence": true,
+                "trace_gap": false
+              },
+              {
+                "uri": "file:///python_multipart/multipart.py",
+                "line": 478,
+                "exists": true,
+                "line_valid": true,
+                "affected_node_name": "open",
+                "source_label": false,
+                "sink_label": true,
+                "contract_evidence": false,
+                "trace_gap": false
+              }
+            ],
+            "all_locations_valid": true,
+            "source_endpoint_present": true,
+            "sink_endpoint_present": true,
+            "source_at_trace_origin": false,
+            "expected_source_present": true,
+            "expected_sink_present": true,
+            "structurally_valid": true,
+            "requires_propagation_review": false,
+            "strict_actual_trace_accepted": false,
+            "runtime_path_evidence": {
+              "accepted": true,
+              "checks": {
+                "runtime_probe_accepted": true,
+                "runtime_probe_source_assignment_observed": true,
+                "runtime_probe_source_return_identity_matches": true,
+                "runtime_probe_source_parameter_binding_observed": false,
+                "runtime_probe_source_binding_proven": true,
+                "runtime_probe_endpoints_match_configuration": true,
+                "runtime_probe_observed_source_identity_at_sink": true,
+                "runtime_identity_path_proven": true,
+                "static_dataflow_path_proven": false,
+                "ctpc_static_path_covered": false,
+                "path_evidence_sites_present_in_sarif": false,
+                "ccec_review_accepted": true,
+                "ccec_application_reliable": true,
+                "ccec_dispatches_exactly_observed": true,
+                "ccec_dispatches_join_static_path": false,
+                "ccec_dispatches_join_runtime_path": true,
+                "ccec_dispatch_sites_present_in_sarif": true,
+                "yasa_source_observed_after_ccec": true,
+                "yasa_sink_observed_after_ccec": true,
+                "yasa_configured_sink_reached_after_ccec": true,
+                "ctpc_review_accepted": true,
+                "ctpc_finding_observed": true,
+                "static_route_proven": false,
+                "runtime_route_proven": true,
+                "route_proof_available": true
+              },
+              "static_path_site_count": 0,
+              "sarif_path_site_count": 0,
+              "reviewed_dispatch_count": 9,
+              "runtime_path_site_count": 75,
+              "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+            },
+            "acceptance_basis": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path",
+            "accepted": true,
+            "failures": []
+          }
+        ],
+        "locations": [
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 1558,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC source-origin fact path reached the validated sink argument",
+            "source_label": true,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+            "line": 16,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-constructor-filename-capture: The source-derived filename is captured through the observed FormParser file_name constructor keyword and stored on the parser object.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///poc/poc_cve_2026_24486_python_multipart.py",
+            "line": 9,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC ctpc-source-anchor-configured-filename: Configured source endpoint in the checked-in POC; the accepted stop-at-sink runtime probe observes this source-derived bytes value at the exact open(path) argument.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 475,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-filesystem-path-assignment: The sink backward slice assigns the filesystem path by joining the upload directory with the source-derived filename component.",
+            "source_label": false,
+            "sink_label": false,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 478,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "LAPIS CTPC edge-sink-open-path: The configured open sink consumes the source-derived filesystem path as argument 0; this is the evidence-backed virtual final sink edge for the complete-callgraph case.",
+            "source_label": false,
+            "sink_label": true,
+            "contract_evidence": true,
+            "trace_gap": false
+          },
+          {
+            "uri": "file:///python_multipart/multipart.py",
+            "line": 478,
+            "exists": true,
+            "line_valid": true,
+            "affected_node_name": "open",
+            "source_label": false,
+            "sink_label": true,
+            "contract_evidence": false,
+            "trace_gap": false
+          }
+        ]
+      }
+    ],
+    "strict_actual_trace_accepted": false,
+    "acceptance_basis": "runtime_identity_probe_plus_reviewed_ctpc_path",
+    "runtime_path_evidence": {
+      "accepted": true,
+      "flows": [
+        {
+          "accepted": true,
+          "checks": {
+            "runtime_probe_accepted": true,
+            "runtime_probe_source_assignment_observed": true,
+            "runtime_probe_source_return_identity_matches": true,
+            "runtime_probe_source_parameter_binding_observed": false,
+            "runtime_probe_source_binding_proven": true,
+            "runtime_probe_endpoints_match_configuration": true,
+            "runtime_probe_observed_source_identity_at_sink": true,
+            "runtime_identity_path_proven": true,
+            "static_dataflow_path_proven": false,
+            "ctpc_static_path_covered": false,
+            "path_evidence_sites_present_in_sarif": false,
+            "ccec_review_accepted": true,
+            "ccec_application_reliable": true,
+            "ccec_dispatches_exactly_observed": true,
+            "ccec_dispatches_join_static_path": false,
+            "ccec_dispatches_join_runtime_path": true,
+            "ccec_dispatch_sites_present_in_sarif": true,
+            "yasa_source_observed_after_ccec": true,
+            "yasa_sink_observed_after_ccec": true,
+            "yasa_configured_sink_reached_after_ccec": true,
+            "ctpc_review_accepted": true,
+            "ctpc_finding_observed": true,
+            "static_route_proven": false,
+            "runtime_route_proven": true,
+            "route_proof_available": true
+          },
+          "static_path_site_count": 0,
+          "sarif_path_site_count": 0,
+          "reviewed_dispatch_count": 9,
+          "runtime_path_site_count": 75,
+          "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+        },
+        {
+          "accepted": true,
+          "checks": {
+            "runtime_probe_accepted": true,
+            "runtime_probe_source_assignment_observed": true,
+            "runtime_probe_source_return_identity_matches": true,
+            "runtime_probe_source_parameter_binding_observed": false,
+            "runtime_probe_source_binding_proven": true,
+            "runtime_probe_endpoints_match_configuration": true,
+            "runtime_probe_observed_source_identity_at_sink": true,
+            "runtime_identity_path_proven": true,
+            "static_dataflow_path_proven": false,
+            "ctpc_static_path_covered": false,
+            "path_evidence_sites_present_in_sarif": false,
+            "ccec_review_accepted": true,
+            "ccec_application_reliable": true,
+            "ccec_dispatches_exactly_observed": true,
+            "ccec_dispatches_join_static_path": false,
+            "ccec_dispatches_join_runtime_path": true,
+            "ccec_dispatch_sites_present_in_sarif": true,
+            "yasa_source_observed_after_ccec": true,
+            "yasa_sink_observed_after_ccec": true,
+            "yasa_configured_sink_reached_after_ccec": true,
+            "ctpc_review_accepted": true,
+            "ctpc_finding_observed": true,
+            "static_route_proven": false,
+            "runtime_route_proven": true,
+            "route_proof_available": true
+          },
+          "static_path_site_count": 0,
+          "sarif_path_site_count": 0,
+          "reviewed_dispatch_count": 9,
+          "runtime_path_site_count": 75,
+          "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+        },
+        {
+          "accepted": true,
+          "checks": {
+            "runtime_probe_accepted": true,
+            "runtime_probe_source_assignment_observed": true,
+            "runtime_probe_source_return_identity_matches": true,
+            "runtime_probe_source_parameter_binding_observed": false,
+            "runtime_probe_source_binding_proven": true,
+            "runtime_probe_endpoints_match_configuration": true,
+            "runtime_probe_observed_source_identity_at_sink": true,
+            "runtime_identity_path_proven": true,
+            "static_dataflow_path_proven": false,
+            "ctpc_static_path_covered": false,
+            "path_evidence_sites_present_in_sarif": false,
+            "ccec_review_accepted": true,
+            "ccec_application_reliable": true,
+            "ccec_dispatches_exactly_observed": true,
+            "ccec_dispatches_join_static_path": false,
+            "ccec_dispatches_join_runtime_path": true,
+            "ccec_dispatch_sites_present_in_sarif": true,
+            "yasa_source_observed_after_ccec": true,
+            "yasa_sink_observed_after_ccec": true,
+            "yasa_configured_sink_reached_after_ccec": true,
+            "ctpc_review_accepted": true,
+            "ctpc_finding_observed": true,
+            "static_route_proven": false,
+            "runtime_route_proven": true,
+            "route_proof_available": true
+          },
+          "static_path_site_count": 0,
+          "sarif_path_site_count": 0,
+          "reviewed_dispatch_count": 9,
+          "runtime_path_site_count": 75,
+          "proof_kind": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
+        }
+      ]
+    },
+    "validation_scope": "configured endpoints and per-thread source locations; contract labels alone do not prove propagation"
+  },
+  "ccec_llm_b_review": {
+    "schema_version": "lapis.independent_contract_review.v1",
+    "kind": "ccec",
+    "status": "accepted",
+    "model": "deepseek-chat",
+    "review_mode": "single_edge_retry",
+    "reviews": [
+      {
+        "edge_id": "ccec-1r",
+        "positive_example": {
+          "scenario": "In cve_2026_24486_driver, parser is assigned the FormParser constructed at poc line 16 (content_type \"application/octet-stream\", file_name=filename, config=config) and is never rebound; line 23 executes parser.write(b\"file-content\"), which dispatches to FormParser.write at python_multipart/multipart.py:1752, which forwards to self.parser.write(data) at line 1765 (OctetStreamParser per factory_resolved_targets).",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "Same driver, but before line 23 the code rebinds parser to a non-FormParser writer (e.g. parser = OctetStreamParser(callbacks={...}) or a custom object with its own write), so parser.write(b\"file-content\") no longer dispatches to FormParser.write at multipart.py:1752.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "poc/poc_cve_2026_24486_python_multipart.py:16",
+          "poc/poc_cve_2026_24486_python_multipart.py:23",
+          "python_multipart/multipart.py:1752",
+          "python_multipart/multipart.py:1765",
+          "factory_resolved_targets: python_multipart/multipart.py:1765 receiver self.parser -> OctetStreamParser",
+          "scoped_function_evidence: FormParser.write 1752-1765 args [self, data]"
+        ],
+        "verdict": "supported",
+        "reason": "The cited source text shows parser bound to FormParser at poc line 16 and parser.write(b\"file-content\") at line 23 with no intervening rebinding, and FormParser.write at multipart.py:1752 (args self, data) forwards to self.parser.write(data) at 1765; the guard states the same receiver condition (parser is the FormParser constructed at line 16), matching the observed receiver binding, and the edge lies on the source-to-sink corridor (FormParser.write -> self.parser.write -> on_data -> File.write -> flush_to_disk -> _get_disk_file -> open at 478), advancing it."
+      },
+      {
+        "edge_id": "ccec-2",
+        "positive_example": {
+          "scenario": "A File instance (the default FileClass used by FormParser, per factory_resolved_targets at python_multipart/multipart.py:1562 binding file.write to File) has File.write(data) invoked; line 522 executes self.on_data(data), which resolves to File.on_data at line 524, which calls self.flush_to_disk() at line 548 and reaches _get_disk_file()/open(path, \"w+b\") at line 478.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A subclass of File that overrides on_data (e.g. class MyFile(File): def on_data(self, data): return len(data)) is passed as FileClass; File.write at line 522 then dispatches to MyFile.on_data, never entering File.on_data at line 524 and never reaching flush_to_disk/open.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "python_multipart/multipart.py:517-522 (File.write returns self.on_data(data))",
+          "python_multipart/multipart.py:524 (def on_data(self, data) in class File)",
+          "python_multipart/multipart.py:548 (self.flush_to_disk())",
+          "python_multipart/multipart.py:439 (self._get_disk_file())",
+          "python_multipart/multipart.py:478 (open(path, \"w+b\"))",
+          "factory_resolved_targets: callsite python_multipart/multipart.py:522 function write receiver self method on_data -> target_class File",
+          "connectivity_candidates: receiver_method_call_to_sink_reaching_definition at multipart.py:522 self.on_data(data), sink_path self.flush_to_disk() -> self._get_disk_file() -> open"
+        ],
+        "verdict": "supported",
+        "reason": "The callsite self.on_data(data) at line 522 is inside File.write, so the receiver self is a File instance; the supplied factory_resolved_targets evidence binds this exact callsite (line 522, receiver self, method on_data) to target_class File, matching the guard 'File.write at line 517 dispatches self.on_data to File.on_data at line 524'. File.on_data at line 524 is on the supplied sink-reaching path (self.flush_to_disk() -> self._get_disk_file() -> open at line 478), so adding the edge advances the corridor. The contract's must_not_apply_when (non-File override) is consistent with the guard rather than contradicting it."
+      },
+      {
+        "edge_id": "ccec-3",
+        "positive_example": {
+          "scenario": "A File instance (self is a File, _in_memory True, _bytes_written exceeds MAX_MEMORY_FILE_SIZE) receives data via File.on_data; line 546 guard holds, so line 548 executes self.flush_to_disk(), which resolves to File.flush_to_disk at line 423 and then calls self._get_disk_file() reaching open(path, \"w+b\") at line 478.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A File instance whose _in_memory is False (already flushed) or whose _bytes_written <= MAX_MEMORY_FILE_SIZE receives data via File.on_data; the line 546 guard is false, so line 548 self.flush_to_disk() is never executed and File.flush_to_disk at line 423 is not entered from this callsite.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "python_multipart/multipart.py:524-551 (File.on_data, guard at 546, call at 548)",
+          "python_multipart/multipart.py:423-455 (File.flush_to_disk, self._get_disk_file() at 439)",
+          "python_multipart/multipart.py:457-515 (_get_disk_file, open(path, \"w+b\") at 478)",
+          "factory_resolved_targets: callsite python_multipart/multipart.py:548 function on_data receiver self method flush_to_disk -> target_class File",
+          "connectivity_candidates: receiver_method_call_to_sink_reaching_definition at multipart.py:548, sink_path [self._get_disk_file(), open(path, \"w+b\")]"
+        ],
+        "verdict": "supported",
+        "reason": "The callsite self.flush_to_disk() at line 548 is inside File.on_data, and the only flush_to_disk definition in the project is File.flush_to_disk at line 423, matching the supplied factory_resolved_targets receiver binding (self -> File) and the guard text. File.flush_to_disk calls self._get_disk_file() (line 439), which directly contains the sink open(path, \"w+b\") at line 478, so the edge lies on the supplied sink-reaching corridor and advances it. The negative case is excluded by the line 546 guard."
+      },
+      {
+        "edge_id": "ccec-4",
+        "positive_example": {
+          "scenario": "A File instance (created by FormParser with config MAX_MEMORY_FILE_SIZE=1, UPLOAD_DIR=b'/tmp/uploads', UPLOAD_KEEP_FILENAME=True) receives data via File.on_data, exceeds the memory threshold, and calls self.flush_to_disk(); since self._in_memory is True, execution reaches line 439 `new_file = self._get_disk_file()`, which dispatches to File._get_disk_file at line 457 and reaches the sink `open(path, \"w+b\")` at line 478.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A File instance whose _in_memory is already False calls flush_to_disk(); the guard at line 431 logs a warning and returns at line 433, so line 439 `self._get_disk_file()` is never executed and File._get_disk_file (line 457) is not entered.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "python_multipart/multipart.py:423",
+          "python_multipart/multipart.py:431",
+          "python_multipart/multipart.py:439",
+          "python_multipart/multipart.py:457",
+          "python_multipart/multipart.py:478",
+          "factory_resolved_targets[callsite python_multipart/multipart.py:439 receiver self method _get_disk_file -> target_class File]",
+          "connectivity_candidates[receiver_method_call_to_sink_reaching_definition at multipart.py:439]"
+        ],
+        "verdict": "supported",
+        "reason": "The callsite `self._get_disk_file()` at line 439 is inside File.flush_to_disk, the only `_get_disk_file` definition in the project is File._get_disk_file at line 457 (owner_class File), and the supplied factory_resolved_targets entry for this exact callsite binds receiver `self` to target_class File, matching the contract guard. The callee directly contains the sink `open(path, \"w+b\")` at line 478, and the edge lies on the supplied corridor File.write -> File.on_data -> File.flush_to_disk -> File._get_disk_file -> open, advancing it. The only guard is the `_in_memory` early return, which the positive example satisfies and the negative example violates."
+      },
+      {
+        "edge_id": "ccec-5",
+        "positive_example": {
+          "scenario": "PoC driver constructs FormParser(\"application/octet-stream\", file_name=filename, config=config) at poc line 16; FormParser.__init__ takes the content_type == \"application/octet-stream\" branch (multipart.py:1553), defines the nested on_data(data, start, end) closure at line 1560, and registers it as callbacks[\"on_data\"] in OctetStreamParser(...) at line 1578-1579. When parser.write(b\"file-content\") drives OctetStreamParser.write, BaseParser.callback(\"data\", data, start, end) resolves func = self.callbacks.get(\"on_data\") to that closure and executes func(data, start, end) at line 625, entering the closure body which calls file.write(data[start:end]) at line 1562.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A FormParser built with content_type=\"multipart/form-data\" (or \"application/x-www-form-urlencoded\") never enters the octet-stream branch, so no on_data closure at line 1560 is defined or registered; the parser is MultipartParser/QuerystringParser whose callbacks dict has no \"on_data\" entry, so BaseParser.callback returns at line 616 (func is None) and line 625 is never reached. Likewise, if a caller invokes callback(\"start\") or callback(\"end\"), the resolved func is on_start/_on_end and the line 625 dispatch does not target the on_data closure.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "python_multipart/multipart.py:625",
+          "python_multipart/multipart.py:614",
+          "python_multipart/multipart.py:1553",
+          "python_multipart/multipart.py:1560",
+          "python_multipart/multipart.py:1562",
+          "python_multipart/multipart.py:1578",
+          "poc/poc_cve_2026_24486_python_multipart.py:16",
+          "factory_resolved_targets[poc_observed_callback_binding callsite multipart.py:625 receiver self.callbacks['on_data'] target_class FormParser]",
+          "connectivity_candidates[poc_callback_dispatch_to_registered_closure boundary multipart.py:625 func(data, start, end) -> FormParser.__init__.on_data#line_1560]"
+        ],
+        "verdict": "supported",
+        "reason": "The supplied factory_resolved_targets entry for the callsite at multipart.py:625 names receiver self.callbacks['on_data'] with target FormParser, matching the proposed callee FormParser.__init__.on_data#line_1560, and the guard states the same receiver condition (OctetStreamParser registers this on_data closure and BaseParser.callback invokes the registered function). Cited source confirms the closure signature (data, start, end) matches the dispatch arguments func(data, start, end), the registration at line 1578-1579, and the closure body reaching file.write(data[start:end]) at line 1562, which the sink_path continues to open(path, \"w+b\") at line 478. The edge lies on the supplied Source-to-Sink corridor (source filename -> FormParser -> parser.write -> callback dispatch -> on_data -> file.write -> flush_to_disk -> _get_disk_file -> open) and adding it advances that corridor."
+      },
+      {
+        "edge_id": "poc-bound-multipart-1765-write",
+        "positive_example": {
+          "scenario": "PoC driver constructs FormParser(\"application/octet-stream\", ...) at poc/poc_cve_2026_24486_python_multipart.py:16; FormParser.__init__ takes the octet-stream branch and assigns self.parser = OctetStreamParser(...) at python_multipart/multipart.py:1750; the driver then calls parser.write(b\"file-content\") at line 23, so FormParser.write reaches line 1765 self.parser.write(data) with self.parser bound to OctetStreamParser, dispatching to OctetStreamParser.write at line 680.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A FormParser constructed with content_type \"multipart/form-data\" (or \"application/x-www-form-urlencoded\") binds self.parser to MultipartParser (or QuerystringParser) at python_multipart/multipart.py:1740-1744, so the same line 1765 self.parser.write(data) dispatches to MultipartParser.write (line 999) or QuerystringParser.write (line 765), not OctetStreamParser.write.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "python_multipart/multipart.py:1765",
+          "python_multipart/multipart.py:1750",
+          "python_multipart/multipart.py:680",
+          "poc/poc_cve_2026_24486_python_multipart.py:16",
+          "poc/poc_cve_2026_24486_python_multipart.py:23",
+          "factory_resolved_targets[0]: callsite python_multipart/multipart.py:1765 receiver self.parser -> target_class OctetStreamParser"
+        ],
+        "verdict": "supported",
+        "reason": "The cited callsite self.parser.write(data) at line 1765 is a receiver-method call whose receiver is the stored field self.parser assigned at line 1750; the supplied factory_resolved_targets evidence for exactly this callsite names target_class OctetStreamParser, matching the proposed callee OctetStreamParser.write at line 680, and the guard states the same receiver condition (receiver bound to OctetStreamParser). The PoC constructor argument \"application/octet-stream\" selects that branch, and the edge lies on the supplied corridor (FormParser.write -> self.parser.write -> on_data -> File.write -> flush_to_disk -> _get_disk_file -> open), advancing it toward the sink."
+      },
+      {
+        "edge_id": "poc-bound-multipart-628-on_start",
+        "positive_example": {
+          "scenario": "PoC driver constructs FormParser(\"application/octet-stream\", file_name=filename, config=config) at poc line 16; FormParser.__init__ takes the content_type == \"application/octet-stream\" branch (multipart.py:1553), defines the nested on_start closure (1556-1558) and registers it as callbacks={\"on_start\": on_start, ...} on the OctetStreamParser (1578). When parser.write(b\"file-content\") runs, OctetStreamParser.write calls self.callback(\"start\") (691), BaseParser.callback resolves on_name=\"on_start\", func=self.callbacks.get(\"on_start\") (614) and, since data is None, executes func() at line 628, invoking the FormParser on_start closure.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A FormParser constructed with content_type=\"multipart/form-data\" (or a QuerystringParser/OctetStreamParser whose callbacks dict has no \"on_start\" entry, or a callback invoked with data not None so line 625 func(data,start,end) is taken instead of 628). In the multipart branch the on_start closure at 1556 is never defined or registered, and with no registered on_start func is None so callback returns at 616; the line-628 func() dispatch does not reach FormParser.__init__.on_start.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "poc/poc_cve_2026_24486_python_multipart.py:16",
+          "python_multipart/multipart.py:628",
+          "python_multipart/multipart.py:1553",
+          "python_multipart/multipart.py:1556",
+          "python_multipart/multipart.py:1578",
+          "python_multipart/multipart.py:691",
+          "factory_resolved_targets:poc_observed_callback_binding@628"
+        ],
+        "verdict": "supported",
+        "reason": "The PoC constructor binds the receiver to FormParser with content_type \"application/octet-stream\", which is exactly the branch that defines and registers the on_start closure (1556/1578); the supplied factory_resolved_targets entry for callsite 628 names target_class FormParser with the same receiver condition, and the cited source text shows func() at 628 is the no-data dispatch that invokes that registered closure. The negative case (other content types or unregistered on_start) is excluded by the guard."
+      },
+      {
+        "edge_id": "poc-bound-multipart-1562-write",
+        "positive_example": {
+          "scenario": "PoC driver constructs FormParser(\"application/octet-stream\", file_name=filename, config=config) at poc line 16; FormParser.__init__ takes the octet-stream branch, defines on_start which assigns file = FileClass(file_name, None, config=self.config) (FileClass is File, multipart.py:1543/1558), and registers on_data in the OctetStreamParser callbacks (multipart.py:1578-1581). BaseParser.callback dispatches func(data, start, end) (multipart.py:625) to that closure, so at multipart.py:1562 the receiver 'file' is a File instance and file.write(data[start:end]) invokes File.write at multipart.py:517, which calls self.on_data(data) and reaches self._fileobj.write / flush_to_disk / _get_disk_file / open(path, \"w+b\").",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "Same FormParser but with content_type=\"multipart/form-data\" (or \"application/x-www-form-urlencoded\"): the octet-stream branch at multipart.py:1553 is not taken, so the closure on_data at 1560-1562 is never defined or registered and no File instance is bound to 'file'; alternatively, a FileProtocol implementation that is not the File class (e.g. a custom FileClass) would not resolve to multipart.py:517.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "python_multipart/multipart.py:1562",
+          "python_multipart/multipart.py:517",
+          "python_multipart/multipart.py:1553",
+          "python_multipart/multipart.py:1558",
+          "python_multipart/multipart.py:1578",
+          "python_multipart/multipart.py:625",
+          "python_multipart/multipart.py:1543",
+          "poc/poc_cve_2026_24486_python_multipart.py:16",
+          "factory_resolved_targets[poc_observed_receiver_binding @ multipart.py:1562 -> File]"
+        ],
+        "verdict": "supported",
+        "reason": "The cited callsite file.write(data[start:end]) at multipart.py:1562 is inside the octet-stream branch where 'file' is assigned FileClass(...) = File (1543/1558) and the closure is registered as the OctetStreamParser on_data callback (1578-1581), matching the supplied factory_resolved_targets entry (callsite 1562, receiver file, target_class File). File.write at 517 is a real definition with matching (self, data) signature, and the supplied sink-reachability path (write -> on_data -> flush_to_disk -> _get_disk_file -> open) shows the edge advances the corridor toward the open sink at 478."
+      },
+      {
+        "edge_id": "poc-bound-multipart-534-write",
+        "positive_example": {
+          "scenario": "In the PoC driver, FormParser is constructed with config MAX_MEMORY_FILE_SIZE=1 and file_name=filename; parser.write(b\"file-content\") drives OctetStreamParser -> FormParser.on_data -> File.write(data) -> File.on_data(data), where self is a File instance and self._fileobj is the in-memory BytesIO, so line 534 self._fileobj.write(data) executes and the File.write definition at line 517 is the callee on the corridor toward flush_to_disk/_get_disk_file/open.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A FormParser configured with a custom FileClass whose write/on_data is not File.write (or a Field instance receiving the same data), so the receiver at line 534 is not a File and the call resolves to a different write implementation; likewise a call to Field.write at line 255 does not reach File.write at line 517.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "python_multipart/multipart.py:517-522",
+          "python_multipart/multipart.py:524-551",
+          "python_multipart/multipart.py:534",
+          "poc/poc_cve_2026_24486_python_multipart.py:16",
+          "poc/poc_cve_2026_24486_python_multipart.py:23",
+          "factory_resolved_targets: python_multipart/multipart.py:534 on_data receiver self -> File",
+          "connectivity_candidates: on_data.self._fileobj.write -> python_multipart.multipart.write#line_517"
+        ],
+        "verdict": "supported",
+        "reason": "Cited source shows File.write at 517-522 delegating to self.on_data(data), and File.on_data at 524-551 contains the boundary call self._fileobj.write(data) at 534; the supplied factory_resolved_targets entry for callsite 534 binds receiver self to File, matching the contract guard, and the sink-reaching definition list places write#line_517 on the corridor to flush_to_disk/_get_disk_file/open(path,\"w+b\") at 478, so adding this edge advances the corridor."
+      }
+    ],
+    "missing_edge_ids": [],
+    "summary": "Batch review was malformed; independent per-edge retry was used.",
+    "feedback": []
+  },
+  "ctpc_llm_b_review": {
+    "schema_version": "lapis.independent_contract_review.v1",
+    "kind": "ctpc",
+    "status": "accepted",
+    "model": "deepseek-chat",
+    "review_mode": "batch",
+    "reviews": [
+      {
+        "edge_id": "ctpc-source-anchor-configured-filename",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "cve_2026_24486_driver executes line 9, so filename receives the bytes returned by cve_2026_24486_source() and is later passed as file_name to FormParser.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "A driver assigns filename = b\"safe.txt\" directly instead of calling cve_2026_24486_source(); the configured source anchor is not exercised.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "poc/poc_cve_2026_24486_python_multipart.py:9",
+          "poc/poc_cve_2026_24486_python_multipart.py:5",
+          "program_evidence.source"
+        ],
+        "verdict": "supported",
+        "reason": "The cited line exactly matches the configured source anchor and the source metadata records an exact-expression match; the source symbol filename is the value later supplied to FormParser."
+      },
+      {
+        "edge_id": "edge-constructor-filename-capture",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "At line 16, FormParser is constructed with file_name=filename, so the source-derived filename is captured into the parser object's file_name state.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "FormParser is constructed with file_name=b\"safe.txt\" or with file_name omitted, so the source-derived filename is not captured.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "poc/poc_cve_2026_24486_python_multipart.py:16",
+          "program_evidence.source_forward_slice",
+          "program_evidence.scoped_function_evidence.assignments"
+        ],
+        "verdict": "supported",
+        "reason": "The cited constructor call explicitly binds the source-derived filename to the file_name keyword, and the forward slice records the call-argument flow and parser assignment. The edge is a constructor capture, not a claim of runtime invocation."
+      },
+      {
+        "edge_id": "edge-filesystem-path-assignment",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "In _get_disk_file, fname is derived from the parser's source-derived file base and line 475 computes path = os.path.join(file_dir, fname), so the source-derived component flows into path.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "In _get_disk_file, fname is replaced by a constant safe name before line 475, so path does not depend on the source-derived filename.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "python_multipart/multipart.py:475",
+          "python_multipart/multipart.py:473",
+          "program_evidence.sink_backward_slice"
+        ],
+        "verdict": "supported",
+        "reason": "The cited assignment directly joins fname into path, and the supplied backward slice records fname-to-path dependency at the exact sink-adjacent line."
+      },
+      {
+        "edge_id": "edge-sink-open-path",
+        "reviewed_target": null,
+        "positive_example": {
+          "scenario": "At line 478, open(path, \"w+b\") is called with the source-derived path as argument 0, so the configured open sink consumes the tainted filesystem path.",
+          "expected": "link_or_flow"
+        },
+        "negative_example": {
+          "scenario": "At line 478, open(b\"/tmp/uploads/safe.txt\", \"w+b\") is called with a constant path, so the source-derived path is not consumed by the sink.",
+          "expected": "no_link_or_flow"
+        },
+        "evidence_refs": [
+          "python_multipart/multipart.py:478",
+          "program_evidence.sink",
+          "program_evidence.sink_backward_slice"
+        ],
+        "verdict": "supported",
+        "reason": "The cited sink call exactly matches the configured open sink and passes path as argument 0; the backward slice records path as the sink argument dependency. This is a local sink-argument edge, not a claim of a complete source-to-sink corridor."
+      }
+    ],
+    "missing_edge_ids": [],
+    "summary": "All four proposed CTPC edges are supported by the cited source text and supplied program evidence. The source anchor, constructor keyword capture, path assignment, and open sink argument are each locally evidenced; the contract does not claim a complete runtime source-to-sink path.",
+    "feedback": []
+  }
+}

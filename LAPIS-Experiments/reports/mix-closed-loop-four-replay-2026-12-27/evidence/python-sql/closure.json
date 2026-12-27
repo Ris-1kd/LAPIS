@@ -1,0 +1,128 @@
+{
+  "schema_version": "lapis.case_closed_loop_repair.v1",
+  "case_id": "cve-2024-9774-python-sql",
+  "cve": "CVE-2024-9774",
+  "repair_order": [
+    "CCEC",
+    "CTPC"
+  ],
+  "accepted": true,
+  "checks": {
+    "oracle_accessed_false": true,
+    "analysis_process_completed": true,
+    "final_finding": true,
+    "ccec_materialized_when_required": true,
+    "ccec_application_reliable_when_required": true,
+    "ctpc_forced_when_required": true,
+    "ccec_llm_b_review_when_required": true,
+    "ctpc_llm_b_review_when_required": true,
+    "ctpc_path_proven_by_static_or_runtime_when_required": true,
+    "trace_validation_accepted": true
+  },
+  "failures": [],
+  "ccec": {
+    "status": "materialized_call_edge_consumed",
+    "applicationReliable": true,
+    "verifiedMaterializedEdgeCount": 2,
+    "review_status": "accepted",
+    "consumed_edges": [
+      "auto_scoped_0_0",
+      "auto_scoped_1_0"
+    ]
+  },
+  "runtime_probe": {
+    "accepted": true,
+    "source": {
+      "kind": "assignment_call",
+      "file": "app.py",
+      "line": 33,
+      "symbol": "where_fragment",
+      "call": "get_user_where_fragment",
+      "assignment_observed": true,
+      "call_return_identity_matches_assignment": true,
+      "parameter_binding_observed": false,
+      "parameter_binding_matches_entrypoint_argument": false,
+      "identity_selector": null,
+      "selected_identity_observed": true,
+      "identity_selector_error": null,
+      "sha256": "6126041aaed4b65459a0f747a1b1b0020e3977177b23a350dbcb08acb04736da"
+    },
+    "sink": {
+      "file": "sql/operators.py",
+      "line": 124,
+      "callee": "map",
+      "argument": "self",
+      "invocation_count": 1,
+      "scope": "__str__",
+      "source_identity_at_argument": true,
+      "source_value_contained_at_argument": true,
+      "sha256": "72e876a6f44335b59b5b0138b2ef5dc2cb83c4f949fd2f609f753e895beb6ca1",
+      "observations": [
+        {
+          "line": 124,
+          "scope": "__str__",
+          "source_identity_at_argument": true,
+          "source_value_contained_at_argument": true,
+          "source_value_match": "identity",
+          "argument_type": "And",
+          "execution_stack": [
+            {
+              "file": "sql/operators.py",
+              "line": 124,
+              "function": "__str__"
+            },
+            {
+              "file": "sql/__init__.py",
+              "line": 637,
+              "function": "__str__"
+            },
+            {
+              "file": "app.py",
+              "line": 35,
+              "function": "search"
+            },
+            {
+              "file": "app.py",
+              "line": 42,
+              "function": "run_demo"
+            },
+            {
+              "file": "app.py",
+              "line": 46,
+              "function": "cve_trigger"
+            }
+          ],
+          "identity_paths": [
+            "self[1]"
+          ]
+        }
+      ]
+    },
+    "entrypoint": "cve_trigger",
+    "stop_at_sink": true
+  },
+  "ctpc": {
+    "review_status": "accepted",
+    "reviewed_edges": [
+      "edge-source-anchor-app-search-where-fragment",
+      "edge-search-build-query-arg0",
+      "edge-search-str-query-arg0",
+      "edge-ccec-str-where-to-nary-self",
+      "edge-nary-str-map-self-arg1"
+    ],
+    "forcedFindings": 2,
+    "status": "fact_forced_finding"
+  },
+  "final_result": "finding",
+  "trace_validation": {
+    "accepted": true,
+    "acceptance_basis": "runtime_identity_probe_plus_reviewed_ctpc_path"
+  },
+  "artifacts": {
+    "contract": "ctpc/ctpc.attempt-7.json",
+    "llm_b_review": "ctpc/llm_b_review.attempt-7.json",
+    "runtime_probe": "evidence/runtime_probe.attempt-4.json",
+    "yasa_run": "runs/post-ccec-ctpc-attempt-7_full_cve_report.json",
+    "full_gate": "full-gate-attempt-7.json"
+  }
+}

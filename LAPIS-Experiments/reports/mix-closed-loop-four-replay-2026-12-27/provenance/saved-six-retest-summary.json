@@ -1,0 +1,103 @@
+{
+  "schema_version": "lapis.saved_six_full_gate_retest.v1",
+  "code_commit": "971f4a52 + Pyload runtime probe and fixture changes in this commit",
+  "case_count": 6,
+  "accepted_count": 3,
+  "cases": [
+    {
+      "case_id": "cve-2025-55156-pyload",
+      "accepted": true,
+      "failures": [],
+      "ccec_review": "accepted",
+      "ctpc_review": "accepted",
+      "ccec_verified_edges": 1,
+      "ctpc_forced_findings": 4,
+      "final_result": "finding",
+      "trace_accepted": true,
+      "blocker": "runtime probe cannot execute POC: dataset Python environment is missing packaging; configured sink selector was also corrected, but probe still needs the dependency environment",
+      "gate_report": "cve-2025-55156-pyload/full-gate-recheck.json",
+      "runtime_probe": "cve-2025-55156-pyload/evidence/runtime_probe.accepted.json",
+      "ctpc_path_proof_basis": "runtime_identity_plus_reviewed_consumed_ccec",
+      "runtime_environment": {
+        "python": "3.8.10",
+        "temporary_packages": [
+          "packaging 26.2",
+          "semver 3.0.4",
+          "bitmath 1.4.0.1",
+          "filetype 1.2.0",
+          "Js2Py 0.74",
+          "importlib_resources 6.4.5"
+        ],
+        "python38_compatibility": "importlib.resources.files supplied by importlib_resources through temporary sitecustomize shim",
+        "database": "recording cursor; no database opened"
+      }
+    },
+    {
+      "case_id": "cve-2025-64104-langgraph",
+      "accepted": false,
+      "failures": [
+        "ctpc_path_proven_by_static_or_runtime_when_required",
+        "trace_validation_accepted"
+      ],
+      "ccec_review": "accepted",
+      "ctpc_review": "accepted",
+      "ccec_verified_edges": 2,
+      "ctpc_forced_findings": 4,
+      "final_result": "finding",
+      "trace_accepted": false
+    },
+    {
+      "case_id": "cve-2026-24486-python-multipart",
+      "accepted": true,
+      "failures": [],
+      "ccec_review": "accepted",
+      "ctpc_review": "accepted",
+      "ccec_verified_edges": 9,
+      "ctpc_forced_findings": 6,
+      "final_result": "finding",
+      "trace_accepted": true,
+      "gate_report": "cve-2026-24486-python-multipart/full-gate-recheck.json"
+    },
+    {
+      "case_id": "cve-2026-33017-langflow",
+      "accepted": false,
+      "failures": [
+        "ctpc_path_proven_by_static_or_runtime_when_required",
+        "trace_validation_accepted"
+      ],
+      "ccec_review": "accepted",
+      "ctpc_review": "accepted",
+      "ccec_verified_edges": 1,
+      "ctpc_forced_findings": 2,
+      "final_result": "finding",
+      "trace_accepted": false
+    },
+    {
+      "case_id": "cve-2025-54412-skops",
+      "accepted": true,
+      "failures": [],
+      "ccec_review": "accepted",
+      "ctpc_review": "accepted",
+      "ccec_verified_edges": 1,
+      "ctpc_forced_findings": 4,
+      "final_result": "finding",
+      "trace_accepted": true
+    },
+    {
+      "case_id": "cve-2026-10566-metagpt",
+      "accepted": false,
+      "failures": [
+        "final_finding",
+        "ctpc_forced_when_required",
+        "trace_validation_accepted"
+      ],
+      "ccec_review": "accepted",
+      "ctpc_review": "accepted",
+      "ccec_verified_edges": 1,
+      "ctpc_forced_findings": 0,
+      "final_result": "no_finding",
+      "trace_accepted": false
+    }
+  ],
+  "retest_note": "Updated after accepted Pyload recording-cursor runtime source-to-sink probe and full gate; Pyload and python-multipart now pass in addition to Skops."
+}

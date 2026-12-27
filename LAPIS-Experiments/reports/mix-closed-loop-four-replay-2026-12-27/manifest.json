@@ -1,0 +1,51 @@
+{
+  "schema_version": "lapis.closed_loop_replay_bundle.v1",
+  "title": "Four accepted mixed-category closed-loop results",
+  "replay_mode": "verify_frozen_evidence",
+  "cases": [
+    {
+      "case_id": "cve-2025-55156-pyload",
+      "cve": "CVE-2025-55156",
+      "source_run": "mix-six-saved-contract-retest-main-d034-2026-12-26",
+      "source_commit": "971f4a52",
+      "source_summary": "provenance/saved-six-retest-summary.json",
+      "accepted": true,
+      "proof": "evidence/pyload/full-gate.json",
+      "proof_kind": "full_gate"
+    },
+    {
+      "case_id": "cve-2026-24486-python-multipart",
+      "cve": "CVE-2026-24486",
+      "source_run": "mix-six-saved-contract-retest-main-d034-2026-12-26",
+      "source_commit": "971f4a52",
+      "source_summary": "provenance/saved-six-retest-summary.json",
+      "accepted": true,
+      "proof": "evidence/python-multipart/full-gate.json",
+      "proof_kind": "full_gate"
+    },
+    {
+      "case_id": "cve-2025-54412-skops",
+      "cve": "CVE-2025-54412",
+      "source_run": "mix-six-saved-contract-retest-main-d034-2026-12-26",
+      "source_commit": "971f4a52",
+      "source_summary": "provenance/saved-six-retest-summary.json",
+      "accepted": true,
+      "proof": "evidence/skops/trace_validation.json",
+      "proof_kind": "trace_validation"
+    },
+    {
+      "case_id": "cve-2024-9774-python-sql",
+      "cve": "CVE-2024-9774",
+      "source_run": "mix-pr12-27-sequential-2026-12-26",
+      "source_commit": "64b0143e",
+      "source_summary": "provenance/latest-three-closure-summary.json",
+      "accepted": true,
+      "proof": "evidence/python-sql/closure.json",
+      "proof_kind": "closure"
+    }
+  ],
+  "limitations": [
+    "This bundle verifies the archived accepted outcomes and artifact integrity without calling an LLM.",
+    "Re-running analysis from scratch still depends on the YASA toolchain, case dependencies, and the configured model service; it is not guaranteed to reproduce stochastic LLM output byte for byte."
+  ]
+}
