@@ -4542,7 +4542,10 @@ def _ccec_materialized(run: dict[str, Any] | None) -> bool:
     if not run:
         return False
     ccec = (run.get("contract_consumption") or {}).get("ccec") or {}
-    return int(ccec.get("materializedMatched", 0) or 0) > 0
+    return (
+        int(ccec.get("materializedMatched", 0) or 0) > 0
+        or ccec.get("status") == "materialized_call_edge_consumed"
+    )
 
 
 def _runtime_requires_ctpc(
@@ -6932,6 +6935,15 @@ dependency_source_dirs: list[Path] | None = None,
     baseline_status = initial_gate.get("baseline_status") or {}
     sink_anchor = inference_case.get("sink") or {}
     sink_backward = initial_gate.get("sink_backward_dependency") or {}
+    local_structure = initial_gate.get("local_structure_evidence") or {}
+    local_items = local_structure.get("items") or local_structure
+    connectivity_candidates = local_items.get("connectivity_candidates") or []
+    concrete_connectivity_candidate = any(
+        isinstance(candidate, dict)
+        and bool(candidate.get("boundary_callsite") or candidate.get("frontier_callsite"))
+        and bool(candidate.get("suggested_materialized_edges") or candidate.get("sink_reaching_definitions"))
+        for candidate in connectivity_candidates
+    )
     sink_anchor_valid = any(
         observation.get("kind") == "sink_callsite_anchor"
         and str(observation.get("file") or "") == str(sink_anchor.get("file") or "")
@@ -6941,14 +6953,14 @@ dependency_source_dirs: list[Path] | None = None,
         if isinstance(observation, dict)
     )
     mixed_case_deferred_ccec_route = bool(
-        case.get("gap_type") == "mixed_case"
-        and not runtime_probe_ccec_route
+        not runtime_probe_ccec_route
         and next_step == "defer"
         and initial_gate.get("gate_status") == "candidate_fn"
         and baseline_status.get("source_hit") is True
         and (baseline_status.get("sink_hit") is True or sink_anchor_valid)
         and baseline_status.get("complete_taint_path_found") is False
         and int(baseline_status.get("findings") or 0) == 0
+        and concrete_connectivity_candidate
     )
     if mixed_case_deferred_ccec_route:
         ccec_initial_diagnosis = json.loads(json.dumps(initial_diagnosis))

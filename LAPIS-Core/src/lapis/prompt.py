@@ -877,9 +877,83 @@ def _find_later_call_to_symbol(function: ast.FunctionDef, assignment: ast.Assign
     return min(calls, key=lambda call: (call.lineno, call.col_offset)) if calls else None
 
 
-def _dynamic_getattr_boundaries(dataset_dir: Path) -> list[dict[str, Any]]:
+def _ccec_relevant_files(case: dict[str, Any], evidence: dict[str, Any] | None = None) -> list[str]:
+    """Collect source-local Python files that can establish a CCEC boundary.
+
+    The list is derived from the configured endpoints and the evidence pack's
+    source-to-sink corridor. It never reads benchmark category labels or POC
+    callsite hints.
+    """
+    root_value = case.get("dataset_dir")
+    if not root_value:
+        return []
+    root = Path(str(root_value)).expanduser().resolve()
+    found: set[str] = set()
+
+    def add_file(value: Any) -> None:
+        if not isinstance(value, str) or not value.strip():
+            return
+        path = Path(value.replace("\\", "/"))
+        if path.is_absolute():
+            try:
+                path = path.resolve().relative_to(root)
+            except (OSError, ValueError):
+                return
+        if path.suffix != ".py" or ".." in path.parts:
+            return
+        candidate = (root / path).resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            return
+        if candidate.is_file():
+            found.add(path.as_posix())
+
+    for endpoint in (case.get("source") or {}, case.get("sink") or {}):
+        add_file(endpoint.get("file"))
+
+    pack = evidence or {}
+    for endpoint in (pack.get("source") or {}, pack.get("sink") or {}):
+        add_file(endpoint.get("file"))
+    for edge in (pack.get("static_dataflow_graph") or {}).get("path_edges") or []:
+        add_file((edge.get("evidence") or {}).get("file"))
+
+    local = pack.get("local_structure_evidence") or {}
+    items = local.get("items") or local
+    for candidate in items.get("connectivity_candidates") or []:
+        boundary = candidate.get("boundary_callsite") or candidate.get("frontier_callsite") or {}
+        add_file(boundary.get("file"))
+        for definition in (candidate.get("candidate_definitions") or []) + (candidate.get("sink_reaching_definitions") or []):
+            add_file(definition.get("file"))
+        for edge in candidate.get("suggested_materialized_edges") or []:
+            add_file((edge.get("target") or {}).get("file"))
+    for bridge in pack.get("source_path_bridges") or []:
+        add_file((bridge.get("boundary_callsite") or {}).get("file"))
+        add_file((bridge.get("target") or {}).get("file"))
+
+    diagnostics = pack.get("call_boundary_diagnostics") or {}
+    for key in ("dangling_edges", "symbolic_edges", "local_ccec_review_requests"):
+        for item in diagnostics.get(key) or []:
+            add_file(item.get("file"))
+            add_file((item.get("callsite") or {}).get("file"))
+            add_file((item.get("target") or {}).get("file"))
+    return sorted(found)
+
+
+def _dynamic_getattr_boundaries(
+    dataset_dir: Path, candidate_files: list[str] | None = None
+) -> list[dict[str, Any]]:
     boundaries = []
-    for file_path in sorted(dataset_dir.rglob("*.py")):
+    if candidate_files is None:
+        files = sorted(dataset_dir.rglob("*.py"))
+    else:
+        files = []
+        for relative in candidate_files:
+            path = _resolve_dataset_file(dataset_dir, relative)
+            if path is not None and path.is_file() and path.suffix == ".py":
+                files.append(path)
+        files = sorted(set(files))
+    for file_path in files:
         try:
             text = file_path.read_text(encoding="utf-8")
             module = ast.parse(text)
@@ -1285,7 +1359,9 @@ def _suggest_dynamic_virtual_edges(
     return edges
 
 
-def _static_ccec_evidence(case: dict[str, Any]) -> dict[str, Any] | None:
+def _static_ccec_evidence(
+    case: dict[str, Any], candidate_files: list[str] | None = None
+) -> dict[str, Any] | None:
     dataset_dir = case.get("dataset_dir")
     if not dataset_dir:
         return None
@@ -1299,7 +1375,7 @@ def _static_ccec_evidence(case: dict[str, Any]) -> dict[str, Any] | None:
     boundary = None
 
     if not boundary:
-        for candidate_boundary in _dynamic_getattr_boundaries(dataset_path):
+        for candidate_boundary in _dynamic_getattr_boundaries(dataset_path, candidate_files):
             path = _resolve_dataset_file(dataset_path, candidate_boundary["file"])
             if path is None or not path.exists() or path.suffix != ".py":
                 continue
