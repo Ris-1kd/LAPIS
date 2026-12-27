@@ -1,0 +1,186 @@
+{
+  "schema_version": "ctpc.v2",
+  "contract_name": "search_where_fragment_to_nary_operator_str_map_ctpc_source_anchor_v5",
+  "applies_to": {
+    "language": "python",
+    "risk_kind": "generic"
+  },
+  "fact_types": [
+    {
+      "name": "tainted_symbol",
+      "shape": {
+        "access_path": "string"
+      }
+    },
+    {
+      "name": "sql_structure_value",
+      "shape": {
+        "access_path": "string"
+      }
+    }
+  ],
+  "propagation_edges": [
+    {
+      "edge_id": "edge-source-anchor-app-search-where-fragment",
+      "event": "source",
+      "pattern": {
+        "kind": "source_anchor",
+        "source_symbol": "where_fragment"
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "where_fragment"
+      },
+      "to": {
+        "fact": "tainted_symbol",
+        "expr": "where_fragment",
+        "access_path": "where_fragment",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "app.py",
+        "line": 33,
+        "code": "where_fragment = get_user_where_fragment()"
+      },
+      "description": "Exact configured source assignment in SearchService.search; the accepted runtime probe observes its returned value in the NaryOperator receiver at the configured map sink."
+    },
+    {
+      "edge_id": "edge-search-build-query-arg0",
+      "event": "function_call",
+      "pattern": {
+        "kind": "method_argument_propagation",
+        "callee": "self.build_query",
+        "argument_index": 0,
+        "formal_parameter": "where_fragment"
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "where_fragment"
+      },
+      "to": {
+        "fact": "tainted_symbol",
+        "expr": "where_fragment",
+        "access_path": "where_fragment",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "app.py",
+        "line": 34,
+        "code": "self.build_query(where_fragment)"
+      },
+      "description": "The source-derived where_fragment is passed as argument 0 to SearchService.build_query, binding it to the callee formal where_fragment."
+    },
+    {
+      "edge_id": "edge-search-str-query-arg0",
+      "event": "function_call",
+      "pattern": {
+        "kind": "method_argument_propagation",
+        "callee": "__str__",
+        "argument_index": 0,
+        "formal_parameter": "self"
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "query"
+      },
+      "to": {
+        "fact": "tainted_symbol",
+        "expr": "self",
+        "access_path": "self",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "app.py",
+        "line": 35,
+        "code": "str(query)"
+      },
+      "description": "The source-derived query object is passed to str(query); the uniquely resolved Select.__str__ receiver formal is self."
+    },
+    {
+      "edge_id": "edge-ccec-str-where-to-nary-self",
+      "event": "function_call",
+      "pattern": {
+        "kind": "method_argument_propagation",
+        "callee": "str",
+        "argument_index": 0,
+        "formal_parameter": "self",
+        "consumed_ccec_edge_id": "auto_scoped_1_0"
+      },
+      "from": {
+        "fact": "tainted_symbol",
+        "expr": "self.where"
+      },
+      "to": {
+        "fact": "sql_structure_value",
+        "expr": "self",
+        "access_path": "self",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "sql/__init__.py",
+        "line": 637,
+        "code": "str(self.where)"
+      },
+      "description": "At the exact str(self.where) boundary consumed by CCEC edge auto_scoped_1_0, argument 0 is the And object passed to NaryOperator.__str__ formal self. Propagate the source-derived self.where fact to that concrete receiver parameter before map(str, self)."
+    },
+    {
+      "edge_id": "edge-nary-str-map-self-arg1",
+      "event": "sink",
+      "pattern": {
+        "kind": "sink_argument",
+        "callee": "map",
+        "argument_index": 1
+      },
+      "from": {
+        "fact": "sql_structure_value",
+        "expr": "self"
+      },
+      "to": {
+        "fact": "sql_structure_value",
+        "expr": "self",
+        "access_path": "self",
+        "risk_kind": "generic"
+      },
+      "evidence": {
+        "file": "sql/operators.py",
+        "line": 124,
+        "code": "return '(' + (' %s ' % self._operator).join(map(str, self)) + ')'"
+      },
+      "description": "The source-derived NaryOperator receiver self reaches the configured map sink as argument 1."
+    }
+  ],
+  "function_summaries": [],
+  "risk_upgrades": [],
+  "kill_conditions": [],
+  "validation_expectations": {
+    "must_flow": "finding",
+    "must_not_flow": "no_finding",
+    "must_kill": "no_finding"
+  },
+  "description": "CTPC carries the source fact through evidenced method arguments, then binds the exact self.where argument at the already materialized CCEC str dispatch to NaryOperator.__str__ receiver self, which reaches the map sink.",
+  "notes": [
+    "The source origin remains app.py:33 (where_fragment = get_user_where_fragment()).",
+    "The sink is the observed map call at sql/operators.py:124 with argument self at index 1.",
+    "The unrelated super(...).__str__ receiver candidates are not included because their receiver binding is not proven by the evidence.",
+    "No runtime probe or runtime callback binding is present, so no static_evidence_transfer edge is emitted."
+  ],
+  "generation_fallback": "blind_static_candidate_only",
+  "sink_contract_normalization": {
+    "sink": "map",
+    "risk_kind": "generic",
+    "removed_edges": []
+  },
+  "source_origin": {
+    "file": "app.py",
+    "line": 33,
+    "symbol": "where_fragment",
+    "evidence": "where_fragment = get_user_where_fragment()"
+  },
+  "dataset_dir": "/home/ubuntu/llm-yasa-repair/LAPIS-Project/LAPIS-Experiments/reports/mixed-closed-loop-repair-v2-2026-12-24/promoted/cve-2024-9774-python-sql/dataset",
+  "strict_inference_policy": {
+    "direct_sink_shortcuts_allowed": false,
+    "evidence_backed_sink_access_paths_allowed": true,
+    "removed_edges": [],
+    "removed_unsupported_edges": []
+  }
+}
