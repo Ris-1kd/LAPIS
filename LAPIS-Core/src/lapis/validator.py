@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -461,6 +462,108 @@ def analyze_validation_code(path: Path) -> dict[str, Any]:
         "predicted": "finding" if finding else "no_finding",
         "evidence": evidence,
     }
+
+
+def _contract_sample_flow(path: Path, ctpc: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+    """Simulate only explicitly declared CTPC assignment and call edges."""
+    text = path.read_text(encoding="utf-8")
+    try:
+        module = ast.parse(text)
+    except SyntaxError:
+        return {"available": False, "finding": False, "covered_edges": [], "tainted_names": []}
+    source = evidence.get("source") or {}
+    sink = evidence.get("sink") or {}
+    source_symbol = str(source.get("symbol") or "")
+    sink_callee = str(sink.get("callee") or "")
+    sink_argument = str(sink.get("argument") or "")
+    if not source_symbol or not sink_callee:
+        return {"available": False, "finding": False, "covered_edges": [], "tainted_names": []}
+
+    def call_name(node: ast.AST) -> str:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            base = call_name(node.value)
+            return f"{base}.{node.attr}" if base else node.attr
+        return ""
+
+    def callee_matches(actual: str, expected: str) -> bool:
+        return actual == expected or actual.endswith("." + expected) or expected.endswith("." + actual)
+
+    tainted = {source_symbol} if any(isinstance(n, ast.Name) and n.id == source_symbol for n in ast.walk(module)) else set()
+    covered: set[str] = set()
+    edges = ctpc.get("propagation_edges") or []
+    statements = sorted((n for n in ast.walk(module) if isinstance(n, (ast.Assign, ast.AnnAssign, ast.With, ast.AsyncWith))),
+                        key=lambda node: node.lineno)
+    # Iterate to a fixed point to handle short local assignment chains.
+    for _ in range(max(1, len(edges) + 1)):
+        changed = False
+        for stmt in statements:
+            if isinstance(stmt, (ast.With, ast.AsyncWith)):
+                value = stmt.items[0].context_expr if stmt.items else None
+                targets = [item.optional_vars for item in stmt.items if item.optional_vars is not None]
+            else:
+                value = stmt.value
+                targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            target_names = set().union(*(_names_in(target) for target in targets))
+            value_names = _names_in(value)
+            value_text = _segment(text, value)
+            for edge in edges:
+                pattern = edge.get("pattern") or {}
+                kind = str(pattern.get("kind") or "")
+                event = str(edge.get("event") or "")
+                source_expr = str((edge.get("from") or {}).get("expr") or "")
+                dest_expr = str((edge.get("to") or {}).get("access_path") or (edge.get("to") or {}).get("expr") or "")
+                if kind == "method_argument_propagation" and event == "function_call" and isinstance(value, ast.Call):
+                    expected_callee = str(pattern.get("callee") or "")
+                    actual_callee = call_name(value.func)
+                    if not expected_callee or not callee_matches(actual_callee, expected_callee):
+                        continue
+                    selected = []
+                    keyword_name = pattern.get("keyword")
+                    if keyword_name:
+                        selected = [kw.value for kw in value.keywords if kw.arg == keyword_name]
+                    elif isinstance(pattern.get("argument_index"), int) and pattern["argument_index"] < len(value.args):
+                        selected = [value.args[pattern["argument_index"]]]
+                    if any(tainted.intersection(_names_in(arg)) for arg in selected):
+                        covered.add(str(edge.get("edge_id") or ""))
+                        if actual_callee not in tainted:
+                            tainted.add(actual_callee)
+                            changed = True
+                elif kind == "direct_assignment" and event == "assignment":
+                    source_tokens = set(re.findall(r"[A-Za-z_]\w*", source_expr))
+                    source_reached = bool(tainted.intersection(source_tokens) or any(
+                        token == source_expr or token in source_expr or source_expr in token
+                        for token in tainted if source_expr
+                    ))
+                    if source_reached and target_names:
+                        covered.add(str(edge.get("edge_id") or ""))
+                        if not target_names.issubset(tainted):
+                            tainted.update(target_names)
+                            changed = True
+
+    sink_found = False
+    sink_value_tainted = False
+    for node in ast.walk(module):
+        if not isinstance(node, ast.Call) or not callee_matches(call_name(node.func), sink_callee):
+            continue
+        sink_found = True
+        receiver = call_name(node.func).rsplit(".", 1)[0] if "." in call_name(node.func) else ""
+        sink_value_tainted = sink_value_tainted or bool(set(re.findall(r"[A-Za-z_]\w*", sink_argument)) & tainted)
+        sink_value_tainted = sink_value_tainted or bool(receiver and receiver in tainted)
+    kill = _has_semantic_kill_guard(module)
+    return {
+        "available": True,
+        "source_hit": source_symbol in tainted,
+        "sink_hit": sink_found,
+        "sink_tainted": sink_value_tainted,
+        "kill_guard": kill,
+        "finding": bool(source_symbol in tainted and sink_found and sink_value_tainted and not kill),
+        "covered_edges": sorted(item for item in covered if item),
+        "tainted_names": sorted(tainted),
+    }
+
+
 
 
 def _edge_coverage(ctpc: dict[str, Any], sample_analyses: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

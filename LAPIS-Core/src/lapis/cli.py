@@ -298,9 +298,12 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
     for stmt in func.body:
         if getattr(stmt, "lineno", 0) <= int(source_anchor["line"]):
             continue
-        if not isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr)):
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr, ast.With, ast.AsyncWith)):
             continue
-        value = stmt.value if not isinstance(stmt, ast.Assign) else stmt.value
+        value = (
+            stmt.value if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr))
+            else stmt.items[0].context_expr if stmt.items else None
+        )
         rhs_names = _names_in(value) if value is not None else set()
         if not reached_set.intersection(rhs_names):
             continue
@@ -311,6 +314,15 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
                 "line": stmt.lineno,
                 "callee": _call_name(value.func),
                 "args": [_segment(text, arg) for arg in value.args],
+                "keywords": [
+                    {"name": keyword.arg, "value": _segment(text, keyword.value)}
+                    for keyword in value.keywords if keyword.arg
+                ],
+                "source_reached": sorted(reached_set.intersection(rhs_names)),
+                "targets": [
+                    _segment(text, item.optional_vars)
+                    for item in stmt.items if item.optional_vars is not None
+                ] if isinstance(stmt, (ast.With, ast.AsyncWith)) else [],
                 "expr": _segment(text, value),
             })
         if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
@@ -321,6 +333,17 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
                 "targets": [_segment(text, item) for item in (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target])],
                 "expr": _segment(text, stmt),
             })
+        elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+            for item in stmt.items:
+                if item.optional_vars is not None:
+                    observations.append({
+                        "kind": "assignment",
+                        "file": _safe_dataset_relative(path, dataset_dir, case_dir),
+                        "line": stmt.lineno,
+                        "targets": [_segment(text, item.optional_vars)],
+                        "rhs_names": sorted(_names_in(item.context_expr)),
+                        "expr": _segment(text, stmt),
+                    })
         if isinstance(value, ast.Dict):
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
             lhs = _segment(text, targets[0]) if targets else ""
@@ -390,6 +413,7 @@ def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[
                             "file": _safe_dataset_relative(path, dataset_dir, case_dir),
                             "line": node.lineno,
                             "targets": [_segment(text, target) for target in node.targets],
+                            "rhs_names": sorted(_names_in(node.value)),
                             "expr": expr,
                         }
                     )
@@ -410,6 +434,24 @@ def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[
                     dependency_chain.append(expr)
                     dependency_chain.append("mapping.items()")
                     dependency_chain.append("mapping.keys()[*]")
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                for item in node.items:
+                    if item.optional_vars is None:
+                        continue
+                    expr = _segment(text, node)
+                    target_names = _names_in(item.optional_vars)
+                    rhs_names = _names_in(item.context_expr)
+                    if not sink_terms.intersection(target_names | rhs_names) and not any(term in expr for term in sink_terms):
+                        continue
+                    observations.append({
+                        "kind": "assignment",
+                        "function": function_name,
+                        "file": _safe_dataset_relative(path, dataset_dir, case_dir),
+                        "line": node.lineno,
+                        "targets": [_segment(text, item.optional_vars)],
+                        "rhs_names": sorted(rhs_names),
+                        "expr": expr,
+                    })
 
     return {
         "sink": sink_expression,
@@ -421,7 +463,7 @@ def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[
 
 def _extract_structure(forward: dict[str, Any], backward: dict[str, Any]) -> dict[str, Any]:
     dict_literals = [item for item in forward["observations"] if item["kind"] == "dict_literal"]
-    calls = [item for item in forward["observations"] if item["kind"] == "call"]
+    calls = [item for item in forward["observations"] if item["kind"] in {"call", "call_argument_flow"}]
     assignments = [item for item in backward["observations"] if item["kind"] == "assignment"]
     dict_comprehensions = [
         item for item in backward["observations"] if item["kind"] == "dict_comprehension_return"
@@ -4328,6 +4370,50 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
 
 def _generate_candidate_edges(structure: dict[str, Any]) -> list[dict[str, Any]]:
     edges: list[dict[str, Any]] = []
+
+    # A source-rooted argument entering a context-manager factory is connected
+    # to the object subsequently observed at the sink only when both the call
+    # and the assigned receiver share the same exact source line.
+    for call in structure.get("calls", []):
+        source_names = set(call.get("source_reached") or [])
+        if not source_names:
+            continue
+        assignments = [
+            item for item in structure.get("assignments", [])
+            if item.get("file") == call.get("file") and item.get("line") == call.get("line")
+        ]
+        if not assignments:
+            continue
+        for assignment in assignments:
+            targets = assignment.get("targets") or []
+            if not targets:
+                continue
+            for keyword in call.get("keywords") or []:
+                value = str(keyword.get("value") or "")
+                names = set(re.findall(r"[A-Za-z_]\w*", value))
+                if not source_names.intersection(names):
+                    continue
+                edges.append({
+                    "from": value,
+                    "to": f"{call.get('callee')}.{keyword.get('name')}",
+                    "kind": "method_argument_propagation",
+                    "score": 0.91,
+                    "evidence": call.get("expr", ""),
+                    "location": f"{call.get('file')}:{call.get('line')}",
+                    "function": assignment.get("function"),
+                    "callee": call.get("callee"),
+                    "keyword": keyword.get("name"),
+                })
+            target = str(targets[0])
+            edges.append({
+                "from": call.get("expr", ""),
+                "to": target,
+                "kind": "direct_assignment",
+                "score": 0.88,
+                "evidence": assignment.get("expr", ""),
+                "location": f"{assignment.get('file')}:{assignment.get('line')}",
+                "function": assignment.get("function"),
+            })
 
     for item in structure["dict_literals"]:
         lhs = item.get("lhs")

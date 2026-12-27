@@ -94,9 +94,10 @@ class PipelineCategoryTests(unittest.TestCase):
             case = root / "case.json"
             case.write_text("{}")
             base = {
-                "result": "finding", "report_dir": str(scan),
+                "result": "finding", "returncode": 0, "report_dir": str(scan),
                 "contract_consumption": {
-                    "ccec": {"materializedMatched": 1},
+                    "ccec": {"materializedMatched": 1, "verifiedMaterializedEdgeCount": 1,
+                             "applicationReliable": True},
                     "ctpc": {"forcedFindings": 1},
                 },
             }
@@ -104,13 +105,19 @@ class PipelineCategoryTests(unittest.TestCase):
                 case_path=case, inference_case={}, final_run=base,
                 ccec_required=True, ctpc_required=True, oracle_accessed=False, out_dir=root,
                 ccec_review={"status": "accepted"}, ctpc_review={"status": "accepted"},
+                runtime_path_proven=True,
             )
             missing_ctpc = _validate_closed_loop(
                 case_path=case, inference_case={}, final_run={
-                    **base, "contract_consumption": {"ccec": {"materializedMatched": 1}, "ctpc": {"forcedFindings": 0}},
+                    **base, "contract_consumption": {
+                        "ccec": {"materializedMatched": 1, "verifiedMaterializedEdgeCount": 1,
+                                 "applicationReliable": True},
+                        "ctpc": {"forcedFindings": 0},
+                    },
                 },
                 ccec_required=True, ctpc_required=True, oracle_accessed=False, out_dir=root,
                 ccec_review={"status": "accepted"}, ctpc_review={"status": "accepted"},
+                runtime_path_proven=True,
             )
 
         self.assertTrue(result["accepted"])

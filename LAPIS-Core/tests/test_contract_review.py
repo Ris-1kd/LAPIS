@@ -15,6 +15,25 @@ from lapis.e2e import (
 )
 
 
+def ccec_edge(edge_id, file="pkg/a.py", line=4, function="dispatch"):
+    return {
+        "edge_id": edge_id,
+        "target": {"file": file, "line": line, "function": function},
+    }
+
+
+def ccec_review(edge_id, verdict="supported", file="pkg/a.py", line=4, function="dispatch"):
+    return {
+        "edge_id": edge_id,
+        "positive_example": {"scenario": "exact receiver dispatch", "expected": "link_or_flow"},
+        "negative_example": {"scenario": "different receiver", "expected": "no_link_or_flow"},
+        "evidence_refs": [f"{file}:{line}"],
+        "reviewed_target": {"file": file, "line": line, "function": function},
+        "verdict": verdict,
+        "reason": "the cited target matches the candidate edge",
+    }
+
+
 class ContractReviewTests(unittest.TestCase):
     def test_static_candidate_kind_must_match_cited_syntax(self):
         self.assertFalse(_static_candidate_matches_kind({
@@ -72,10 +91,11 @@ class ContractReviewTests(unittest.TestCase):
             report_dir.mkdir()
             (report_dir / "report.sarif").write_text("{}", encoding="utf-8")
             final_run = {
-                "result": "finding",
+                "result": "finding", "returncode": 0,
                 "report_dir": str(report_dir),
                 "contract_consumption": {
-                    "ccec": {"materializedMatched": 1},
+                    "ccec": {"materializedMatched": 1, "verifiedMaterializedEdgeCount": 1,
+                             "applicationReliable": True},
                     "ctpc": {"forcedFindings": 1},
                 },
             }
@@ -89,6 +109,7 @@ class ContractReviewTests(unittest.TestCase):
                 out_dir=root,
                 ccec_review={"status": "accepted"},
                 ctpc_review={"status": "accepted"},
+                runtime_path_proven=True,
             )
             rejected = _validate_closed_loop(
                 case_path=case,
@@ -100,6 +121,7 @@ class ContractReviewTests(unittest.TestCase):
                 out_dir=root,
                 ccec_review={"status": "accepted"},
                 ctpc_review={"status": "unknown"},
+                runtime_path_proven=True,
             )
 
         self.assertTrue(accepted["accepted"])
@@ -150,18 +172,9 @@ class ContractReviewTests(unittest.TestCase):
         self.assertIn("class Receiver(Base)", prompt)
 
     def test_unknown_or_missing_edge_review_is_not_accepted(self):
-        contract = {"candidate_edges": [
-            {"edge_id": "edge-1"}, {"edge_id": "edge-2"},
-        ]}
+        contract = {"candidate_edges": [ccec_edge("edge-1"), ccec_edge("edge-2")]}
         response = {
-            "reviews": [{
-                "edge_id": "edge-1",
-                "positive_example": {"scenario": "receiver dispatches", "expected": "link_or_flow"},
-                "negative_example": {"scenario": "different receiver", "expected": "no_link_or_flow"},
-                "evidence_refs": [],
-                "verdict": "unknown",
-                "reason": "the target owner is unavailable",
-            }],
+            "reviews": [ccec_review("edge-1", verdict="unknown")],
             "summary": "insufficient evidence",
         }
         with tempfile.TemporaryDirectory() as tmp, patch(
@@ -177,19 +190,15 @@ class ContractReviewTests(unittest.TestCase):
         self.assertEqual(report["missing_edge_ids"], ["edge-2"])
 
     def test_malformed_batch_retries_each_edge_independently(self):
+        contract = {"candidate_edges": [ccec_edge("edge-1"), ccec_edge("edge-2")]}
         def review(edge_id):
-            return json.dumps({"reviews": [{
-                "edge_id": edge_id,
-                "positive_example": {"scenario": "exact receiver dispatch", "expected": "link_or_flow"},
-                "negative_example": {"scenario": "different receiver", "expected": "no_link_or_flow"},
-                "evidence_refs": ["pkg/a.py:4"], "verdict": "supported", "reason": "cited callsite binds target",
-            }]})
+            return json.dumps({"reviews": [ccec_review(edge_id)]})
         with tempfile.TemporaryDirectory() as tmp, patch(
-            "lapis.contract_review.chat_text",
+                "lapis.contract_review.chat_text",
             side_effect=["not json", review("edge-1"), review("edge-2")],
         ):
             report = review_contract(
-                kind="ccec", contract={"candidate_edges": [{"edge_id": "edge-1"}, {"edge_id": "edge-2"}]},
+                kind="ccec", contract=contract,
                 evidence={}, config=SimpleNamespace(model="reviewer"), out_path=Path(tmp) / "review.json",
             )
         self.assertEqual(report["status"], "accepted")
@@ -197,21 +206,14 @@ class ContractReviewTests(unittest.TestCase):
 
     def test_contradicted_edge_rejects_contract(self):
         response = {
-            "reviews": [{
-                "edge_id": "edge-1",
-                "positive_example": {"scenario": "same receiver", "expected": "link_or_flow"},
-                "negative_example": {"scenario": "owner differs", "expected": "no_link_or_flow"},
-                "evidence_refs": ["pkg/a.py:4"],
-                "verdict": "contradicted",
-                "reason": "the observed receiver has a different owner",
-            }],
+            "reviews": [ccec_review("edge-1", verdict="contradicted")],
             "summary": "edge is contradicted",
         }
         with tempfile.TemporaryDirectory() as tmp, patch(
             "lapis.contract_review.chat_text", return_value=json.dumps(response)
         ):
             report = review_contract(
-                kind="ccec", contract={"candidate_edges": [{"edge_id": "edge-1"}]},
+                kind="ccec", contract={"candidate_edges": [ccec_edge("edge-1")]},
                 evidence={}, config=SimpleNamespace(model="reviewer"),
                 out_path=Path(tmp) / "review.json",
             )

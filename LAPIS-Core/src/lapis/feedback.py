@@ -379,6 +379,26 @@ def derive_pattern_obligations(evidence: dict[str, Any], repair_kind: str) -> li
     source_names = {str(source.get("symbol") or "")}
     source_names.update(str(name) for name in ((evidence.get("source_forward_slice") or {}).get("reached") or []))
     source_names.discard("")
+    for edge in evidence.get("top_k_edges") or []:
+        if edge.get("kind") != "method_argument_propagation":
+            continue
+        actual = str(edge.get("from") or "").strip()
+        if not actual or (source_names and actual not in source_names):
+            continue
+        location = str(edge.get("location") or "")
+        file_name, _, line_text = location.rpartition(":")
+        try:
+            line = int(line_text)
+        except ValueError:
+            file_name, line = "", 0
+        obligations.append({
+            "pattern": "keyword_argument_propagation" if edge.get("keyword") else "method_argument_propagation",
+            "callee": edge.get("callee"),
+            "keyword": edge.get("keyword"),
+            "argument_index": edge.get("argument_index"),
+            "reason": "source-rooted candidate records this concrete call argument",
+            "evidence": {"file": file_name, "line": line, "code": edge.get("evidence"), "from": actual},
+        })
     sink_observations = (evidence.get("sink_backward_slice") or {}).get("observations") or []
     sink_functions = {str(item.get("function")) for item in sink_observations if item.get("function")}
     sink_files = {str(item.get("file")) for item in sink_observations if item.get("file")}

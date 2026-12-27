@@ -36,7 +36,12 @@ class TraceValidationTests(TestCase):
             ]
             sarif = root / "report.sarif"
             sarif.write_text(json.dumps({"runs": [{"results": [{"codeFlows": [{"threadFlows": [{"locations": locations}]}]}]}]}), encoding="utf-8")
-            report = validate_finding_trace(sarif, root)
+            report = validate_finding_trace(
+                sarif,
+                root,
+                expected_source={"file": "case.py", "line": 1},
+                expected_sink={"file": "case.py", "line": 2, "callee": "sink"},
+            )
 
         self.assertTrue(report["accepted"])
 

@@ -3616,7 +3616,10 @@ def _ccec_materialized(run: dict[str, Any] | None) -> bool:
     if not run:
         return False
     ccec = (run.get("contract_consumption") or {}).get("ccec") or {}
-    return int(ccec.get("materializedMatched", 0) or 0) > 0
+    return (
+        int(ccec.get("materializedMatched", 0) or 0) > 0
+        or ccec.get("status") == "materialized_call_edge_consumed"
+    )
 
 
 def _runtime_requires_ctpc(
@@ -5897,7 +5900,6 @@ def run_end_to_end_cases(
                 checker_ids=checker_ids,
                 llm_config=llm_config,
                 max_attempts=max_attempts,
-                allow_deferred_ccec_probe=case.get("gap_type") == "mixed_case",
             )
             rows.append(
                 {
