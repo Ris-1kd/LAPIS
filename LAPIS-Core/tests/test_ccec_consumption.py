@@ -4,11 +4,37 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from lapis.ccec import normalize_ccec_callsites, validate_ccec_candidates
+from lapis.ccec_execution import actual_callsite_check, check_engine_boundary, source_call_index
 from lapis.e2e import _enforce_strict_contract
 from lapis.yasa_runner import summarize_contract_consumption
 
 
 class CcecConsumptionTests(TestCase):
+    def test_unreadable_unrelated_file_does_not_block_exact_boundary(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "pkg.py"
+            source.write_text("def run(value):\n    return obj.execute(value)\n", encoding="utf-8")
+            index = source_call_index(root)
+            index["errors"].append({"file": "vendor/legacy.py", "error": "SyntaxError"})
+            edge = {
+                "boundary_callsite": "pkg.py:2:run:obj.execute(value)",
+                "target": {"file": "pkg.py", "line": 1, "function": "run"},
+            }
+            checked = check_engine_boundary(edge, index, root)
+        self.assertEqual(checked["status"], "passed")
+        self.assertEqual(checked["unreadable_sources"], [])
+
+    def test_unparseable_engine_callsite_uses_unique_source_ast(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pkg.py").write_text(
+                "def entry(value):\n    obj.run(value)\n", encoding="utf-8")
+            edge = {"boundary_callsite": "pkg.py:2:entry:obj.run(value)"}
+            row = {"file": "pkg.py", "line": 2, "callsite": "obj.run(value:any)"}
+            checked = actual_callsite_check(row, edge, root)
+        self.assertEqual(checked, "exact")
+
     def test_normalizes_boundary_to_evidence_location(self) -> None:
         response = {
             "candidate_edges": [{

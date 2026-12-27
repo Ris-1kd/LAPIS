@@ -74,6 +74,39 @@ class ContractReviewTests(unittest.TestCase):
             for edge in completed.get("propagation_edges") or []
         ))
 
+    def test_static_source_anchor_is_emitted_for_traceable_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "case.py").write_text(
+                "url = source()\nitems = [url]\nsink(items)\n", encoding="utf-8")
+            evidence = {
+                "source": {"path": "case.py", "file": "case.py", "line": 1,
+                           "symbol": "url", "expr": "url = source()"},
+                "sink": {"file": "case.py", "line": 3, "callee": "sink", "expr": "sink(items)"},
+                "static_dataflow_graph": {
+                    "path_found": True,
+                    "source_node": "case.py::source:url",
+                    "path_edges": [
+                        {"edge_id": "source", "kind": "source_anchor", "evidence": {
+                            "file": "case.py", "line": 1, "code": "url = source()"}},
+                        {"edge_id": "sink", "kind": "sink_argument", "evidence": {
+                            "file": "case.py", "line": 3, "code": "sink(items)"}},
+                    ],
+                },
+            }
+            contract = {"propagation_edges": [{
+                "edge_id": "sink-edge", "event": "sink",
+                "pattern": {"kind": "sink_argument", "callee": "sink", "argument_index": 0},
+                "from": {"fact": "tainted_symbol", "expr": "items"},
+                "to": {"fact": "sink_reached_value", "expr": "items"},
+                "evidence": {"file": "case.py", "line": 3, "code": "sink(items)"},
+            }]}
+            completed = _ensure_ctpc_from_static_candidates(contract, evidence, case_dir=root)
+        source_edges = [edge for edge in completed["propagation_edges"] if edge["event"] == "source"]
+        self.assertEqual(len(source_edges), 1)
+        self.assertEqual(source_edges[0]["evidence"]["file"], "case.py")
+        self.assertEqual(source_edges[0]["evidence"]["line"], 1)
+
     def test_consumed_ccec_with_propagation_feedback_advances_to_ctpc(self):
         run = {"contract_consumption": {"ccec": {"status": "materialized_call_edge_consumed"}}}
         attempts = [{"feedback": {"failure_kind": "propagation_gap_after_ccec"}}]

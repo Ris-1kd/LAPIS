@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from lapis.diagnosis import diagnose_gap
-from lapis.e2e import _ctpc_static_gate, _validate_closed_loop, effective_gap_type
+from lapis.e2e import _apply_verified_ccec_dispatches, _ctpc_static_gate, _validate_closed_loop, effective_gap_type
 
 
 def candidate_gate(*, source=True, sink=True, candidate=False, rooted=False, propagation=False, reported=False):
@@ -35,6 +35,36 @@ def candidate_gate(*, source=True, sink=True, candidate=False, rooted=False, pro
 
 
 class PipelineCategoryTests(unittest.TestCase):
+    def test_exact_callsite_proof_survives_different_uast_pretty_print(self):
+        edge = {
+            "edge_id": "e1", "callsite": "pkg.py:2",
+            "boundary_callsite": "pkg.py:2:caller:target(value)",
+            "target": {"file": "pkg.py", "line": 4, "function": "target"},
+        }
+        evidence = {
+            "local_structure_evidence": {"scoped_function_evidence": {
+                "functions": [{"file": "pkg.py", "line": 4, "name": "target", "definition_identity": "pkg.target"}],
+                "calls": [{"file": "pkg.py", "line": 2, "expr": "target(value)", "function": "caller"}],
+            }},
+            "sink_backward_slice": {},
+        }
+        run = {"contract_consumption": {"ccec": {
+            "applicationReliable": True,
+            "verifiedMaterializedEdgeCount": 1,
+            "applicationObservations": {"per_edge_application": [{
+                "edge_id": "e1", "application_status": "observed",
+                "records": [{"callsite_check": "exact", "file": "/dataset/pkg.py",
+                             "line": 2, "callsite": "target(with(value))"}],
+            }]},
+        }}}
+        from unittest.mock import patch
+        with patch("lapis.cli._build_static_dataflow_graph", return_value={"path_found": False, "path_edges": []}):
+            result = _apply_verified_ccec_dispatches(
+                evidence, {"candidate_edges": [edge]}, {"status": "accepted"},
+                {"status": "accepted"}, run,
+            )
+        self.assertEqual(result["applied"][0]["edge_id"], "e1")
+
     def test_ctpc_static_gate_requires_proven_complete_corridor(self):
         self.assertFalse(_ctpc_static_gate({
             "predicted_gap_type": "propagation_gap",

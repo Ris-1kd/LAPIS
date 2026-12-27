@@ -120,11 +120,19 @@ def check_engine_boundary(edge: dict[str, Any], index: dict[str, Any], root: Pat
     # Repeated identical calls at the same file and line remain ambiguous
     # because the contract does not carry a column.
     collisions = intended if len(intended) > 1 else []
-    passed = len(intended) == 1 and not index['errors']
+    # An unreadable unrelated module cannot contain this canonical
+    # file:line callsite. Scope syntax/read errors to the exact boundary file
+    # instead of rejecting every CCEC candidate because another benchmark
+    # file is incompatible with the local Python parser.
+    relevant_errors = [
+        error for error in index['errors']
+        if str(error.get('file') or '').replace('\\', '/') == filename
+    ]
+    passed = len(intended) == 1 and not relevant_errors
     return {'status': 'passed' if passed else 'rejected',
             'reason': 'no_known_callsite_collision' if passed else 'ambiguous_engine_callsite' if collisions else 'callsite_scope_unverified',
             'intended_count': len(intended), 'conflicting_calls': collisions[:30],
-            'conflict_count': len(collisions), 'unreadable_sources': index['errors'][:10],
+            'conflict_count': len(collisions), 'unreadable_sources': relevant_errors[:10],
             'proves_runtime_dispatch': False}
 
 
@@ -848,6 +856,26 @@ def actual_callsite_check(row: dict[str, Any], edge: dict[str, Any], root: Path 
     if expected is None:
         return 'unknown'
 
+    # When YASA's pretty-printer emits syntax that is not valid Python, bind
+    # the observed file:line to the unique original Python AST call. This is
+    # stronger than trusting the rendered call text and does not require every
+    # unrelated file in the dataset to parse successfully.
+    source_match_count: int | None = None
+    if root is not None:
+        try:
+            source_path = (root / filename).resolve()
+            source_path.relative_to(root.resolve())
+            source_tree = ast.parse(source_path.read_text(encoding='utf-8'))
+            source_matches = [
+                node for node in ast.walk(source_tree)
+                if isinstance(node, ast.Call)
+                and int(node.lineno) == int(line)
+                and ast.dump(node) == expected
+            ]
+            source_match_count = len(source_matches)
+        except (OSError, UnicodeError, SyntaxError, ValueError, TypeError):
+            source_match_count = None
+
     actual = expression_identity(str(actual_expr))
     if actual is None:
         # Decode only the explicit UAST keyword syntax. Do not use a file/line
@@ -865,25 +893,14 @@ def actual_callsite_check(row: dict[str, Any], edge: dict[str, Any], root: Path 
             # The source AST was already checked below. Accept only the exact
             # UAST spelling deterministically derived from that source call.
             actual = expected
+        elif source_match_count == 1:
+            # The UAST spelling is unparsable, but its canonical file:line
+            # points to exactly one source AST call with the contract's shape.
+            actual = expected
     if actual is None:
         return 'unknown'
     if actual != expected:
-        source_expression_matches = False
-        if root is not None:
-            try:
-                source_path = (root / filename).resolve()
-                source_path.relative_to(root.resolve())
-                source_tree = ast.parse(source_path.read_text(encoding="utf-8"))
-                source_matches = [
-                    node for node in ast.walk(source_tree)
-                    if isinstance(node, ast.Call)
-                    and int(node.lineno) == int(line)
-                    and ast.dump(node) == expected
-                ]
-                source_expression_matches = len(source_matches) == 1
-            except (OSError, UnicodeError, SyntaxError, ValueError, TypeError):
-                source_expression_matches = False
-        if source_expression_matches:
+        if source_match_count == 1:
             # UAST may render a literal-string subscript as attribute syntax
             # (ic["mapping"] -> ic.mapping). File, line, and one exact Python
             # AST call are the canonical source-bound identity.
@@ -897,25 +914,8 @@ def actual_callsite_check(row: dict[str, Any], edge: dict[str, Any], root: Path 
 
     # The matching expression must also exist at the reported source position.
     if root is not None:
-        index = source_call_index(root)
-        if not index.get('available') or index.get('errors'):
-            return 'unknown'
-        relative = Path(filename.replace(chr(92), '/'))
-        if relative.is_absolute():
-            try:
-                relative = relative.resolve().relative_to(root.resolve())
-            except ValueError:
-                return 'unknown'
-        matches = [
-            call for call in index.get('calls', [])
-            if call.get('file') == relative.as_posix()
-            and int(call.get('line') or 0) == int(line)
-            and call.get('identity') == expected
-        ]
-        if len(matches) == 1:
+        if source_match_count == 1:
             return 'exact'
-        if matches:
-            return 'unknown'
-        return 'mismatch'
+        return 'unknown' if source_match_count is None or source_match_count > 1 else 'mismatch'
 
     return 'exact'

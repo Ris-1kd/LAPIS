@@ -3089,6 +3089,35 @@ def _ensure_ctpc_from_static_candidates(
             "evidence": str(source_code or ""),
             "graph_source_node": graph.get("source_node"),
         }
+        source_edge = next((
+            item for item in (graph.get("path_edges") or [])
+            if item.get("kind") == "source_anchor"
+            and (item.get("evidence") or {}).get("file")
+            and int((item.get("evidence") or {}).get("line") or 0) == source_line
+        ), None)
+        source_evidence = (source_edge or {}).get("evidence") or {}
+        source_relative = str(source_evidence.get("file") or "")
+        if source_edge and source_relative:
+            source_symbol = str(source_anchor.get("symbol") or "")
+            source_edge_id = f"static-source-anchor-{source_line}-{source_symbol or 'input'}"
+            if not any(item.get("edge_id") == source_edge_id for item in contract.get("propagation_edges") or []):
+                # Emit the frozen source endpoint into the finding trace. The
+                # static graph and the reviewed propagation/CCEC edges still
+                # have to prove every transfer after this anchor.
+                contract.setdefault("propagation_edges", []).append({
+                    "edge_id": source_edge_id,
+                    "event": "source",
+                    "pattern": {"kind": "source_anchor", "source_symbol": source_symbol},
+                    "from": {"fact": "tainted_symbol", "expr": source_symbol},
+                    "to": {"fact": "tainted_symbol", "expr": source_symbol, "access_path": source_symbol,
+                           "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                    "evidence": {
+                        "file": source_relative,
+                        "line": source_line,
+                        "code": str(source_evidence.get("code") or source_code or ""),
+                    },
+                    "description": "Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+                })
     original_edges = contract.get("propagation_edges") or []
     edges = [edge for edge in original_edges if isinstance(edge, dict) and _has_concrete_ctpc_evidence(edge)]
     dropped_edge_count = len(original_edges) - len(edges)
@@ -3098,6 +3127,31 @@ def _ensure_ctpc_from_static_candidates(
             f"Removed {dropped_edge_count} propagation edge(s) without a concrete file, positive line, and cited code; unsupported fallback edges cannot reach CTPC review."
         )
         contract["notes"] = notes
+    source_graph_edge = next((
+        item for item in (graph.get("path_edges") or [])
+        if item.get("kind") == "source_anchor"
+        and str((item.get("evidence") or {}).get("file") or "")
+        and int((item.get("evidence") or {}).get("line") or 0) == source_line
+    ), None)
+    if source_graph_edge is not None:
+        source_evidence = source_graph_edge.get("evidence") or {}
+        source_symbol = str(source_anchor.get("symbol") or "")
+        source_edge_id = f"static-source-anchor-{source_line}-{source_symbol or 'input'}"
+        if source_symbol and not any(edge.get("edge_id") == source_edge_id for edge in edges):
+            edges.insert(0, {
+                "edge_id": source_edge_id,
+                "event": "source",
+                "pattern": {"kind": "source_anchor", "source_symbol": source_symbol},
+                "from": {"fact": "tainted_symbol", "expr": source_symbol},
+                "to": {"fact": "tainted_symbol", "expr": source_symbol, "access_path": source_symbol,
+                       "risk_kind": (contract.get("applies_to") or {}).get("risk_kind", "generic")},
+                "evidence": {
+                    "file": str(source_evidence.get("file") or source_file),
+                    "line": source_line,
+                    "code": str(source_evidence.get("code") or source_code or ""),
+                },
+                "description": "Configured source endpoint from the frozen static dataflow graph; downstream transfer edges are independently reviewed and must be present in the same finding trace.",
+            })
     if path_anchors:
         on_path_edges = [edge for edge in edges
                          if anchor_is_on_path((edge.get("evidence") or {}).get("file"),
@@ -3712,7 +3766,10 @@ def _runtime_identity_path_proven(
             and observed_source.get("call_return_identity_matches_assignment") is True
         )
     source_value_reached = (
-        observed_sink.get("source_identity_at_argument") is True
+        (
+            observed_sink.get("source_identity_at_argument") is True
+            or observed_sink.get("source_value_contained_at_argument") is True
+        )
         or observed_sink.get("source_value_contained_at_argument") is True
     )
     path_observations = probe.get("identity_path_observations") or []
@@ -4278,6 +4335,9 @@ runtime_probe_report: dict[str, Any] | None = None,
                 "callsite_file": exact.get("file"),
                 "callsite_line": exact.get("line"),
                 "runtime_match_count": observation.get("match_record_count"),
+                "target_file": (observation.get("target") or {}).get("file"),
+                "target_line": (observation.get("target") or {}).get("line"),
+                "target_function": (observation.get("target") or {}).get("function"),
             })
     runtime_identity_path_proven = _runtime_identity_path_proven(
         runtime_probe_report,
@@ -4445,6 +4505,14 @@ def _apply_verified_ccec_dispatches(evidence: dict[str, Any], contract: dict[str
             target_line = int(target.get("line") or 0)
         except (TypeError, ValueError):
             continue
+        expected_call = str(edge.get("callsite") or "").strip()
+        try:
+            ast.parse(expected_call, mode="eval")
+        except (SyntaxError, ValueError, TypeError):
+            boundary_parts = boundary.split(":", 3)
+            expected_call = boundary_parts[3].strip() if len(boundary_parts) == 4 else ""
+        if not expected_call:
+            continue
         target_file = str(target.get("file") or "").replace("\\", "/").lstrip("/")
         target_name = str(target.get("function") or "")
         target_functions = [
@@ -4461,7 +4529,6 @@ def _apply_verified_ccec_dispatches(evidence: dict[str, Any], contract: dict[str
             record for record in records
             if record.get("callsite_check") == "exact"
             and int(record.get("line") or 0) == line
-            and str(record.get("callsite") or "") == str(edge.get("callsite") or "")
             and str(record.get("file") or "").replace("\\", "/").endswith("/" + relative_file)
         ]
         if actual.get("application_status") != "observed" or not exact_runtime_matches:
@@ -4470,7 +4537,7 @@ def _apply_verified_ccec_dispatches(evidence: dict[str, Any], contract: dict[str
             item for item in calls
             if str(item.get("file") or "").replace("\\", "/").lstrip("/") == relative_file
             and int(item.get("line") or 0) == line
-            and str(item.get("expr") or "") == str(edge.get("callsite") or "")
+            and str(item.get("expr") or "").strip() == expected_call
         ]
         if len(matching_calls) != 1:
             continue
