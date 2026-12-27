@@ -27,6 +27,15 @@ def _name(node: ast.AST) -> str | None:
     return None
 
 
+def _qualified_name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        parent = _qualified_name(node.value)
+        return f"{parent}.{node.attr}" if parent else node.attr
+    return None
+
+
 def _assignment_targets(node: ast.AST, name: str) -> bool:
     targets: list[ast.AST] = []
     if isinstance(node, ast.Assign):
@@ -34,6 +43,42 @@ def _assignment_targets(node: ast.AST, name: str) -> bool:
     elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
         targets = [node.target]
     return any(isinstance(item, ast.Name) and item.id == name for target in targets for item in ast.walk(target))
+
+
+def _resolve_runtime_expression(node: ast.AST, local_values: dict[str, Any], missing: Any) -> Any:
+    """Resolve a small, side-effect-free expression subset at an observed sink."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name):
+        return local_values.get(node.id, missing)
+    if isinstance(node, ast.JoinedStr):
+        pieces: list[str] = []
+        for value_node in node.values:
+            value = _resolve_runtime_expression(value_node, local_values, missing)
+            if value is missing:
+                return missing
+            pieces.append(value if isinstance(value_node, ast.Constant) and isinstance(value, str) else str(value))
+        return "".join(pieces)
+    if isinstance(node, ast.FormattedValue):
+        value = _resolve_runtime_expression(node.value, local_values, missing)
+        if value is missing:
+            return missing
+        if node.conversion == ord("r"):
+            value = repr(value)
+        elif node.conversion == ord("a"):
+            value = ascii(value)
+        elif node.conversion == ord("s"):
+            value = str(value)
+        if node.format_spec is not None:
+            format_spec = _resolve_runtime_expression(node.format_spec, local_values, missing)
+            if format_spec is missing:
+                return missing
+            try:
+                return format(value, str(format_spec))
+            except (TypeError, ValueError):
+                return missing
+        return str(value)
+    return missing
 
 
 def _contains_identity(value: Any, target: Any, seen: set[int], budget: list[int]) -> bool:
@@ -209,13 +254,14 @@ def _worker(config_path: Path) -> dict[str, Any]:
     sink_line = int(sink["line"])
     sink_callee = str(sink["callee"])
     sink_argument = str(sink.get("argument") or "")
+    sink_argument_expression = str(sink.get("expression") or sink_argument)
     sink_calls = [
         node for node in ast.walk(sink_tree)
         if isinstance(node, ast.Call) and node.lineno == sink_line
-        and _name(node.func) == sink_callee
+        and (_qualified_name(node.func) == sink_callee or _name(node.func) == sink_callee)
         and any(
-            ast_unparse(arg.value) == sink_argument if isinstance(arg, ast.Starred)
-            else ast_unparse(arg) == sink_argument
+            ast_unparse(arg.value) == sink_argument_expression if isinstance(arg, ast.Starred)
+            else ast_unparse(arg) == sink_argument_expression
             for arg in node.args
         )
     ]
@@ -229,6 +275,14 @@ def _worker(config_path: Path) -> dict[str, Any]:
     if not enclosing:
         raise ValueError("sink call has no enclosing Python function")
     sink_scope = min(enclosing, key=lambda node: int(getattr(node, "end_lineno", node.lineno)) - node.lineno).name
+    sink_argument_node = None
+    for arg in sink_calls[0].args:
+        candidate = arg.value if isinstance(arg, ast.Starred) else arg
+        if ast_unparse(candidate) == sink_argument_expression:
+            sink_argument_node = candidate
+            break
+    if sink_argument_node is None:
+        raise ValueError("sink endpoint does not identify one exact call argument")
 
     entrypoint = str(config["entrypoint"])
     relative_module = source_path.relative_to(dataset_dir).with_suffix("")
@@ -398,7 +452,7 @@ def _worker(config_path: Path) -> dict[str, Any]:
             event == "line" and frame_path == sink_path
             and frame.f_lineno == sink_line and frame.f_code.co_name == sink_scope
         ):
-            argument_value = frame.f_locals.get(sink_argument, no_value)
+            argument_value = _resolve_runtime_expression(sink_argument_node, frame.f_locals, no_value)
             tracked = tracked_identities or [captured_source["value"]]
             identity_reached = (
                 captured_source["observed"] and argument_value is not no_value
