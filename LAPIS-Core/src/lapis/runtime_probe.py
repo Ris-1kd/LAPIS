@@ -134,6 +134,114 @@ def _identity_paths(
     return found[:32]
 
 
+def _runtime_probe_factory(target: str, dataset_dir: Path) -> Any:
+    """Resolve a probe-only factory defined inside the inspected dataset."""
+    if not isinstance(target, str) or "." not in target:
+        raise ValueError("runtime probe factory must be a dotted dataset callable")
+    module_name, attribute_name = target.rsplit(".", 1)
+    module = importlib.import_module(module_name)
+    factory = getattr(module, attribute_name, None)
+    if not callable(factory):
+        raise ValueError("runtime probe factory is not callable")
+    source_file = inspect.getsourcefile(factory)
+    if not source_file or not is_relative_to(Path(source_file).resolve(), dataset_dir):
+        raise ValueError("runtime probe factories must be defined inside the inspected dataset")
+    return factory
+
+
+def _materialize_runtime_probe_value(value: Any, dataset_dir: Path) -> Any:
+    """Build bounded data and project objects from an explicit JSON probe recipe."""
+    if isinstance(value, list):
+        return [_materialize_runtime_probe_value(item, dataset_dir) for item in value]
+    if not isinstance(value, dict):
+        return value
+
+    if set(value) == {"$yaml_file"}:
+        relative = value["$yaml_file"]
+        if not isinstance(relative, str):
+            raise ValueError("runtime probe YAML fixture must be a dataset-relative path")
+        path = (dataset_dir / relative).resolve()
+        if not is_relative_to(path, dataset_dir) or not path.is_file():
+            raise ValueError("runtime probe YAML fixture must resolve to a file inside the dataset")
+        try:
+            import yaml
+        except ImportError as exc:
+            raise ValueError("PyYAML is required to load a runtime probe YAML fixture") from exc
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    if set(value) == {"$json"}:
+        payload = _materialize_runtime_probe_value(value["$json"], dataset_dir)
+        try:
+            return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("runtime probe JSON fixture must contain only JSON data") from exc
+
+    if "$factory" in value:
+        if set(value) - {"$factory", "args", "kwargs", "set_attributes"}:
+            raise ValueError("runtime probe factory recipe contains unsupported fields")
+        factory = _runtime_probe_factory(str(value.get("$factory") or ""), dataset_dir)
+        args = _materialize_runtime_probe_value(value.get("args") or [], dataset_dir)
+        kwargs = _materialize_runtime_probe_value(value.get("kwargs") or {}, dataset_dir)
+        if not isinstance(args, list) or not isinstance(kwargs, dict):
+            raise ValueError("runtime probe factory args and kwargs must be a list and object")
+        result = factory(*args, **kwargs)
+        attributes = value.get("set_attributes") or {}
+        if not isinstance(attributes, dict):
+            raise ValueError("runtime probe set_attributes must be an object")
+        for name, attribute_value in attributes.items():
+            if not isinstance(name, str) or name in {"__class__", "__dict__", "__slots__"}:
+                raise ValueError("runtime probe factory attribute name is invalid")
+            setattr(result, name, _materialize_runtime_probe_value(attribute_value, dataset_dir))
+        return result
+
+    return {key: _materialize_runtime_probe_value(item, dataset_dir) for key, item in value.items()}
+
+
+def _lookup_sink_argument(locals_: dict[str, Any], expression: str, no_value: Any) -> Any:
+    """Read an exact local, attribute, or literal-indexed sink argument safely."""
+    try:
+        node = ast.parse(expression, mode="eval").body
+    except (SyntaxError, ValueError):
+        return locals_.get(expression, no_value)
+
+    def resolve(item: ast.AST) -> Any:
+        if isinstance(item, ast.Name):
+            return locals_.get(item.id, no_value)
+        if isinstance(item, ast.Attribute):
+            owner = resolve(item.value)
+            if owner is no_value:
+                return no_value
+            if isinstance(owner, dict):
+                return owner.get(item.attr, no_value)
+            try:
+                namespace = object.__getattribute__(owner, "__dict__")
+            except (AttributeError, TypeError):
+                namespace = None
+            if isinstance(namespace, dict):
+                return namespace.get(item.attr, no_value)
+            return no_value
+        if isinstance(item, ast.Subscript):
+            owner = resolve(item.value)
+            key_node = item.slice
+            if isinstance(key_node, ast.Constant):
+                key = key_node.value
+            elif isinstance(key_node, ast.Index) and isinstance(key_node.value, ast.Constant):
+                key = key_node.value.value
+            else:
+                return no_value
+            if isinstance(owner, dict):
+                return owner.get(key, no_value)
+            if isinstance(owner, (list, tuple, str, bytes)) and isinstance(key, int):
+                try:
+                    return owner[key]
+                except IndexError:
+                    return no_value
+            return no_value
+        return no_value
+
+    return resolve(node)
+
+
 def _select_identity(value: Any, selector: dict[str, Any] | None) -> tuple[Any, str | None]:
     """Select either the source object or one unique literal from its containers."""
     if not selector:
@@ -160,6 +268,13 @@ def _select_identity(value: Any, selector: dict[str, Any] | None) -> tuple[Any, 
             pending.extend(current.values())
         elif isinstance(current, (list, tuple, set, frozenset)):
             pending.extend(current)
+        else:
+            try:
+                namespace = object.__getattribute__(current, "__dict__")
+            except (AttributeError, TypeError):
+                namespace = None
+            if isinstance(namespace, dict):
+                pending.extend(namespace.values())
     if len(matches) != 1:
         return None, f"identity selector matched {len(matches)} source values; exactly one is required"
     return found, None
@@ -212,7 +327,7 @@ def _worker(config_path: Path) -> dict[str, Any]:
     sink_calls = [
         node for node in ast.walk(sink_tree)
         if isinstance(node, ast.Call) and node.lineno == sink_line
-        and _name(node.func) == sink_callee
+        and _dotted_name(node.func) == sink_callee
         and any(
             ast_unparse(arg.value) == sink_argument if isinstance(arg, ast.Starred)
             else ast_unparse(arg) == sink_argument
@@ -237,19 +352,22 @@ def _worker(config_path: Path) -> dict[str, Any]:
     for path in module_candidates:
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
-    module = importlib.import_module(module_name)
-    if Path(module.__file__).resolve() != source_path:
-        raise ValueError("imported source module does not match the configured source file")
-    entry: Any = module
-    for component in entrypoint.split("."):
-        entry = getattr(entry, component, None)
-        if entry is None:
-            break
-    if not callable(entry):
-        raise ValueError("configured entrypoint is not callable in the source module")
-    invocation = config.get("invocation") or {}
-    entrypoint_args = invocation.get("entrypoint_args") or []
-    entrypoint_kwargs = invocation.get("entrypoint_kwargs") or {}
+    # Imports and fixture constructors can initialize project logging. Keep
+    # their output out of the worker's machine-readable JSON response.
+    with contextlib.redirect_stdout(io.StringIO()):
+        module = importlib.import_module(module_name)
+        if Path(module.__file__).resolve() != source_path:
+            raise ValueError("imported source module does not match the configured source file")
+        entry: Any = module
+        for component in entrypoint.split("."):
+            entry = getattr(entry, component, None)
+            if entry is None:
+                break
+        if not callable(entry):
+            raise ValueError("configured entrypoint is not callable in the source module")
+        invocation = config.get("invocation") or {}
+        entrypoint_args = _materialize_runtime_probe_value(invocation.get("entrypoint_args") or [], dataset_dir)
+        entrypoint_kwargs = _materialize_runtime_probe_value(invocation.get("entrypoint_kwargs") or {}, dataset_dir)
     if not isinstance(entrypoint_args, list) or not isinstance(entrypoint_kwargs, dict):
         raise ValueError("runtime entrypoint arguments must be a JSON list and object")
     try:
@@ -398,7 +516,7 @@ def _worker(config_path: Path) -> dict[str, Any]:
             event == "line" and frame_path == sink_path
             and frame.f_lineno == sink_line and frame.f_code.co_name == sink_scope
         ):
-            argument_value = frame.f_locals.get(sink_argument, no_value)
+            argument_value = _lookup_sink_argument(frame.f_locals, sink_argument, no_value)
             tracked = tracked_identities or [captured_source["value"]]
             identity_reached = (
                 captured_source["observed"] and argument_value is not no_value

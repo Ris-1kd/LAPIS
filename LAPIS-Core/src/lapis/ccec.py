@@ -9,8 +9,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .prompt import _static_ccec_evidence
-from .python_binding import call_identity, definition_identity, matching_calls, module_identity
+from .prompt import _ccec_relevant_files, _static_ccec_evidence
+from .python_binding import (
+    call_identity,
+    definition_identity,
+    imported_identity_matches_definition,
+    matching_calls,
+    module_identity,
+)
 from .path_compat import ast_unparse
 from .ccec_execution import source_call_index, check_engine_boundary, check_callback_arguments
 
@@ -177,8 +183,10 @@ def _classify_ccec(evidence: dict[str, Any] | None, static_candidates: list[dict
     }
 
 
-def _static_candidates(case: dict[str, Any]) -> list[dict[str, Any]]:
-    evidence = _static_ccec_evidence(case)
+def _static_candidates(
+    case: dict[str, Any],
+    evidence: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
     if not evidence:
         return []
     if evidence.get("kind") == "dynamic_getattr_factory_method_evidence":
@@ -519,6 +527,22 @@ def normalize_ccec_callsites(response: dict[str, Any], evidence: dict[str, Any] 
             if len(definitions) != 1:
                 continue
             node = definitions[0]
+            actual_args = [
+                arg.arg for arg in [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
+            ]
+            actual_args += [arg.arg for arg in (node.args.vararg, node.args.kwarg) if arg]
+            declared_args = target.get("args")
+            # Static evidence producers sometimes omit signature parameters.
+            # Complete only an absent/empty signature from this exact AST
+            # definition; a non-empty disagreement remains visible to strict
+            # validation instead of being silently rewritten.
+            declared_is_prefix = (
+                isinstance(declared_args, list)
+                and len(declared_args) < len(actual_args)
+                and actual_args[:len(declared_args)] == declared_args
+            )
+            if not isinstance(declared_args, list) or (not declared_args and actual_args) or declared_is_prefix:
+                target["args"] = actual_args
             old_line = int(target.get("line") or 0)
             if node.lineno == old_line:
                 continue
@@ -544,7 +568,7 @@ def plan_ccec_repair(case_path: Path, out_path: Path, top_k: int = 5) -> dict[st
     case_path = case_path.resolve()
     case = load_json(case_path)
     evidence = _static_ccec_evidence(case)
-    static_candidates = _static_candidates(case)
+    static_candidates = _static_candidates(case, evidence)
     evidence_kind = evidence.get("kind") if evidence else None
     classification = _classify_ccec(evidence, static_candidates, top_k)
     mode = classification["mode"]
@@ -627,11 +651,12 @@ def build_ccec_candidates(
     case = load_json(case_path)
     if strategy != "static":
         raise ValueError(f"unknown CCEC generation strategy: {strategy}")
-    evidence = _static_ccec_evidence(case)
-    static_candidates = _static_candidates(case)
+    pack = load_json(evidence_path) if evidence_path and evidence_path.exists() else None
+    candidate_files = _ccec_relevant_files(case, pack)
+    evidence = _static_ccec_evidence(case, candidate_files=candidate_files)
+    static_candidates = _static_candidates(case, evidence)
     local_reviews = []
-    if evidence_path and evidence_path.exists():
-        pack = load_json(evidence_path)
+    if pack is not None:
         local_reviews = (pack.get("call_boundary_diagnostics") or {}).get("local_ccec_review_requests") or []
         static_candidates = _evidence_pack_candidates(pack) or static_candidates
     if local_reviews:
@@ -942,9 +967,39 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         try:
             resolved_call_identity = call_identity(call_ast, observed_call, str(call_file.resolve().relative_to(dataset_root.resolve())))
             if resolved_call_identity is not None:
-                import_target_ok = resolved_call_identity == target_identity
+                target_relative = str(target_file.resolve().relative_to(dataset_root.resolve())).replace("\\", "/")
+                target_module = module_identity(target_relative)
+                if target_identity.startswith(target_module + "."):
+                    definition_name = target_identity[len(target_module) + 1:]
+                    import_target_ok = imported_identity_matches_definition(
+                        resolved_call_identity,
+                        target_relative,
+                        definition_name,
+                        str(dataset_root),
+                    )
+                else:
+                    import_target_ok = resolved_call_identity == target_identity
         except (OSError, SyntaxError, ValueError):
             pass
+    # Calling an imported Python class enters its constructor even though the
+    # source-level callee identity is the class and the concrete target
+    # identity is Class.__init__. Accept this only when the import resolver
+    # identifies that exact class and the target is a concrete __init__ with
+    # a self receiver; same-name functions remain rejected.
+    constructor_call_target = bool(
+        import_target_ok is False
+        and target_identity
+        and target_identity.endswith(".__init__")
+        and resolved_call_identity == target_identity.rsplit(".", 1)[0]
+        and str(target.get("function") or "") == "__init__"
+        and isinstance(target.get("args"), list)
+        and bool(target.get("args"))
+        and target.get("args")[0] == "self"
+        and observed_call is not None
+        and isinstance(observed_call.func, (ast.Name, ast.Attribute))
+    )
+    if constructor_call_target:
+        import_target_ok = True
     reason = "ok"
     if not callsite_ok or not target_ok:
         reason = "definition_or_callsite_not_found"
@@ -968,6 +1023,7 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         "imported_callee_target_consistent": import_target_ok,
         "resolved_call_identity": resolved_call_identity,
         "target_identity": target_identity,
+        "class_constructor_call": constructor_call_target,
         "target_signature_consistent": target_args_ok,
         "callee_symbol": callee_symbol,
         "reason": reason,
@@ -991,10 +1047,22 @@ def adapt_ccec_callback_targets(response: dict[str, Any], dataset_root: Path) ->
             continue
         concrete = _concrete_ccec_checks(edge, dataset_root)
         callback_binding = check_callback_arguments(edge, dataset_root)
+        if (callback_binding.get("status") == "passed"
+                and callback_binding.get("framework") == "asyncio.run_in_executor"):
+            edge["engine_compatibility"] = {
+                "status": "rejected",
+                "checks": {
+                    "callback_registration": True,
+                    "callback_argument_forwarding": callback_binding.get("proves_argument_forwarding") is True,
+                    "unchanged_engine_callback_adapter": False,
+                },
+                "reason": "callback_dispatch_is_structurally_verified_but_engine_argument_adapter_unavailable",
+            }
+            continue
         framework_callback_verified = (
             callback_binding.get("status") == "passed"
-            and callback_binding.get("framework") == "pydantic"
             and callback_binding.get("proves_registration") is True
+            and callback_binding.get("framework") == "pydantic"
         )
         target = edge.get("target") or {}
         effects = (edge.get("contract") or {}).get("effects") or []
@@ -1011,15 +1079,21 @@ def adapt_ccec_callback_targets(response: dict[str, Any], dataset_root: Path) ->
                 and (concrete.get("imported_callee_target_consistent") is not False or framework_callback_verified),
         }
         if not all(checks.values()):
+            reason = (
+                "callback_dispatch_is_structurally_verified_but_engine_argument_adapter_unavailable"
+                if callback_binding.get("framework") == "asyncio.run_in_executor"
+                and callback_binding.get("status") == "passed"
+                else "callback_target_not_verified_as_exact_real_function"
+            )
             edge["engine_compatibility"] = {"status": "rejected", "checks": checks,
-                                            "reason": "callback_target_not_verified_as_exact_real_function"}
+                                            "reason": reason}
             continue
         edge["callee_kind"] = "real_function"
         edge["semantic_role"] = "callback"
         edge["engine_compatibility"] = {
             "status": "adapted", "input_kind": "callback", "consumer_kind": "real_function",
             "target_identity": concrete["target_identity"],
-            "invocation_and_argument_binding_verified": False,
+            "invocation_and_argument_binding_verified": callback_binding.get("proves_argument_forwarding") is True,
             "framework_dispatch_registration_verified": framework_callback_verified,
             "framework_dispatch_evidence": callback_binding if framework_callback_verified else None,
             "argument_policy": "unchanged engine receives original callsite arguments; no callback argument adapter is added",
@@ -1049,8 +1123,8 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
         callback_arguments = check_callback_arguments(edge, dataset_root)
         framework_callback_verified = (
             callback_arguments.get("status") == "passed"
-            and callback_arguments.get("framework") == "pydantic"
             and callback_arguments.get("proves_registration") is True
+            and callback_arguments.get("framework") == "pydantic"
         )
         boundary = edge.get("boundary_callsite")
         if isinstance(boundary, dict):

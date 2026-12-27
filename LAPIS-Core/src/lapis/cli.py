@@ -298,12 +298,41 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
     for stmt in func.body:
         if getattr(stmt, "lineno", 0) <= int(source_anchor["line"]):
             continue
-        if not isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr, ast.With, ast.AsyncWith)):
+        if isinstance(stmt, (ast.With, ast.AsyncWith)):
+            for item in stmt.items:
+                value = item.context_expr
+                rhs_names = _names_in(value)
+                if not reached_set.intersection(rhs_names) or not isinstance(value, ast.Call):
+                    continue
+                target_exprs = [_segment(text, item.optional_vars)] if item.optional_vars is not None else []
+                observations.append({
+                    "kind": "call_argument_flow",
+                    "file": _safe_dataset_relative(path, dataset_dir, case_dir),
+                    "line": value.lineno,
+                    "callee": _call_name(value.func),
+                    "args": [_segment(text, arg) for arg in value.args],
+                    "keyword_args": [{"name": keyword.arg, "expr": _segment(text, keyword.value)}
+                                     for keyword in value.keywords if keyword.arg is not None],
+                    "source_related_args": [index for index, arg in enumerate(value.args)
+                                            if reached_set.intersection(_names_in(arg))],
+                    "source_related_keywords": [keyword.arg for keyword in value.keywords
+                                                if keyword.arg is not None
+                                                and reached_set.intersection(_names_in(keyword.value))],
+                    "rhs_names": sorted(rhs_names),
+                    "targets": target_exprs,
+                    "expr": _segment(text, value),
+                    "context_manager": True,
+                })
+                if item.optional_vars is not None:
+                    for name in _names_in(item.optional_vars):
+                        if name not in reached_set:
+                            reached.append(name)
+                            reached_set.add(name)
+                            frontier = name
             continue
-        value = (
-            stmt.value if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr))
-            else stmt.items[0].context_expr if stmt.items else None
-        )
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr)):
+            continue
+        value = stmt.value if not isinstance(stmt, ast.Assign) else stmt.value
         rhs_names = _names_in(value) if value is not None else set()
         if not reached_set.intersection(rhs_names):
             continue
@@ -314,15 +343,17 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
                 "line": stmt.lineno,
                 "callee": _call_name(value.func),
                 "args": [_segment(text, arg) for arg in value.args],
-                "keywords": [
-                    {"name": keyword.arg, "value": _segment(text, keyword.value)}
-                    for keyword in value.keywords if keyword.arg
-                ],
-                "source_reached": sorted(reached_set.intersection(rhs_names)),
-                "targets": [
-                    _segment(text, item.optional_vars)
-                    for item in stmt.items if item.optional_vars is not None
-                ] if isinstance(stmt, (ast.With, ast.AsyncWith)) else [],
+                "keyword_args": [{"name": keyword.arg, "expr": _segment(text, keyword.value)}
+                                 for keyword in value.keywords if keyword.arg is not None],
+                "source_related_args": [index for index, arg in enumerate(value.args)
+                                        if reached_set.intersection(_names_in(arg))],
+                "source_related_keywords": [keyword.arg for keyword in value.keywords
+                                            if keyword.arg is not None
+                                            and reached_set.intersection(_names_in(keyword.value))],
+                "rhs_names": sorted(rhs_names),
+                "targets": [_segment(text, item) for item in
+                            (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target])]
+                           if isinstance(stmt, (ast.Assign, ast.AnnAssign)) else [],
                 "expr": _segment(text, value),
             })
         if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
@@ -333,17 +364,6 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
                 "targets": [_segment(text, item) for item in (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target])],
                 "expr": _segment(text, stmt),
             })
-        elif isinstance(stmt, (ast.With, ast.AsyncWith)):
-            for item in stmt.items:
-                if item.optional_vars is not None:
-                    observations.append({
-                        "kind": "assignment",
-                        "file": _safe_dataset_relative(path, dataset_dir, case_dir),
-                        "line": stmt.lineno,
-                        "targets": [_segment(text, item.optional_vars)],
-                        "rhs_names": sorted(_names_in(item.context_expr)),
-                        "expr": _segment(text, stmt),
-                    })
         if isinstance(value, ast.Dict):
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
             lhs = _segment(text, targets[0]) if targets else ""
@@ -419,6 +439,27 @@ def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[
                     )
                     if "%" in expr:
                         dependency_chain.append(expr)
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                expr = _segment(text, node)
+                names = _names_in(node)
+                if not sink_terms or names.intersection(sink_terms) or any(term in expr for term in sink_terms):
+                    for item in node.items:
+                        if item.optional_vars is None:
+                            continue
+                        context_expr = _segment(text, item.context_expr)
+                        context_call = item.context_expr if isinstance(item.context_expr, ast.Call) else None
+                        observations.append({
+                            "kind": "assignment",
+                            "function": function_name,
+                            "file": _safe_dataset_relative(path, dataset_dir, case_dir),
+                            "line": node.lineno,
+                            "targets": [_segment(text, item.optional_vars)],
+                            "rhs_names": sorted(_names_in(item.context_expr)),
+                            "expr": expr,
+                            "context_expr": context_expr,
+                            "callee": _call_name(context_call.func) if context_call is not None else None,
+                            "context_manager": True,
+                        })
             elif isinstance(node, ast.Return):
                 expr = _segment(text, node)
                 if isinstance(node.value, ast.DictComp) and ".items()" in expr:
@@ -434,24 +475,6 @@ def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[
                     dependency_chain.append(expr)
                     dependency_chain.append("mapping.items()")
                     dependency_chain.append("mapping.keys()[*]")
-            elif isinstance(node, (ast.With, ast.AsyncWith)):
-                for item in node.items:
-                    if item.optional_vars is None:
-                        continue
-                    expr = _segment(text, node)
-                    target_names = _names_in(item.optional_vars)
-                    rhs_names = _names_in(item.context_expr)
-                    if not sink_terms.intersection(target_names | rhs_names) and not any(term in expr for term in sink_terms):
-                        continue
-                    observations.append({
-                        "kind": "assignment",
-                        "function": function_name,
-                        "file": _safe_dataset_relative(path, dataset_dir, case_dir),
-                        "line": node.lineno,
-                        "targets": [_segment(text, item.optional_vars)],
-                        "rhs_names": sorted(rhs_names),
-                        "expr": expr,
-                    })
 
     return {
         "sink": sink_expression,
@@ -463,7 +486,10 @@ def _extract_sink_backward(case_dir: Path, dataset_dir: Path, sink_anchor: dict[
 
 def _extract_structure(forward: dict[str, Any], backward: dict[str, Any]) -> dict[str, Any]:
     dict_literals = [item for item in forward["observations"] if item["kind"] == "dict_literal"]
-    calls = [item for item in forward["observations"] if item["kind"] in {"call", "call_argument_flow"}]
+    calls = [
+        item for item in forward["observations"]
+        if item["kind"] in {"call", "call_argument_flow"}
+    ]
     assignments = [item for item in backward["observations"] if item["kind"] == "assignment"]
     dict_comprehensions = [
         item for item in backward["observations"] if item["kind"] == "dict_comprehension_return"
@@ -1797,9 +1823,17 @@ def _build_static_dataflow_graph(
                 adjacency.setdefault(str(edge.get("from") or ""), []).append(str(edge.get("to") or ""))
 
         def target_returns(target_record: dict[str, Any]) -> bool:
+            try:
+                target_start = int(target_record.get("line") or 0)
+                target_end = int(target_record.get("end_line") or target_start)
+            except (TypeError, ValueError):
+                return False
+            if target_start <= 0:
+                return False
             return any(
                 item.get("file") == target_record.get("file")
                 and item.get("function") == target_record.get("name")
+                and target_start <= int(item.get("line") or 0) <= target_end
                 for item in (scoped.get("returns") or [])
             )
 
@@ -1896,10 +1930,16 @@ def _build_static_dataflow_graph(
     # receiver or a call edge.
     for initializer in [item for item in functions if item.get("name") == "__init__" and item.get("owner_class")]:
         owner_class = str(initializer.get("owner_class") or "")
+        try:
+            initializer_start = int(initializer.get("line") or 0)
+            initializer_end = int(initializer.get("end_line") or initializer_start)
+        except (TypeError, ValueError):
+            continue
         init_assignments = [
             item for item in (scoped.get("assignments") or [])
             if item.get("file") == initializer.get("file")
             and item.get("function") == initializer.get("name")
+            and initializer_start <= int(item.get("line") or 0) <= initializer_end
         ]
         for assignment in init_assignments:
             code = str(assignment.get("expr") or "")
@@ -1929,12 +1969,19 @@ def _build_static_dataflow_graph(
                 for method in functions:
                     if method.get("owner_class") != owner_class or method.get("name") == "__init__":
                         continue
+                    try:
+                        method_start = int(method.get("line") or 0)
+                        method_end = int(method.get("end_line") or method_start)
+                    except (TypeError, ValueError):
+                        continue
                     receiver = str((method.get("args") or ["self"])[0])
                     expected = f"{receiver}.{field}"
                     uses = []
                     for record_key in ("assignments", "returns", "calls"):
                         for record in scoped.get(record_key) or []:
                             if record.get("file") != method.get("file") or record.get("function") != method.get("name"):
+                                continue
+                            if not method_start <= int(record.get("line") or 0) <= method_end:
                                 continue
                             record_code = str(record.get("expr") or "")
                             try:
@@ -4371,50 +4418,6 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
 def _generate_candidate_edges(structure: dict[str, Any]) -> list[dict[str, Any]]:
     edges: list[dict[str, Any]] = []
 
-    # A source-rooted argument entering a context-manager factory is connected
-    # to the object subsequently observed at the sink only when both the call
-    # and the assigned receiver share the same exact source line.
-    for call in structure.get("calls", []):
-        source_names = set(call.get("source_reached") or [])
-        if not source_names:
-            continue
-        assignments = [
-            item for item in structure.get("assignments", [])
-            if item.get("file") == call.get("file") and item.get("line") == call.get("line")
-        ]
-        if not assignments:
-            continue
-        for assignment in assignments:
-            targets = assignment.get("targets") or []
-            if not targets:
-                continue
-            for keyword in call.get("keywords") or []:
-                value = str(keyword.get("value") or "")
-                names = set(re.findall(r"[A-Za-z_]\w*", value))
-                if not source_names.intersection(names):
-                    continue
-                edges.append({
-                    "from": value,
-                    "to": f"{call.get('callee')}.{keyword.get('name')}",
-                    "kind": "method_argument_propagation",
-                    "score": 0.91,
-                    "evidence": call.get("expr", ""),
-                    "location": f"{call.get('file')}:{call.get('line')}",
-                    "function": assignment.get("function"),
-                    "callee": call.get("callee"),
-                    "keyword": keyword.get("name"),
-                })
-            target = str(targets[0])
-            edges.append({
-                "from": call.get("expr", ""),
-                "to": target,
-                "kind": "direct_assignment",
-                "score": 0.88,
-                "evidence": assignment.get("expr", ""),
-                "location": f"{assignment.get('file')}:{assignment.get('line')}",
-                "function": assignment.get("function"),
-            })
-
     for item in structure["dict_literals"]:
         lhs = item.get("lhs")
         for key in item.get("keys", []):
@@ -4556,6 +4559,56 @@ def _generate_candidate_edges(structure: dict[str, Any]) -> list[dict[str, Any]]
                 "function": item.get("function"),
             }
         )
+
+    # Source-reached calls expose concrete argument handoffs. Calls used as a
+    # context manager also bind their returned object to the ``as`` target;
+    # keep that result assignment explicit for downstream CTPC synthesis.
+    for item in structure.get("calls", []) or []:
+        callee = str(item.get("callee") or "")
+        if not callee:
+            continue
+        source_related_args = set(item.get("source_related_args") or [])
+        for argument_index, argument in enumerate(item.get("args") or []):
+            if argument_index not in source_related_args:
+                continue
+            edges.append({
+                "from": argument,
+                "to": "{}.arg{}".format(callee, argument_index),
+                "kind": "method_argument_propagation",
+                "score": 0.90,
+                "evidence": item.get("expr"),
+                "location": "{}:{}".format(item.get("file"), item.get("line")),
+                "callee": callee,
+                "argument_index": argument_index,
+            })
+        source_related_keywords = set(item.get("source_related_keywords") or [])
+        for keyword in item.get("keyword_args") or []:
+            name = str(keyword.get("name") or "")
+            argument = str(keyword.get("expr") or "")
+            if not name or not argument or name not in source_related_keywords:
+                continue
+            edges.append({
+                "from": argument,
+                "to": "{}.{}".format(callee, name),
+                "kind": "method_argument_propagation",
+                "score": 0.94,
+                "evidence": item.get("expr"),
+                "location": "{}:{}".format(item.get("file"), item.get("line")),
+                "callee": callee,
+                "keyword": name,
+            })
+        for target in item.get("targets") or []:
+            if not target:
+                continue
+            edges.append({
+                "from": callee,
+                "to": target,
+                "kind": "direct_assignment",
+                "score": 0.80,
+                "evidence": item.get("expr"),
+                "location": "{}:{}".format(item.get("file"), item.get("line")),
+                "function": item.get("function"),
+            })
 
     return sorted(edges, key=lambda item: item["score"], reverse=True)
 
@@ -5021,6 +5074,21 @@ def _enrich_rule_entrypoints(rules: list[dict[str, Any]], dataset_dir: Path) -> 
 
     enriched = json.loads(json.dumps(rules))
     for rule in enriched:
+        source_anchors = []
+        for items in (rule.get("sources") or {}).values():
+            for item in items or []:
+                if not isinstance(item, dict) or not item.get("scopeFile") or not item.get("scopeFunc"):
+                    continue
+                try:
+                    source_line = int(item.get("locStart") or 0)
+                except (TypeError, ValueError):
+                    source_line = 0
+                if source_line:
+                    source_anchors.append((
+                        _normalize_rule_file_path(item["scopeFile"], dataset_dir),
+                        str(item["scopeFunc"]),
+                        source_line,
+                    ))
         for entrypoint in rule.get("entrypoints") or []:
             entrypoint["filePath"] = _normalize_rule_file_path(entrypoint.get("filePath"), dataset_dir)
             file_name = str(entrypoint.get("filePath") or "").lstrip("/")
@@ -5043,6 +5111,25 @@ def _enrich_rule_entrypoints(rules: list[dict[str, Any]], dataset_dir: Path) -> 
                 continue
             expected = int(entrypoint.get("funcLocStart") or 0)
             function = next((node for node in functions if node.lineno == expected), functions[0])
+            # Overloaded methods often have several same-name definitions.
+            # A rule may point to an overload stub while its source anchor is
+            # inside the concrete implementation. Prefer the unique enclosing
+            # implementation for that source anchor so the configured entry
+            # point covers the body that reads the source and calls helpers.
+            anchored = [
+                node for node in functions
+                if any(
+                    source_file == entrypoint.get("filePath")
+                    and source_function == str(entrypoint["functionName"])
+                    and int(node.lineno) <= source_line <= int(getattr(node, "end_lineno", node.lineno))
+                    for source_file, source_function, source_line in source_anchors
+                )
+            ]
+            if anchored:
+                function = min(
+                    anchored,
+                    key=lambda node: int(getattr(node, "end_lineno", node.lineno)) - int(node.lineno),
+                )
             entrypoint["funcLocStart"] = function.lineno
             entrypoint["funcLocEnd"] = getattr(function, "end_lineno", function.lineno)
             owners = [
@@ -5899,8 +5986,7 @@ def main() -> None:
             checker_ids=args.checker_ids,
             llm_config=llm_config,
             max_attempts=args.max_attempts,
-            allow_deferred_ccec_probe=_load_json(args.case).get("gap_type") == "mixed_case",
-dependency_source_dirs=args.dependency_source_dir,
+            dependency_source_dirs=args.dependency_source_dir,
             runtime_probe_enabled=args.runtime_probe,
             prepared_ccec_contract=args.ccec_seed_contract,
             prepared_ctpc_contract=args.ctpc_seed_contract,
@@ -5981,7 +6067,6 @@ dependency_source_dirs=args.dependency_source_dir,
             timeout_seconds=args.timeout_seconds,
             checker_ids=checker_id,
             llm_config=llm_config,
-            allow_deferred_ccec_probe=case.get("gap_type") == "mixed_case",
         )
         wrapper = {
             "schema_version": "lapis.manifest_benchmark_e2e.v1",
@@ -6236,7 +6321,6 @@ dependency_source_dirs=args.dependency_source_dir,
                     checker_ids=checker_id,
                     llm_config=llm_config,
                     prepared_baseline_report=baseline_report_path if baseline_report_path.exists() else None,
-                    allow_deferred_ccec_probe=case.get("gap_type") == "mixed_case",
                 )
                 suite_rows.append({
                     "case_id": case_id,

@@ -51,6 +51,101 @@ def module_identity(filename: str) -> str:
     return '.'.join(parts)
 
 
+def definition_identity_aliases(filename: str, definition_name: str) -> set[str]:
+    """Return import identities that can name a definition in a source layout.
+
+    A repository can contain nested source roots such as
+    ``src/lfx/src/lfx/graph.py`` while code imports ``lfx.graph``.  The physical
+    module identity is still useful for the analysis engine, but validating an
+    imported call also needs the package-root suffixes that resolve to the same
+    exact file and definition.
+    """
+    normalized = filename.replace('\\', '/')
+    if normalized.endswith('.py'):
+        normalized = normalized[:-3]
+    parts = [part for part in normalized.split('/') if part]
+    if parts and parts[-1] == '__init__':
+        parts.pop()
+    name = str(definition_name or '').strip('.')
+    if not parts or not name:
+        return set()
+    return {'.'.join([*parts[index:], name]) for index in range(len(parts))}
+
+
+def imported_identity_matches_definition(
+    imported_identity: str,
+    filename: str,
+    definition_name: str,
+    dataset_root: str | None = None,
+) -> bool:
+    """Check a direct import or an explicit package re-export against a file.
+
+    Direct import identities are matched to package-root suffixes of the exact
+    target file. If the source imports a name from a package ``__init__.py``,
+    one explicit ``ImportFrom`` re-export is followed and checked against that
+    same target. Dynamic exports and wildcard imports remain unresolved.
+    """
+    direct_aliases = definition_identity_aliases(filename, definition_name)
+    if imported_identity in direct_aliases:
+        return True
+    if not dataset_root or not imported_identity:
+        return False
+
+    from pathlib import Path
+
+    root = Path(dataset_root).resolve()
+    target = Path(filename)
+    if not target.is_absolute():
+        target = root / target
+    try:
+        target = target.resolve()
+        target.relative_to(root)
+    except (OSError, ValueError):
+        return False
+
+    package_dir = target.parent
+    while package_dir != root and root in package_dir.parents:
+        try:
+            package_parts = list(package_dir.relative_to(root).parts)
+        except ValueError:
+            break
+        init_file = package_dir / '__init__.py'
+        if init_file.is_file():
+            try:
+                tree = ast.parse(init_file.read_text(encoding='utf-8'))
+            except (OSError, UnicodeError, SyntaxError):
+                tree = None
+            if tree is not None:
+                for start in range(len(package_parts)):
+                    package_name = '.'.join(package_parts[start:])
+                    prefix = package_name + '.'
+                    if not imported_identity.startswith(prefix):
+                        continue
+                    exported_path = imported_identity[len(prefix):]
+                    exported_name, dot, tail = exported_path.partition('.')
+                    for node in tree.body:
+                        if not isinstance(node, ast.ImportFrom):
+                            continue
+                        if node.level:
+                            keep = max(0, len(package_name.split('.')) - (node.level - 1))
+                            module_parts = package_name.split('.')[:keep]
+                            if node.module:
+                                module_parts.extend(node.module.split('.'))
+                        else:
+                            module_parts = (node.module or '').split('.') if node.module else []
+                        resolved_module = '.'.join(part for part in module_parts if part)
+                        for alias in node.names:
+                            if alias.name == '*' or (alias.asname or alias.name) != exported_name:
+                                continue
+                            resolved_name = '.'.join(
+                                part for part in (resolved_module, alias.name, tail if dot else '') if part
+                            )
+                            if resolved_name in direct_aliases:
+                                return True
+        package_dir = package_dir.parent
+    return False
+
+
 def call_identity(tree: ast.Module, call: ast.Call, filename: str) -> str | None:
     """Resolve simple lexical calls, leaving dynamic/ambiguous bindings unknown.
 

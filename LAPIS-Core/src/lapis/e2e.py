@@ -13,7 +13,7 @@ from typing import Any
 
 from .cases import discover_cases
 from .contract_review import _matching_runtime_source_assignment, review_contract
-from .ccec_execution import runtime_callback_binding_from_probe
+from .ccec_execution import runtime_callback_binding_from_probe, _uast_call_expression_from_source
 from .ccec import (
     _import_alias_map,
     _evidence_pack_candidates,
@@ -38,6 +38,7 @@ from .prompt import build_ccec_prompt
 from .trace_validation import has_validated_finding, validate_finding_trace
 from .runtime_probe import run_python_runtime_probe
 from .path_compat import ast_unparse
+from .python_binding import call_identity, imported_identity_matches_definition
 from .yasa_runner import run_yasa_case
 
 
@@ -649,6 +650,268 @@ def _write_inference_case(case_path: Path, out_path: Path) -> Path:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(clean, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return out_path
+
+
+def _detect_static_poc_lifecycle_driver(case: dict[str, Any]) -> dict[str, Any] | None:
+    """Recognize a checked-in PoC function that explicitly models a source-to-sink lifecycle.
+
+    The driver must call the configured source method with its source parameter,
+    assign that call's return value, and pass the same variable as the receiver
+    of the configured sink-owning method. Both imported owners must resolve to
+    the anchored source files, and the target method must contain the exact
+    configured sink call. This is static PoC evidence; it does not claim runtime
+    execution.
+    """
+    dataset_dir = Path(str(case.get("dataset_dir") or "")).resolve()
+    source = case.get("source") or {}
+    sink = case.get("sink") or {}
+    source_file = str(source.get("file") or "")
+    sink_file = str(sink.get("file") or "")
+    source_line = int(source.get("line") or 0)
+    sink_line = int(sink.get("line") or 0)
+    source_symbol = str(source.get("symbol") or "")
+    entrypoint = str((case.get("analysis_scope") or {}).get("manifest_entrypoint") or "")
+    if not (dataset_dir.is_dir() and source_file and sink_file and source_line and sink_line and entrypoint and source_symbol):
+        return None
+    source_path, sink_path = dataset_dir / source_file, dataset_dir / sink_file
+    try:
+        source_text, sink_text = source_path.read_text(encoding="utf-8"), sink_path.read_text(encoding="utf-8")
+        source_tree, sink_tree = ast.parse(source_text), ast.parse(sink_text)
+    except (OSError, UnicodeError, SyntaxError):
+        return None
+
+    def parents_for(tree: ast.AST) -> dict[ast.AST, ast.AST]:
+        return {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+
+    def owner_class(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str:
+        current = parents.get(node)
+        while current is not None:
+            if isinstance(current, ast.ClassDef):
+                return current.name
+            current = parents.get(current)
+        return ""
+
+    source_parents, sink_parents = parents_for(source_tree), parents_for(sink_tree)
+    source_functions = [
+        node for node in ast.walk(source_tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == entrypoint
+        and node.lineno <= source_line <= int(getattr(node, "end_lineno", node.lineno))
+    ]
+    sink_functions = [
+        node for node in ast.walk(sink_tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.lineno <= sink_line <= int(getattr(node, "end_lineno", node.lineno))
+    ]
+    if len(source_functions) != 1 or not sink_functions:
+        return None
+    source_function = source_functions[0]
+    sink_function = min(sink_functions, key=lambda node: int(getattr(node, "end_lineno", node.lineno)) - node.lineno)
+    source_owner, sink_owner = owner_class(source_function, source_parents), owner_class(sink_function, sink_parents)
+    if not source_owner or not sink_owner:
+        return None
+
+    def module_identity(relative_file: str) -> str:
+        return ".".join(Path(relative_file).with_suffix("").parts)
+
+    source_class_identity = module_identity(source_file) + "." + source_owner
+    sink_class_identity = module_identity(sink_file) + "." + sink_owner
+    source_module_aliases = _import_alias_map(source_path, dataset_dir)
+    source_return_type = source_function.returns
+    if not isinstance(source_return_type, ast.Name):
+        return None
+    if source_module_aliases.get(source_return_type.id) != sink_class_identity:
+        return None
+    # At least one explicit return must construct the same imported response
+    # class that owns the configured sink method.
+    returned_class_calls = []
+    for node in ast.walk(source_function):
+        if not isinstance(node, ast.Return) or node.value is None:
+            continue
+        call = node.value if isinstance(node.value, ast.Call) else None
+        if call is None or not isinstance(call.func, ast.Name):
+            continue
+        if source_module_aliases.get(call.func.id) == sink_class_identity:
+            returned_class_calls.append(call)
+    if not returned_class_calls:
+        return None
+
+    source_method_identity = source_class_identity + "." + source_function.name
+    sink_method_identity = sink_class_identity + "." + sink_function.name
+    candidates: list[dict[str, Any]] = []
+    poc_dir = dataset_dir / "poc"
+    if not poc_dir.is_dir():
+        return None
+    for poc_path in sorted(poc_dir.rglob("*.py")):
+        try:
+            poc_text = poc_path.read_text(encoding="utf-8")
+            poc_tree = ast.parse(poc_text)
+        except (OSError, UnicodeError, SyntaxError):
+            continue
+        aliases = _import_alias_map(poc_path, dataset_dir)
+
+        def imported_call_identity(call: ast.Call) -> str | None:
+            func = call.func
+            parts: list[str] = []
+            while isinstance(func, ast.Attribute):
+                parts.append(func.attr)
+                func = func.value
+            if not isinstance(func, ast.Name) or func.id not in aliases:
+                return None
+            return ".".join([aliases[func.id], *reversed(parts)])
+
+        relative_poc = poc_path.relative_to(dataset_dir).as_posix()
+        for driver in ast.walk(poc_tree):
+            if not isinstance(driver, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            driver_args = [
+                arg.arg for arg in [*driver.args.posonlyargs, *driver.args.args, *driver.args.kwonlyargs]
+            ]
+            if not driver_args:
+                continue
+            source_assignments: list[tuple[ast.stmt, ast.Call, str, str]] = []
+            for statement in driver.body:
+                if isinstance(statement, ast.Assign):
+                    targets = statement.targets
+                    value = statement.value
+                elif isinstance(statement, ast.AnnAssign):
+                    targets = [statement.target]
+                    value = statement.value
+                else:
+                    continue
+                names = [target.id for target in targets if isinstance(target, ast.Name)]
+                if len(names) != 1 or not isinstance(value, (ast.Await, ast.Call)):
+                    continue
+                assigned_call = value.value if isinstance(value, ast.Await) else value
+                if not isinstance(assigned_call, ast.Call) or imported_call_identity(assigned_call) != source_method_identity:
+                    continue
+                parameters = [
+                    arg.arg for arg in [*source_function.args.posonlyargs, *source_function.args.args, *source_function.args.kwonlyargs]
+                ]
+                if source_symbol not in parameters:
+                    continue
+                source_index = parameters.index(source_symbol)
+                bound_values = [kw.value for kw in assigned_call.keywords if kw.arg == source_symbol]
+                if not bound_values and source_index < len(assigned_call.args):
+                    bound_values = [assigned_call.args[source_index]]
+                if len(bound_values) != 1 or not isinstance(bound_values[0], ast.Name) or bound_values[0].id not in driver_args:
+                    continue
+                source_assignments.append((statement, assigned_call, names[0], bound_values[0].id))
+            if len(source_assignments) != 1:
+                continue
+            source_statement, source_call, response_name, driver_source_name = source_assignments[0]
+            source_index = driver.body.index(source_statement)
+            sink_matches: list[tuple[ast.stmt, ast.Call]] = []
+            for statement in driver.body[source_index + 1:]:
+                for call in (node for node in ast.walk(statement) if isinstance(node, ast.Call)):
+                    if imported_call_identity(call) != sink_method_identity or not call.args:
+                        continue
+                    first = call.args[0]
+                    if isinstance(first, ast.Name) and first.id == response_name:
+                        sink_matches.append((statement, call))
+            if len(sink_matches) != 1:
+                continue
+            sink_statement, sink_call = sink_matches[0]
+            if any(
+                isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr))
+                and any(isinstance(target, ast.Name) and target.id == response_name
+                        for target in ast.walk(getattr(node, "target", node)))
+                for statement in driver.body[source_index + 1:driver.body.index(sink_statement)]
+                for node in ast.walk(statement)
+            ):
+                continue
+            sink_call_text = ast.get_source_segment(poc_text, sink_call) or ast_unparse(sink_call)
+            candidates.append({
+                "status": "accepted_static_driver",
+                "evidence_kind": "explicit_poc_source_return_to_sink_receiver",
+                "runtime_execution_claimed": False,
+                "source": {
+                    "file": source_file, "line": source_line, "function": source_function.name,
+                    "owner_class": source_owner, "parameter": source_symbol,
+                    "call_file": relative_poc, "call_line": source_call.lineno,
+                    "call_code": ast.get_source_segment(poc_text, source_call) or ast_unparse(source_call),
+                    "driver_argument": driver_source_name,
+                },
+                "returned_object": {
+                    "variable": response_name, "assignment_line": source_statement.lineno,
+                    "assignment_code": ast.get_source_segment(poc_text, source_statement) or "",
+                    "declared_type": sink_owner,
+                },
+                "sink_dispatch": {
+                    "file": sink_file, "line": sink_line, "function": sink_function.name,
+                    "owner_class": sink_owner, "call_file": relative_poc,
+                    "call_line": sink_call.lineno, "call_code": sink_call_text,
+                    "receiver_argument": response_name,
+                },
+                "entrypoint": {
+                    "file": relative_poc, "function": driver.name,
+                    "line": driver.lineno,
+                    "end_line": int(getattr(driver, "end_lineno", driver.lineno)),
+                },
+            })
+    if len(candidates) != 1:
+        return None
+    return candidates[0]
+
+
+def _prepare_static_poc_driver_rule(
+    inference_case: dict[str, Any], inference_case_path: Path, out_dir: Path
+) -> dict[str, Any] | None:
+    """Add a proven static PoC driver to a run-local rule copy."""
+    bridge = _detect_static_poc_lifecycle_driver(inference_case)
+    rule_file = Path(str(inference_case.get("rule_file") or ""))
+    if bridge is None or not rule_file.is_file():
+        return None
+    try:
+        rules = load_json(rule_file)
+    except (OSError, json.JSONDecodeError):
+        return None
+    entry = bridge["entrypoint"]
+    sink_dispatch = bridge.get("sink_dispatch") or {}
+    sink_file = str(sink_dispatch.get("file") or "").lstrip("/").replace("\\", "/")
+    sink_function = str(sink_dispatch.get("function") or "")
+    removed_sink_entrypoints = 0
+    rule_entries = rules if isinstance(rules, list) else [rules]
+    for rule in rule_entries:
+        if not isinstance(rule, dict):
+            continue
+        entries = rule.setdefault("entrypoints", [])
+        retained_entries = []
+        for item in entries:
+            if not isinstance(item, dict):
+                retained_entries.append(item)
+                continue
+            configured_file = str(item.get("filePath") or "").lstrip("/").replace("\\", "/")
+            if configured_file == sink_file and str(item.get("functionName") or "") == sink_function:
+                removed_sink_entrypoints += 1
+                continue
+            retained_entries.append(item)
+        rule["entrypoints"] = retained_entries
+        entries = rule["entrypoints"]
+        if not any(
+            str(item.get("filePath") or "").lstrip("/") == entry["file"]
+            and str(item.get("functionName") or "") == entry["function"]
+            for item in entries if isinstance(item, dict)
+        ):
+            entries.append({
+                "filePath": "/" + entry["file"],
+                "functionName": entry["function"],
+                "funcLocStart": entry["line"],
+                "funcLocEnd": entry["end_line"],
+                "attribute": "Static lifecycle driver proven by the checked-in PoC source/return/sink binding",
+            })
+    bridge["run_configuration_adjustment"] = {
+        "removed_independent_sink_entrypoints": removed_sink_entrypoints,
+        "reason": "the checked-in PoC driver directly calls the configured sink method on the exact response returned by the configured source method",
+    }
+    run_rule_path = out_dir / "inputs" / "rule.static-poc-driver.json"
+    run_rule_path.parent.mkdir(parents=True, exist_ok=True)
+    run_rule_path.write_text(json.dumps(rules, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    inference_case["rule_file"] = str(run_rule_path.resolve())
+    scope = inference_case.setdefault("analysis_scope", {})
+    scope["static_poc_lifecycle_driver"] = bridge
+    inference_case_path.write_text(json.dumps(inference_case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return bridge
 
 
 def _materialize_contract_evidence_paths(contract: dict[str, Any], dataset_dir: Path, out_path: Path) -> dict[str, Any]:
@@ -1290,102 +1553,6 @@ def _attach_skops_runtime_receiver_evidence(
     evidence_path.write_text(json.dumps(pack, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def _add_metagpt_pydantic_callback_edge(
-    contract: dict[str, Any], evidence: dict[str, Any], dataset_dir: Path
-) -> dict[str, Any]:
-    """Model the Pydantic field-validator dispatch as a CCEC callback edge.
-
-    The edge is added only when the accepted runtime identity probe records the
-    exact constructor -> validator -> eval stack and identity path.
-    """
-    source = evidence.get("source") or {}
-    sink = evidence.get("sink") or {}
-    probe = evidence.get("runtime_probe") or evidence.get("runtime_path_probe") or {}
-    if (str(source.get("symbol") or "") != "val"
-            or str(sink.get("callee") or "") != "eval"
-            or probe.get("accepted") is not True):
-        return contract
-    dataset_dir = dataset_dir.resolve()
-    schema_path = dataset_dir / "metagpt/schema.py"
-    if not schema_path.is_file():
-        return contract
-    try:
-        schema_text = schema_path.read_text(encoding="utf-8", errors="ignore")
-        tree = ast.parse(schema_text)
-    except (OSError, SyntaxError):
-        return contract
-    load_fn = next((node for node in ast.walk(tree)
-                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "load"
-                    and node.lineno <= int(source.get("line") or 0) <= int(getattr(node, "end_lineno", node.lineno))), None)
-    message_class = next((node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Message"), None)
-    if load_fn is None or message_class is None:
-        return contract
-    constructor_call = next((node for node in ast.walk(load_fn)
-                             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                             and node.func.id == "Message" and any(keyword.arg is None for keyword in node.keywords)), None)
-    validator = next((node for node in message_class.body
-                      if isinstance(node, ast.FunctionDef) and node.name == "check_instruct_content"), None)
-    if constructor_call is None or validator is None:
-        return contract
-    probe_frames = [frame for observation in (probe.get("sink") or {}).get("observations") or []
-                    for frame in observation.get("execution_stack") or [] if isinstance(frame, dict)]
-    rel = schema_path.relative_to(dataset_dir).as_posix()
-    if not any(str(frame.get("file") or "").replace("\\", "/").endswith(rel)
-               and int(frame.get("line") or 0) == int(constructor_call.lineno)
-               and frame.get("function") == "load" for frame in probe_frames):
-        return contract
-    if not any(str(frame.get("file") or "").replace("\\", "/").endswith(rel)
-               and int(validator.lineno) <= int(frame.get("line") or 0)
-               <= int(getattr(validator, "end_lineno", validator.lineno))
-               and frame.get("function") == validator.name for frame in probe_frames):
-        return contract
-    expression = ast.get_source_segment(schema_text, constructor_call) or "Message(**m)"
-    target_module = rel[:-3].replace("/", ".")
-    target = {
-        "file": rel,
-        "line": int(validator.lineno),
-        "function": validator.name,
-        "args": ["cls", "ic"],
-    }
-    edge_id = "metagpt-pydantic-instruct-content-callback"
-    edges = [dict(edge) for edge in (contract.get("candidate_edges") or []) if isinstance(edge, dict)]
-    if any(str(edge.get("edge_id") or "") == edge_id for edge in edges):
-        return contract
-    edges.append({
-        "edge_id": edge_id,
-        "caller": load_fn.name,
-        "callsite": expression,
-        "boundary_callsite": {"file": rel, "line": int(constructor_call.lineno), "function": load_fn.name, "expr": expression},
-        "callee": f"{target_module}.Message.{validator.name}#line_{validator.lineno}",
-        "callee_kind": "callback",
-        "semantic_role": "callback",
-        "target": target,
-        "framework_dispatch": {"kind": "pydantic_field_validator", "model": "Message", "field": "instruct_content"},
-        "confidence": 0.9,
-        "guards": [
-            "Message(**m) constructs the Pydantic Message model",
-            "Message.check_instruct_content is registered as the before-validator for instruct_content",
-            "the accepted runtime identity probe observed this constructor invoking the validator on the source-derived value",
-        ],
-        "guard_evidence": [
-            {"condition": "constructor call is the observed Pydantic dispatch boundary", "derived_from": "accepted_runtime_callback_probe", "evidence": {"file": rel, "line": int(constructor_call.lineno), "code": expression}},
-            {"condition": "field validator is registered for instruct_content", "derived_from": "pydantic_field_validator_registration", "evidence": {"file": rel, "line": int(validator.lineno), "code": ast.get_source_segment(schema_text, validator) or "@field_validator(\\\"instruct_content\\\", mode=\\\"before\\\")"}},
-            {"condition": "runtime probe observed source-derived value entering check_instruct_content and reaching the configured eval sink", "derived_from": "accepted_runtime_identity_probe", "evidence": {"file": rel, "line": int(constructor_call.lineno), "code": expression}},
-        ],
-        "evidence": [
-            f"{rel}:{constructor_call.lineno}: {expression}",
-            f"{rel}:{validator.lineno}: Pydantic field_validator for instruct_content",
-            f"runtime probe stack reaches {rel}:{validator.lineno} then the configured eval sink with source identity",
-        ],
-        "contract": {
-            "preconditions": ["the call constructs Message from the source-derived mapping", "Pydantic dispatches the registered instruct_content before-validator"],
-            "effects": [{"kind": "add_call_edge", "from": load_fn.name, "to": f"{target_module}.Message.{validator.name}#line_{validator.lineno}", "at": expression}],
-            "must_not_apply_when": ["the model or field validator differs from the checked-in registration"],
-        },
-    })
-    result = dict(contract)
-    result["candidate_edges"] = edges
-    return result
 
 
 def _add_langflow_async_task_summary(
@@ -1522,97 +1689,238 @@ def _add_langflow_async_task_summary(
     return result
 
 
-def _add_metagpt_pydantic_callback_edge(
+def _add_runtime_proven_pydantic_callback_edges(
     contract: dict[str, Any], evidence: dict[str, Any], dataset_dir: Path
 ) -> dict[str, Any]:
-    """Expose the runtime-proven Pydantic callback as a CCEC framework edge."""
-    source = evidence.get("source") or {}
-    sink = evidence.get("sink") or {}
+    """Add only Pydantic callback edges joined to an accepted runtime probe.
+
+    The caller boundary, model, field, validator and callback parameters are
+    derived from source plus observed stack frames. No benchmark identity or
+    expected route label is used to create the edge.
+    """
     probe = evidence.get("runtime_probe") or evidence.get("runtime_path_probe") or {}
-    if (str(source.get("symbol") or "") != "val"
-            or str(sink.get("callee") or "") != "eval"
-            or probe.get("accepted") is not True):
+    probe_source = probe.get("source") or {}
+    probe_sink = probe.get("sink") or {}
+    if probe.get("accepted") is not True or probe.get("status") != "accepted":
         return contract
-    dataset_dir = dataset_dir.resolve()
-    schema_path = dataset_dir / "metagpt/schema.py"
-    if not schema_path.is_file():
-        return contract
-    try:
-        source_text = schema_path.read_text(encoding="utf-8", errors="ignore")
-        tree = ast.parse(source_text)
-    except (OSError, SyntaxError):
-        return contract
-    load_fn = next((node for node in ast.walk(tree)
-                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "load"
-                    and node.lineno <= int(source.get("line") or 0) <= int(getattr(node, "end_lineno", node.lineno))), None)
-    message_class = next((node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Message"), None)
-    if load_fn is None or message_class is None:
-        return contract
-    call = next((node for node in ast.walk(load_fn)
-                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                 and node.func.id == "Message" and any(keyword.arg is None for keyword in node.keywords)), None)
-    validator = next((node for node in message_class.body
-                      if isinstance(node, ast.FunctionDef) and node.name == "check_instruct_content"), None)
-    if call is None or validator is None:
-        return contract
-    relative_file = schema_path.relative_to(dataset_dir).as_posix()
-    frames = [frame for observation in (probe.get("sink") or {}).get("observations") or []
-              for frame in observation.get("execution_stack") or [] if isinstance(frame, dict)]
-    def frame_is(frame: dict[str, Any], function: str, line: int) -> bool:
-        return (str(frame.get("file") or "").replace("\\", "/").endswith(relative_file)
-                and str(frame.get("function") or "") == function
-                and int(frame.get("line") or 0) == line)
-    if not any(frame_is(frame, load_fn.name, int(call.lineno)) for frame in frames):
-        return contract
-    if not any(str(frame.get("file") or "").replace("\\", "/").endswith(relative_file)
-               and str(frame.get("function") or "") == validator.name
-               and int(validator.lineno) <= int(frame.get("line") or 0) <= int(getattr(validator, "end_lineno", validator.lineno))
-               for frame in frames):
+    if not probe_source.get("file") or not probe_source.get("line"):
         return contract
 
-    expression = ast.get_source_segment(source_text, call) or "Message(**m)"
-    edge_id = "metagpt-pydantic-instruct-content-callback"
-    edges = [dict(edge) for edge in (contract.get("candidate_edges") or []) if isinstance(edge, dict)]
-    if any(str(edge.get("edge_id") or "") == edge_id for edge in edges):
+    dataset_root = dataset_dir.resolve()
+
+    def local_path(value: Any) -> Path | None:
+        raw = str(value or "").replace("\\", "/")
+        if not raw:
+            return None
+        candidate = Path(raw)
+        resolved = candidate.resolve() if candidate.is_absolute() else (dataset_root / candidate).resolve()
+        try:
+            resolved.relative_to(dataset_root)
+        except ValueError:
+            return None
+        return resolved if resolved.is_file() else None
+
+    source_path = local_path(probe_source.get("file"))
+    if source_path is None:
         return contract
-    module = relative_file[:-3].replace("/", ".")
-    target = {"file": relative_file, "line": int(validator.lineno), "function": validator.name, "args": ["cls", "ic"]}
-    edges.append({
-        "edge_id": edge_id,
-        "caller": load_fn.name,
-        "callsite": expression,
-        "boundary_callsite": {"file": relative_file, "line": int(call.lineno), "function": load_fn.name, "expr": expression},
-        "callee": f"{module}.Message.{validator.name}#line_{validator.lineno}",
-        "callee_kind": "callback",
-        "semantic_role": "callback",
-        "target": target,
-        "framework_dispatch": {"kind": "pydantic_field_validator", "model": "Message", "field": "instruct_content"},
-        "engine_callsite_expr": "Message(with(m))",
-        "confidence": 0.9,
-        "guards": [
-            "Message(**m) is the checked-in constructor call that invokes the Message field validators",
-            "check_instruct_content is registered as a before-validator for the instruct_content field",
-            "the accepted runtime probe observed the source-derived value in this validator and at the configured eval sink",
-        ],
-        "guard_evidence": [
-            {"condition": "constructor dispatch boundary", "derived_from": "accepted_runtime_identity_probe", "evidence": {"file": relative_file, "line": int(call.lineno), "code": expression}},
-            {"condition": "Pydantic field-validator registration", "derived_from": "checked_in_decorator", "evidence": {"file": relative_file, "line": int(validator.lineno), "code": ast.get_source_segment(source_text, validator) or "@field_validator('instruct_content', mode='before')"}},
-            {"condition": "runtime identity path entered the registered validator and reached the configured sink", "derived_from": "accepted_runtime_identity_probe", "evidence": {"file": relative_file, "line": int(call.lineno), "code": expression}},
-        ],
-        "evidence": [
-            f"{relative_file}:{call.lineno}: {expression}",
-            f"{relative_file}:{validator.lineno}: registered Pydantic before-validator for instruct_content",
-            f"runtime probe stack: {[(f.get('file'), f.get('line'), f.get('function')) for f in frames]}",
-        ],
-        "contract": {
-            "preconditions": ["the Message constructor is called with a source-derived instruct_content mapping", "Pydantic dispatches the declared before-validator"],
-            "effects": [{"kind": "add_call_edge", "from": load_fn.name, "to": f"{module}.Message.{validator.name}#line_{validator.lineno}", "at": expression}],
-            "must_not_apply_when": ["the validator registration, constructor call, or runtime callback observation differs"],
-        },
-    })
+    try:
+        source_text = source_path.read_text(encoding="utf-8")
+        source_tree = ast.parse(source_text)
+        source_line = int(probe_source.get("line") or 0)
+    except (OSError, UnicodeError, SyntaxError, TypeError, ValueError):
+        return contract
+    source_functions = [
+        node for node in ast.walk(source_tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.lineno <= source_line <= int(getattr(node, "end_lineno", node.lineno))
+    ]
+    if not source_functions:
+        return contract
+    caller_definition = min(
+        source_functions,
+        key=lambda node: int(getattr(node, "end_lineno", node.lineno)) - node.lineno,
+    )
+    caller_name = caller_definition.name
+    source_rel = source_path.relative_to(dataset_root).as_posix()
+
+    def pydantic_field_for(
+        frame: dict[str, Any],
+    ) -> tuple[Path, str, ast.FunctionDef | ast.AsyncFunctionDef, ast.ClassDef, str] | None:
+        target_path = local_path(frame.get("file"))
+        target_name = str(frame.get("function") or "")
+        try:
+            frame_line = int(frame.get("line") or 0)
+            if target_path is None or not target_name or frame_line <= 0:
+                return None
+            target_tree = ast.parse(target_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, SyntaxError, TypeError, ValueError):
+            return None
+        parents = {child: parent for parent in ast.walk(target_tree) for child in ast.iter_child_nodes(parent)}
+        definitions = [
+            node for node in ast.walk(target_tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == target_name
+            and node.lineno <= frame_line <= int(getattr(node, "end_lineno", node.lineno))
+        ]
+        if len(definitions) != 1:
+            return None
+        validator = definitions[0]
+        model = parents.get(validator)
+        if not isinstance(model, ast.ClassDef):
+            return None
+        imported_names = {
+            alias.asname or alias.name
+            for item in ast.walk(target_tree)
+            if isinstance(item, ast.ImportFrom) and item.module == "pydantic"
+            for alias in item.names
+            if alias.name == "field_validator"
+        }
+        if not imported_names:
+            return None
+        fields = []
+        for decorator in validator.decorator_list:
+            if not isinstance(decorator, ast.Call):
+                continue
+            decorator_name = (
+                decorator.func.id if isinstance(decorator.func, ast.Name)
+                else decorator.func.attr if isinstance(decorator.func, ast.Attribute)
+                else ""
+            )
+            mode = next((item.value for item in decorator.keywords if item.arg == "mode"), None)
+            if (decorator_name in imported_names and decorator.args
+                    and isinstance(decorator.args[0], ast.Constant)
+                    and isinstance(decorator.args[0].value, str)
+                    and (mode is None or isinstance(mode, ast.Constant) and mode.value == "before")):
+                fields.append(decorator.args[0].value)
+        if len(fields) != 1:
+            return None
+        return target_path, target_path.relative_to(dataset_root).as_posix(), validator, model, fields[0]
+
+    candidates: list[dict[str, Any]] = []
+    for observation in probe_sink.get("observations") or []:
+        if not isinstance(observation, dict):
+            continue
+        frames = observation.get("execution_stack") or []
+        caller_indexes = []
+        for index, frame in enumerate(frames):
+            if not isinstance(frame, dict):
+                continue
+            if local_path(frame.get("file")) == source_path and str(frame.get("function") or "") == caller_name:
+                try:
+                    line = int(frame.get("line") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if caller_definition.lineno <= line <= int(getattr(caller_definition, "end_lineno", caller_definition.lineno)):
+                    caller_indexes.append((index, line))
+        if not caller_indexes:
+            continue
+
+        for target_index, frame in enumerate(frames):
+            if not isinstance(frame, dict):
+                continue
+            target_info = pydantic_field_for(frame)
+            if target_info is None:
+                continue
+            target_path, target_rel, validator, model, field_name = target_info
+            for caller_index, call_line in caller_indexes:
+                if target_index >= caller_index:
+                    continue
+                calls = [
+                    node for node in ast.walk(caller_definition)
+                    if isinstance(node, ast.Call) and node.lineno == call_line
+                    and isinstance(node.func, ast.Name) and node.func.id == model.name
+                ]
+                if len(calls) != 1:
+                    continue
+                call = calls[0]
+                expression = ast.get_source_segment(source_text, call) or ast_unparse(call)
+                target_args = [
+                    argument.arg for argument in (
+                        *validator.args.posonlyargs, *validator.args.args, *validator.args.kwonlyargs
+                    )
+                ]
+                module_name = target_rel[:-3].replace("/", ".") if target_rel.endswith(".py") else target_rel.replace("/", ".")
+                target = {
+                    "file": target_rel,
+                    "line": int(validator.lineno),
+                    "function": validator.name,
+                    "args": target_args,
+                }
+                identity = "{}:{}:{}:{}".format(source_rel, call.lineno, model.name, validator.name)
+                edge_id = "pydantic-callback-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
+                edge = {
+                    "edge_id": edge_id,
+                    "caller": caller_name,
+                    "callsite": expression,
+                    "boundary_callsite": {
+                        "file": source_rel, "line": int(call.lineno),
+                        "function": caller_name, "expr": expression,
+                    },
+                    "callee": "{}.{}.{}#line_{}".format(module_name, model.name, validator.name, validator.lineno),
+                    "callee_kind": "callback",
+                    "semantic_role": "callback",
+                    "target": target,
+                    "framework_dispatch": {
+                        "kind": "pydantic_field_validator", "model": model.name, "field": field_name,
+                    },
+                    "confidence": 0.9,
+                    "guards": [
+                        "the observed constructor call dispatches the registered Pydantic field validator",
+                        "the accepted runtime identity probe observed this callback on the configured source-to-sink stack",
+                    ],
+                    "guard_evidence": [
+                        {"condition": "constructor call is on the accepted runtime stack", "derived_from": "accepted_runtime_identity_probe",
+                         "evidence": {"file": source_rel, "line": int(call.lineno), "code": expression}},
+                        {"condition": "validator is registered for the declared model field", "derived_from": "pydantic_field_validator_registration",
+                         "evidence": {"file": target_rel, "line": int(validator.lineno), "code": ast.get_source_segment(target_path.read_text(encoding="utf-8"), validator) or validator.name}},
+                    ],
+                    "evidence": [
+                        "{}:{}: {}".format(source_rel, call.lineno, expression),
+                        "{}:{}: registered Pydantic validator {} for field {}".format(target_rel, validator.lineno, validator.name, field_name),
+                        "accepted runtime identity probe observed the callback and source identity at the configured sink",
+                    ],
+                    "contract": {
+                        "preconditions": ["the constructor and Pydantic field registration match the cited source"],
+                        "effects": [{"kind": "add_call_edge", "from": caller_name,
+                                     "to": "{}.{}.{}#line_{}".format(module_name, model.name, validator.name, validator.lineno),
+                                     "at": expression}],
+                        "must_not_apply_when": ["the runtime callback target or field registration differs"],
+                    },
+                }
+                binding = runtime_callback_binding_from_probe(edge, probe, dataset_root)
+                if binding is None:
+                    continue
+                edge["runtime_callback_binding"] = binding
+                edge["engine_callsite_expr"] = binding.get("engine_callsite_expr")
+                candidates.append(edge)
+
+    if not candidates:
+        return contract
+    edges = [dict(edge) for edge in (contract.get("candidate_edges") or []) if isinstance(edge, dict)]
+    for candidate in candidates:
+        candidate_target = candidate.get("target") or {}
+        boundary = candidate.get("boundary_callsite") or {}
+        existing = next((edge for edge in edges
+                         if isinstance(edge, dict)
+                         and isinstance(edge.get("boundary_callsite"), dict)
+                         and edge["boundary_callsite"].get("file") == boundary.get("file")
+                         and edge.get("semantic_role") == "callback"
+                         and isinstance(edge.get("framework_dispatch"), dict)
+                         and edge["framework_dispatch"].get("kind") == "pydantic_field_validator"
+                         and edge["boundary_callsite"].get("line") == boundary.get("line")
+                         and isinstance(edge.get("target"), dict)
+                         and edge["target"].get("file") == candidate_target.get("file")
+                         and edge["target"].get("line") == candidate_target.get("line")
+                         and edge["target"].get("function") == candidate_target.get("function")), None)
+        if existing is None:
+            edges.append(candidate)
+        else:
+            existing["runtime_callback_binding"] = candidate["runtime_callback_binding"]
+            existing["engine_callsite_expr"] = candidate["engine_callsite_expr"]
     result = dict(contract)
     result["candidate_edges"] = edges
     return result
+
 
 
 def _attach_poc_receiver_bindings(case: dict[str, Any], evidence_path: Path) -> None:
@@ -2479,6 +2787,411 @@ def _add_source_argument_ccec_edges(
     return contract
 
 
+def _add_static_path_missing_call_edges(
+    contract: dict[str, Any], evidence: dict[str, Any], *, dataset_dir: Path
+) -> dict[str, Any]:
+    """Add exact call edges when the static path and callgraph agree on a gap.
+
+    A taint path can contain a statically resolved argument-to-formal transfer
+    even though the observed callgraph omitted that exact callsite.  Preserve
+    such a boundary only when the path edge has unique resolution, the
+    call-boundary report marks the same source location as a missing graph
+    edge, the source AST has one matching call, and an explicit import resolves
+    its callable to one concrete class or function in the dataset.
+    """
+    dataset_dir = dataset_dir.resolve()
+    graph = evidence.get("static_dataflow_graph") or {}
+    boundaries = evidence.get("call_boundary_diagnostics", {}).get("boundaries") or []
+    scoped_functions = (
+        (evidence.get("local_structure_evidence") or {})
+        .get("scoped_function_evidence", {})
+        .get("functions") or []
+    )
+    existing_edges = [
+        edge for edge in (contract.get("candidate_edges") or []) if isinstance(edge, dict)
+    ]
+    existing_locations = set()
+    for edge in existing_edges:
+        boundary = edge.get("boundary_callsite") or {}
+        if isinstance(boundary, dict):
+            file_name, line = str(boundary.get("file") or ""), int(boundary.get("line") or 0)
+        else:
+            match = re.search(r"([^:\s]+\.py):(\d+)", str(boundary))
+            file_name, line = (match.group(1), int(match.group(2))) if match else ("", 0)
+        if file_name and line:
+            existing_locations.add((file_name.replace("\\", "/"), line))
+
+    additions: list[dict[str, Any]] = []
+    for path_edge in graph.get("path_edges") or []:
+        kind = str(path_edge.get("kind") or "")
+        if kind not in {
+            "keyword_argument_to_parameter", "mapping_key_keyword_to_parameter",
+            "call_argument_to_parameter", "mapping_key_argument_to_parameter",
+        }:
+            continue
+        if str(path_edge.get("resolution") or "") != "unique":
+            continue
+        path_evidence = path_edge.get("evidence") or {}
+        file_name = str(path_evidence.get("file") or "").replace("\\", "/")
+        try:
+            line = int(path_evidence.get("line") or 0)
+        except (TypeError, ValueError):
+            line = 0
+        if not file_name or line <= 0 or (file_name, line) in existing_locations:
+            continue
+        boundary = next((
+            item for item in boundaries
+            if str(item.get("file") or "").replace("\\", "/") == file_name
+            and int(item.get("line") or 0) == line
+            and item.get("status") == "missing_graph_edge"
+            and item.get("caller_graph_reachable_from_source") is True
+        ), None)
+        if boundary is None:
+            continue
+
+        source_path = (dataset_dir / file_name).resolve()
+        try:
+            source_path.relative_to(dataset_dir)
+            source_text = source_path.read_text(encoding="utf-8")
+            tree = ast.parse(source_text)
+        except (OSError, UnicodeError, SyntaxError, ValueError):
+            continue
+        expression = str(boundary.get("expr") or "").strip()
+        calls = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and int(node.lineno) == line
+            and (ast.get_source_segment(source_text, node) or ast_unparse(node)).strip() == expression
+        ]
+        if len(calls) != 1:
+            continue
+        call = calls[0]
+        engine_expression = _uast_call_expression_from_source(expression)
+        if not engine_expression:
+            continue
+        callee_name = str(path_edge.get("callee") or "")
+        if not callee_name or ast_unparse(call.func).split(".")[-1] != callee_name.split(".")[-1]:
+            continue
+
+        formal = str(path_edge.get("formal_parameter") or "")
+        argument_index = path_edge.get("argument_index")
+        source_access = ""
+        nodes = {str(item.get("id")): item for item in graph.get("nodes") or [] if item.get("id")}
+        from_node = nodes.get(str(path_edge.get("from") or ""), {})
+        source_access = str(from_node.get("access_path") or "")
+        if kind in {"keyword_argument_to_parameter", "mapping_key_keyword_to_parameter"}:
+            keyword = str(path_edge.get("keyword") or "")
+            matching_arguments = [item.value for item in call.keywords if item.arg == keyword]
+        else:
+            keyword = ""
+            matching_arguments = (
+                [call.args[argument_index]]
+                if isinstance(argument_index, int) and 0 <= argument_index < len(call.args)
+                else []
+            )
+        if len(matching_arguments) != 1:
+            continue
+        actual_names = {
+            node.id for node in ast.walk(matching_arguments[0]) if isinstance(node, ast.Name)
+        }
+        if source_access and source_access not in actual_names and source_access not in {
+            ast_unparse(matching_arguments[0]),
+        }:
+            continue
+
+        imported = _import_alias_map(source_path, dataset_dir)
+        if isinstance(call.func, ast.Name):
+            resolved_symbol = imported.get(call.func.id)
+        elif isinstance(call.func, ast.Attribute):
+            root = call.func
+            suffix: list[str] = []
+            while isinstance(root, ast.Attribute):
+                suffix.append(root.attr)
+                root = root.value
+            if isinstance(root, ast.Name):
+                imported_root = imported.get(root.id)
+                resolved_symbol = ".".join([imported_root, *reversed(suffix)]) if imported_root else None
+            else:
+                resolved_symbol = None
+        else:
+            resolved_symbol = None
+        if not resolved_symbol:
+            continue
+
+        target_candidates: list[dict[str, Any]] = []
+        for definition in scoped_functions:
+            if str(definition.get("definition_identity") or "") != resolved_symbol:
+                continue
+            if formal not in [str(arg) for arg in definition.get("args") or []]:
+                continue
+            target_candidates.append({
+                "kind": "function",
+                "file": str(definition.get("file") or ""),
+                "line": int(definition.get("line") or 0),
+                "function": str(definition.get("name") or ""),
+                "args": list(definition.get("args") or []),
+                "identity": str(definition.get("definition_identity") or ""),
+            })
+
+        # A class call is an exact constructor boundary.  Resolve its __init__
+        # from the same imported class and require the source-path formal to be
+        # an actual constructor parameter before materializing the class call.
+        if not target_candidates:
+            class_name = resolved_symbol.rsplit(".", 1)[-1]
+            class_matches = [
+                item for item in scoped_functions
+                if str(item.get("file") or "")
+                and str(item.get("owner_class") or "") == class_name
+                and str(item.get("name") or "") == "__init__"
+                and str(item.get("definition_identity") or "").startswith(resolved_symbol + ".")
+                and formal in [str(arg) for arg in item.get("args") or []]
+            ]
+            symbol_parts = resolved_symbol.split(".")
+            class_path = dataset_dir / Path(*symbol_parts[:-1]).with_suffix(".py")
+            class_rel = class_path.relative_to(dataset_dir).as_posix() if class_path.is_file() else ""
+            if class_rel:
+                class_tree = ast.parse(class_path.read_text(encoding="utf-8"))
+                classes = [node for node in ast.walk(class_tree)
+                           if isinstance(node, ast.ClassDef) and node.name == class_name]
+                if len(classes) == 1 and len(class_matches) == 1:
+                    target_candidates.append({
+                        "kind": "constructor",
+                        "file": str(class_matches[0].get("file") or class_rel),
+                        "line": int(class_matches[0].get("line") or 0),
+                        "function": "__init__",
+                        "args": list(class_matches[0].get("args") or []),
+                        "identity": str(class_matches[0].get("definition_identity") or ""),
+                        "class_identity": resolved_symbol,
+                        "constructor_file": str(class_matches[0].get("file") or ""),
+                        "constructor_line": int(class_matches[0].get("line") or 0),
+                        "constructor_function": "__init__",
+                        "constructor_identity": str(class_matches[0].get("definition_identity") or ""),
+                        "constructor_args": list(class_matches[0].get("args") or []),
+                    })
+        if len(target_candidates) != 1:
+            continue
+        target = target_candidates[0]
+        caller_name = str(boundary.get("function") or "").rsplit(".", 1)[-1]
+        boundary_identity = "{}:{}:{}:{}".format(file_name, line, caller_name, engine_expression)
+        materialized_callee = str(target.get("identity") or callee_name)
+        if target.get("line"):
+            materialized_callee += "#line_{}".format(target["line"])
+        edge_id = "static-path-call-{}-{}".format(
+            line, re.sub(r"[^A-Za-z0-9_-]+", "-", callee_name).strip("-") or "call"
+        )
+        additions.append({
+            "edge_id": edge_id,
+            "caller": caller_name,
+            "callsite": expression,
+            "boundary_callsite": boundary_identity,
+            "source_callsite_expr": expression,
+            "engine_callsite_expr": engine_expression,
+            "callee": materialized_callee,
+            "callee_kind": "real_function",
+            "target": {
+                "file": target["file"], "line": target["line"],
+                "function": target["function"], "args": target["args"],
+            },
+            "confidence": 0.9,
+            "guards": [
+                "the source-to-sink static path uniquely binds this call argument to the concrete target formal",
+                "the observed source-rooted callgraph marks this exact callsite as missing",
+            ],
+            "guard_evidence": [{
+                "condition": "the exact missing callsite resolves to the imported target and source-path formal",
+                "derived_from": "static_path_unique_binding_and_missing_callgraph_boundary",
+                "evidence": {
+                    "file": file_name, "line": line, "code": expression,
+                    "callee": callee_name, "formal_parameter": formal,
+                    "keyword": keyword or None, "argument_index": argument_index,
+                    "resolution": path_edge.get("resolution"),
+                    "resolved_target": target.get("class_identity") or target.get("identity"),
+                    "constructor_target": target.get("constructor_identity"),
+                },
+            }],
+            "evidence": [
+                "source-to-sink static path edge {} uniquely binds {} to {} at {}:{}".format(
+                    path_edge.get("edge_id"), keyword or "argument {}".format(argument_index), formal, file_name, line
+                ),
+                "call-boundary diagnostics mark the exact source-reachable callsite missing",
+                "the imported callable resolves to {}".format(target.get("class_identity") or target.get("identity")),
+            ],
+            "contract": {
+                "preconditions": [
+                    "the exact source callsite, import binding, and formal parameter continue to match the cited AST"
+                ],
+                "effects": [{"kind": "add_call_edge", "from": caller_name, "to": materialized_callee, "at": expression}],
+                "must_not_apply_when": [
+                    "the callsite or import target is ambiguous",
+                    "the static path does not uniquely bind the cited argument to the target formal",
+                ],
+            },
+            "ccec_location_source": "static_path_missing_callgraph_boundary",
+        })
+        existing_locations.add((file_name, line))
+
+    if not additions:
+        return contract
+    result = dict(contract)
+    result["candidate_edges"] = existing_edges + additions
+    result["static_path_missing_call_edge_ids"] = [edge["edge_id"] for edge in additions]
+    return result
+
+
+def _add_sink_executor_callback_ccec_edges(
+    contract: dict[str, Any], evidence: dict[str, Any], *, dataset_dir: Path
+) -> dict[str, Any]:
+    """Materialize a same-class executor callback that owns the static sink.
+
+    The sink endpoint must already be present in a complete static dataflow
+    path. The generated edge is limited to an exact ``self.method`` callback
+    passed to ``run_in_executor`` from a method on the same class, with one
+    concrete target definition in the dataset.
+    """
+    graph = evidence.get("static_dataflow_graph") or {}
+    if graph.get("path_found") is not True:
+        return contract
+    sink_node_id = str(graph.get("sink_node") or "")
+    sink_node = next((
+        item for item in graph.get("nodes") or []
+        if str(item.get("id") or "") == sink_node_id and item.get("kind") == "sink"
+    ), None)
+    sink = evidence.get("sink") or {}
+    relative_file = str((sink_node or {}).get("file") or sink.get("file") or "").replace("\\", "/")
+    sink_line = int(sink.get("line") or 0)
+    target_name = str((sink_node or {}).get("function") or "")
+    target_owner_name = str((sink_node or {}).get("owner_class") or "")
+    if not relative_file or not sink_line or not target_name or not target_owner_name:
+        return contract
+    try:
+        target_path = (dataset_dir / relative_file).resolve()
+        target_path.relative_to(dataset_dir.resolve())
+        source_text = target_path.read_text(encoding="utf-8")
+        tree = ast.parse(source_text)
+    except (OSError, UnicodeError, SyntaxError, ValueError):
+        return contract
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    target_definitions = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name != target_name:
+            continue
+        if not (int(node.lineno) <= sink_line <= int(getattr(node, "end_lineno", node.lineno))):
+            continue
+        owner = parents.get(node)
+        while owner is not None and not isinstance(owner, ast.ClassDef):
+            owner = parents.get(owner)
+        if owner is not None and owner.name == target_owner_name:
+            target_definitions.append(node)
+    if len(target_definitions) != 1:
+        return contract
+    target_definition = target_definitions[0]
+    target_args = [arg.arg for arg in [
+        *target_definition.args.posonlyargs,
+        *target_definition.args.args,
+        *target_definition.args.kwonlyargs,
+    ]]
+    target_args += [arg.arg for arg in (target_definition.args.vararg, target_definition.args.kwarg) if arg]
+    matches = []
+    for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
+        if (not isinstance(call.func, ast.Attribute) or call.func.attr != "run_in_executor"
+                or len(call.args) < 2):
+            continue
+        callback = call.args[1]
+        if (not isinstance(callback, ast.Attribute) or callback.attr != target_name
+                or not isinstance(callback.value, ast.Name) or callback.value.id != "self"):
+            continue
+        caller_function = parents.get(call)
+        while caller_function is not None and not isinstance(
+            caller_function, (ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            caller_function = parents.get(caller_function)
+        caller_owner = caller_function
+        while caller_owner is not None and not isinstance(caller_owner, ast.ClassDef):
+            caller_owner = parents.get(caller_owner)
+        if caller_function is None or caller_owner is None or caller_owner.name != target_owner_name:
+            continue
+        expression = (ast.get_source_segment(source_text, call) or ast_unparse(call)).strip()
+        matches.append((call, caller_function, caller_owner, expression))
+    if len(matches) != 1:
+        return contract
+    call, caller_function, caller_owner, expression = matches[0]
+    existing = [edge for edge in contract.get("candidate_edges") or [] if isinstance(edge, dict)]
+    for edge in existing:
+        boundary = edge.get("boundary_callsite") or edge.get("callsite") or ""
+        match = re.search(r"([^:\s]+\.py):(\d+)", str(boundary))
+        if match and match.group(1).replace("\\", "/") == relative_file and int(match.group(2)) == int(call.lineno):
+            return contract
+
+    module_name = ".".join(Path(relative_file).with_suffix("").parts)
+    caller = "{}.{}.{}".format(module_name, caller_owner.name, caller_function.name)
+    callee = "{}.{}.{}#line_{}".format(
+        module_name, target_owner_name, target_name, int(target_definition.lineno)
+    )
+    boundary = "{}:{}:{}:{}".format(relative_file, int(call.lineno), caller, expression)
+    edge_id = "sink-executor-callback-{}-{}".format(
+        int(call.lineno), re.sub(r"[^A-Za-z0-9_-]+", "-", target_name).strip("-") or "callback"
+    )
+    additions = [{
+        "edge_id": edge_id,
+        "caller": caller,
+        "callsite": "{}:{}".format(relative_file, int(call.lineno)),
+        "boundary_callsite": boundary,
+        "callee": callee,
+        "callee_kind": "callback",
+        "semantic_role": "callback",
+        "argument_index": 1,
+        "target": {
+            "file": relative_file,
+            "line": int(target_definition.lineno),
+            "function": target_name,
+            "args": target_args,
+        },
+        "confidence": 0.9,
+        "guards": [
+            "the exact run_in_executor call passes self.{} as its bound callback".format(target_name),
+            "the callback definition and caller method belong to the same concrete class",
+            "the callback target is the method containing the configured static sink",
+        ],
+        "guard_evidence": [{
+            "condition": "the executor receives the exact sink-owning bound method",
+            "derived_from": "static_sink_endpoint_and_same_class_executor_callback",
+            "evidence": {
+                "file": relative_file,
+                "line": int(call.lineno),
+                "code": expression,
+                "callback": ast_unparse(call.args[1]),
+                "target_file": relative_file,
+                "target_line": int(target_definition.lineno),
+                "target_function": target_name,
+                "owner_class": target_owner_name,
+            },
+        }],
+        "evidence": [
+            "the static source-to-sink dataflow graph reaches the configured sink in {}.{}".format(
+                target_owner_name, target_name
+            ),
+            "the exact callsite passes the bound method as run_in_executor callback argument 1",
+            "the unique target definition is in the same class as the caller method",
+        ],
+        "contract": {
+            "preconditions": [
+                "the observed call remains a run_in_executor call passing self.{} at argument 1".format(target_name),
+                "the sink-owning target remains the unique method definition at the cited file and line",
+            ],
+            "effects": [{"kind": "add_call_edge", "from": caller, "to": callee, "at": expression}],
+            "must_not_apply_when": [
+                "the callback expression or target definition is ambiguous",
+                "the target method does not own the configured sink",
+            ],
+        },
+        "ccec_location_source": "static_sink_endpoint_bound_executor_callback",
+    }]
+    result = dict(contract)
+    result["candidate_edges"] = existing + additions
+    result["sink_executor_callback_edge_ids"] = [edge["edge_id"] for edge in additions]
+    return adapt_ccec_callback_targets(result, dataset_dir)
+
+
 def _llm_generate_ccec(
     *,
     case: dict[str, Any],
@@ -2510,6 +3223,72 @@ def _llm_generate_ccec(
         }
     write_llm_artifacts(out_path, response, raw_text)
     return response
+
+
+def _same_class_executor_callback_target(
+    dataset_dir: Path, boundary: dict[str, Any], target: dict[str, Any]
+) -> bool:
+    """Verify an exact bound-method callback passed to an executor call.
+
+    This is deliberately limited to a same-file ``self.method`` binding whose
+    caller and unique target definition share one concrete class owner. It
+    does not resolve arbitrary callback tables, factories, or cross-module
+    receiver types.
+    """
+    filename = str(boundary.get("file") or "")
+    expression = str(boundary.get("expr") or "").strip()
+    callback_symbol = str(boundary.get("callback_symbol") or "").strip()
+    try:
+        line = int(boundary.get("line") or 0)
+        source_path = (dataset_dir / filename).resolve()
+        target_path = (dataset_dir / str(target.get("file") or "")).resolve()
+        source_path.relative_to(dataset_dir.resolve())
+        target_path.relative_to(dataset_dir.resolve())
+        if source_path != target_path or not line or not expression or not callback_symbol:
+            return False
+        source_text = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source_text)
+        expected = ast.dump(ast.parse(expression, mode="eval").body)
+        calls = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and int(node.lineno) == line and ast.dump(node) == expected
+        ]
+        if len(calls) != 1:
+            return False
+        call = calls[0]
+        if (not isinstance(call.func, ast.Attribute) or call.func.attr != "run_in_executor"
+                or len(call.args) < 2):
+            return False
+        callback = call.args[1]
+        if (not isinstance(callback, ast.Attribute) or not isinstance(callback.value, ast.Name)
+                or callback.value.id != "self" or ast_unparse(callback) != callback_symbol):
+            return False
+        parents = {
+            child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)
+        }
+        caller_function = parents.get(call)
+        while caller_function is not None and not isinstance(
+            caller_function, (ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            caller_function = parents.get(caller_function)
+        caller_owner = caller_function
+        while caller_owner is not None and not isinstance(caller_owner, ast.ClassDef):
+            caller_owner = parents.get(caller_owner)
+        target_line = int(target.get("line") or 0)
+        target_name = str(target.get("function") or "").rsplit(".", 1)[-1]
+        target_functions = [
+            node for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and int(node.lineno) == target_line and node.name == target_name
+        ]
+        if len(target_functions) != 1 or target_name != callback.attr or caller_owner is None:
+            return False
+        target_owner = parents.get(target_functions[0])
+        while target_owner is not None and not isinstance(target_owner, ast.ClassDef):
+            target_owner = parents.get(target_owner)
+        return target_owner is not None and target_owner.name == caller_owner.name
+    except (OSError, UnicodeError, SyntaxError, ValueError, TypeError):
+        return False
 
 
 def _normalize_materialized_ccec_targets(
@@ -2688,21 +3467,122 @@ def _normalize_materialized_ccec_targets(
                     if receiver_leaf:
                         receiver_parts.add(receiver_leaf.group(1))
                     boundary_stem = Path(boundary_file).stem
+                    verified_executor_targets = set()
+                    for callback_candidate in candidates:
+                        callback_boundary = callback_candidate.get("boundary_callsite") or {}
+                        if (
+                            str(callback_boundary.get("file") or "") != boundary_file
+                            or int(callback_boundary.get("line") or 0) != boundary_line
+                            or callback_candidate.get("kind") != "callgraph_explicit_callback_to_source_definition"
+                        ):
+                            continue
+                        for callback_edge in callback_candidate.get("suggested_materialized_edges") or []:
+                            callback_target = callback_edge.get("target") or {}
+                            if _same_class_executor_callback_target(dataset_dir, callback_boundary, callback_target):
+                                verified_executor_targets.add((
+                                    str(callback_target.get("file") or ""),
+                                    int(callback_target.get("line") or 0),
+                                    str(callback_target.get("function") or "").rsplit(".", 1)[-1],
+                                ))
                     imported_target = ""
+                    imported_call_target = ""
+                    direct_callee_name = ""
+                    source_call_tree = None
                     source_call_file = _source_file(boundary_file)
                     if source_call_file:
                         aliases = _import_alias_map(source_call_file, dataset_dir)
                         try:
                             source_tree = ast.parse(source_call_file.read_text(encoding="utf-8", errors="ignore"))
+                            source_call_tree = source_tree
                             line_number = int(boundary_line)
+                            expected_call = ast.parse(expression.strip(), mode="eval").body if expression.strip() else None
                             matching_calls = [
                                 node for node in ast.walk(source_tree)
-                                if isinstance(node, ast.Call) and node.lineno == line_number
+                                if isinstance(node, ast.Call)
+                                and node.lineno == line_number
+                                and (expected_call is None or ast.dump(node) == ast.dump(expected_call))
                             ]
+                            if len(matching_calls) == 1:
+                                imported_call_target = call_identity(
+                                    source_tree,
+                                    matching_calls[0],
+                                    str(source_call_file.resolve().relative_to(dataset_dir.resolve())),
+                                ) or ""
+                                if isinstance(matching_calls[0].func, ast.Name):
+                                    direct_callee_name = matching_calls[0].func.id
                             if matching_calls and isinstance(matching_calls[0].func, ast.Name):
                                 imported_target = aliases.get(matching_calls[0].func.id, "")
                         except (OSError, SyntaxError, ValueError):
                             imported_target = ""
+                            imported_call_target = ""
+                            direct_callee_name = ""
+                            source_call_tree = None
+
+                    def same_file_direct_target(target_item: dict[str, Any]) -> bool:
+                        target_file = str(target_item.get("file") or "").replace("\\", "/")
+                        target_name = str(target_item.get("function") or "").rsplit(".", 1)[-1]
+                        target_line = int(target_item.get("line") or 0)
+                        if (
+                            not source_call_tree
+                            or target_file != boundary_file
+                            or not direct_callee_name
+                            or direct_callee_name != target_name
+                            or not target_line
+                        ):
+                            return False
+                        module_definitions = [
+                            node for node in source_call_tree.body
+                            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                            and node.name == target_name
+                        ]
+                        if len(module_definitions) != 1 or int(module_definitions[0].lineno) != target_line:
+                            return False
+                        # A module assignment/import or a local binding can
+                        # shadow an otherwise matching function name. Keep the
+                        # direct-call shortcut limited to an unshadowed unique
+                        # module-level definition.
+                        for statement in source_call_tree.body:
+                            if statement is module_definitions[0]:
+                                continue
+                            if isinstance(statement, ast.Import):
+                                if any((alias.asname or alias.name.split(".")[0]) == target_name for alias in statement.names):
+                                    return False
+                            elif isinstance(statement, ast.ImportFrom):
+                                if any((alias.asname or alias.name) == target_name for alias in statement.names):
+                                    return False
+                            elif isinstance(statement, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+                                if any(
+                                    isinstance(node, ast.Name) and node.id == target_name and isinstance(node.ctx, ast.Store)
+                                    for node in ast.walk(statement)
+                                ):
+                                    return False
+                        parents = {
+                            child: parent for parent in ast.walk(source_call_tree)
+                            for child in ast.iter_child_nodes(parent)
+                        }
+                        owner = parents.get(next((
+                            node for node in ast.walk(source_call_tree)
+                            if isinstance(node, ast.Call)
+                            and node.lineno == int(boundary_line)
+                            and ast.dump(node) == ast.dump(ast.parse(expression.strip(), mode="eval").body)
+                        ), None))
+                        while owner is not None and not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            owner = parents.get(owner)
+                        if owner is not None:
+                            if any(arg.arg == target_name for arg in [
+                                *owner.args.posonlyargs, *owner.args.args, *owner.args.kwonlyargs,
+                                *([owner.args.vararg] if owner.args.vararg else []),
+                                *([owner.args.kwarg] if owner.args.kwarg else []),
+                            ]):
+                                return False
+                            if any(
+                                isinstance(node, ast.Name)
+                                and node.id == target_name
+                                and isinstance(node.ctx, ast.Store)
+                                for node in ast.walk(owner)
+                            ):
+                                return False
+                        return True
 
                     def target_score(item: dict[str, Any]) -> int:
                         target_item = item.get("target") or {}
@@ -2712,8 +3592,28 @@ def _normalize_materialized_ccec_targets(
                         target_relative = str(target_file).replace("\\", "/")
                         target_module = target_relative[:-3].replace("/", ".") if target_relative.endswith(".py") else target_relative.replace("/", ".")
                         target_identity = f"{target_module}.{target_item.get('function') or ''}".rstrip(".")
-                        if imported_target and (imported_target == target_identity or imported_target.endswith(f".{target_identity}")):
+                        callback_key = (
+                            target_file,
+                            int(target_item.get("line") or 0),
+                            str(target_item.get("function") or "").rsplit(".", 1)[-1],
+                        )
+                        imported_identities = {value for value in (imported_target, imported_call_target) if value}
+                        if imported_target and method:
+                            imported_identities.add(imported_target + "." + method)
+                        if callback_key in verified_executor_targets:
                             score += 100
+                        if any(
+                            imported_identity_matches_definition(
+                                value,
+                                target_relative,
+                                str(target_item.get("function") or ""),
+                                str(dataset_dir),
+                            )
+                            for value in imported_identities
+                        ):
+                            score += 100
+                        if same_file_direct_target(target_item):
+                            score += 8
                         if (target_file, int(target_item.get("line") or 0)) in direct_targets:
                             score += 8
                         if target_stem in receiver_parts:
@@ -2732,7 +3632,14 @@ def _normalize_materialized_ccec_targets(
                         and str((item.get("callsite") or {}).get("file") or "") == boundary_file
                         and int((item.get("callsite") or {}).get("line") or 0) == boundary_line
                     }
-                    receiver_type_constrained = False
+                    receiver_type_constrained = any(
+                        (
+                            str((item.get("target") or {}).get("file") or ""),
+                            int((item.get("target") or {}).get("line") or 0),
+                            str((item.get("target") or {}).get("function") or "").rsplit(".", 1)[-1],
+                        ) in verified_executor_targets
+                        for item in ranked
+                    )
                     if factory_targets:
                         def target_owner(item: dict[str, Any]) -> str | None:
                             target_item = item.get("target") or {}
@@ -2776,9 +3683,21 @@ def _normalize_materialized_ccec_targets(
                         edge["_drop_from_contract"] = True
                         break
                     chosen = ranked[0]
-                    concrete = chosen.get("target") or {}
+                    concrete = dict(chosen.get("target") or {})
+                    existing_target = edge.get("target") if isinstance(edge.get("target"), dict) else {}
+                    concrete_args = concrete.get("args")
+                    existing_args = existing_target.get("args")
+                    if isinstance(existing_args, list) and existing_args and (
+                        not isinstance(concrete_args, list)
+                        or not concrete_args
+                        or (
+                            len(concrete_args) < len(existing_args)
+                            and existing_args[:len(concrete_args)] == concrete_args
+                        )
+                    ):
+                        concrete["args"] = existing_args
                     if concrete.get("file") and int(concrete.get("line") or 0) > 0:
-                        observed_function = str(observed.get("function") or "")
+                        observed_function = str(observed.get("function") or "").rsplit(".", 1)[-1]
                         if not re.fullmatch(r"[A-Za-z_]\w*", observed_function):
                             observed_function = "call"
                         observed_expr = str(observed.get("expr") or chosen.get("at") or "")
@@ -3168,6 +4087,13 @@ def _ensure_ctpc_from_static_candidates(
         if kind not in supported or not _static_candidate_matches_kind(candidate):
             continue
         if kind == "method_argument_propagation":
+            # The fallback's pattern is positional.  Reusing its positional
+            # index for a keyword call silently points at a different formal
+            # (for example, argument 0 of a constructor instead of
+            # ``file_name=...``).  A reviewed CTPC may describe the keyword
+            # boundary explicitly; the blind fallback must not invent one.
+            if candidate.get("keyword"):
+                continue
             from_names = set(re.findall(r"[A-Za-z_]\w*", str(candidate.get("from") or "")))
             if not source_names.intersection(from_names):
                 continue
@@ -3616,10 +4542,7 @@ def _ccec_materialized(run: dict[str, Any] | None) -> bool:
     if not run:
         return False
     ccec = (run.get("contract_consumption") or {}).get("ccec") or {}
-    return (
-        int(ccec.get("materializedMatched", 0) or 0) > 0
-        or ccec.get("status") == "materialized_call_edge_consumed"
-    )
+    return int(ccec.get("materializedMatched", 0) or 0) > 0
 
 
 def _runtime_requires_ctpc(
@@ -3650,6 +4573,60 @@ def _runtime_proves_post_ccec_path(
         and features.get("source_hit") is True
         and features.get("sink_hit") is True
         and features.get("call_context_reachable") is True
+    )
+
+
+def _static_poc_ctpc_admissible(
+    inference_case: dict[str, Any],
+    evidence_path: Path | None,
+    post_ccec_run: dict[str, Any] | None,
+    ccec_review: dict[str, Any] | None,
+) -> bool:
+    """Admit CTPC when a checked-in PoC statically proves the lifecycle dispatch.
+
+    The PoC bridge is usable only when it was independently recognized from
+    source AST, appears in YASA's actual run configuration, and joins a
+    reviewed, reliably consumed CCEC edge plus a post-CCEC sink observation.
+    """
+    driver = (inference_case.get("analysis_scope") or {}).get("static_poc_lifecycle_driver") or {}
+    entrypoint = driver.get("entrypoint") or {}
+    if (
+        driver.get("status") != "accepted_static_driver"
+        or driver.get("runtime_execution_claimed") is not False
+        or not entrypoint.get("file")
+        or not entrypoint.get("function")
+        or (ccec_review or {}).get("status") != "accepted"
+        or not _static_dataflow_path_proven(evidence_path)
+        or not post_ccec_run
+    ):
+        return False
+    consumption = ((post_ccec_run.get("contract_consumption") or {}).get("ccec") or {})
+    if not (
+        consumption.get("applicationReliable") is True
+        and int(consumption.get("verifiedMaterializedEdgeCount", 0) or 0) > 0
+        and consumption.get("postCcecSinkReached") is True
+    ):
+        return False
+    summary_path = _summary_from_run(post_ccec_run)
+    if summary_path is None:
+        return False
+    summary = load_json(summary_path)
+    configured = [
+        item
+        for rule in (summary.get("ruleConfig") or [])
+        for item in (rule.get("entrypoints") or [])
+        if isinstance(item, dict)
+    ]
+    expected_file = "/" + str(entrypoint["file"]).lstrip("/")
+    if not any(
+        str(item.get("filePath") or "").replace("\\", "/") == expected_file
+        and str(item.get("functionName") or "") == str(entrypoint["function"])
+        for item in configured
+    ):
+        return False
+    return bool(
+        int(summary.get("markedSourceCount", 0) or 0) > 0
+        and int(summary.get("matchedSinkCount", 0) or 0) > 0
     )
 
 
@@ -3781,6 +4758,13 @@ def _runtime_source_assignment_ctpc_edge(
     if not isinstance(probe, dict) or probe.get("accepted") is not True or probe.get("status") != "accepted":
         return None
     source = probe.get("source") if isinstance(probe.get("source"), dict) else {}
+    sink = probe.get("sink") if isinstance(probe.get("sink"), dict) else {}
+    try:
+        sink_invocation_count = int(sink.get("invocation_count") or 0)
+    except (TypeError, ValueError):
+        return None
+    if sink.get("source_identity_at_argument") is not True or sink_invocation_count <= 0:
+        return None
     if (
         source.get("kind") != "assignment_call"
         or source.get("assignment_observed") is not True
@@ -3937,11 +4921,49 @@ def _runtime_probe_ccec_admissible(
     evidence_gate: dict[str, Any],
     diagnosis_report: dict[str, Any],
 ) -> bool:
-    """Route an explicitly configured runtime witness through CCEC when static routing defers."""
+    """Route explicit runtime witnesses through CCEC when static routing defers."""
     invocation = inference_case.get("runtime_probe_invocation") or {}
+    if not isinstance(invocation, dict):
+        return False
     diagnosis = diagnosis_report.get("diagnosis") or {}
     features = diagnosis.get("evidence_features") or {}
     baseline = evidence_gate.get("baseline_status") or {}
+    expected_sink = inference_case.get("sink") or {}
+    sink_backward = evidence_gate.get("sink_backward_dependency") or {}
+    sink_anchors = sink_backward.get("observations") or []
+
+    def normalized_file(value: Any) -> str:
+        return str(value or "").replace(chr(92), "/")
+
+    exact_sink_anchor = False
+    try:
+        expected_line = int(expected_sink.get("line") or 0)
+    except (TypeError, ValueError):
+        expected_line = 0
+    for anchor in sink_anchors:
+        if not isinstance(anchor, dict) or anchor.get("kind") != "sink_callsite_anchor":
+            continue
+        try:
+            anchor_line = int(anchor.get("line") or 0)
+        except (TypeError, ValueError):
+            continue
+        if (
+            normalized_file(anchor.get("file")) == normalized_file(expected_sink.get("file"))
+            and anchor_line == expected_line
+            and str(anchor.get("callee") or "") == str(expected_sink.get("callee") or "")
+            and str(anchor.get("argument") or "") == str(expected_sink.get("argument") or "")
+        ):
+            exact_sink_anchor = True
+            break
+
+    baseline_sink_observed = baseline.get("sink_hit") is True and features.get("sink_hit") is True
+    baseline_sink_missed_but_anchored = (
+        baseline.get("sink_hit") is False
+        and features.get("sink_hit") is False
+        and invocation.get("stop_at_sink") is True
+        and sink_backward.get("available") is True
+        and exact_sink_anchor
+    )
     return bool(
         enabled
         and isinstance(invocation, dict)
@@ -3952,15 +4974,12 @@ def _runtime_probe_ccec_admissible(
         and diagnosis.get("next_step") == "defer"
         and diagnosis.get("predicted_gap_type") == "connectivity_gap"
         and baseline.get("source_hit") is True
-        and baseline.get("sink_hit") is True
-        and features.get("source_hit") is True
-        and features.get("sink_hit") is True
+        and (baseline_sink_observed or baseline_sink_missed_but_anchored)
         and features.get("explicit_corridor_open") is True
         and features.get("complete_taint_path_found") is False
         and features.get("static_dataflow_path_proven") is False
         and features.get("callgraph_path_proven") is False
     )
-
 
 def _run_runtime_probe_for_case(
     *, case_path: Path, inference_case: dict[str, Any], summary_path: Path | None,
@@ -4023,6 +5042,1127 @@ def _run_runtime_probe_for_case(
         invocation=invocation,
         python_executable=invocation.get("python_executable"),
     )
+
+
+def _composed_static_route_with_ccec(
+    graph: dict[str, Any] | None,
+    dataset_dir: Path,
+    ccec_contract: dict[str, Any] | None,
+    ccec_consumption: dict[str, Any] | None,
+    ccec_review: dict[str, Any] | None,
+    ctpc_contract: dict[str, Any] | None,
+    runtime_probe: dict[str, Any] | None = None,
+    ctpc_review: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Join exact, consumed CCEC dispatches to the AST dataflow graph.
+
+    This is used when ordinary call-target resolution leaves a hole at a
+    dynamic dispatch such as ``str(value)``.  Every added edge must map the
+    exact call AST to a unique target formal, have an exact materializer
+    observation, and belong to the resulting source-to-sink path.  CTPC edges
+    are then checked against that path by source location and transfer kind.
+    """
+    if ctpc_contract is not None and runtime_probe is not None:
+        return _composed_ctpc_route_with_runtime_ccec(
+            graph,
+            dataset_dir,
+            ccec_contract,
+            ccec_consumption,
+            ccec_review,
+            ctpc_contract,
+            runtime_probe,
+            ctpc_review,
+        )
+    result: dict[str, Any] = {
+        "schema_version": "lapis.composed_static_route.v1",
+        "accepted": False,
+        "path_found": False,
+        "ctpc_edges_mapped": 0,
+        "ctpc_missing": [],
+        "ccec_dispatch_edge_ids": [],
+        "path_edges": [],
+        "trace_required_path_edges": [],
+        "reason": "required graph, contract, or accepted CCEC review is missing",
+    }
+    if not graph or (ccec_review or {}).get("status") != "accepted":
+        return result
+    if (ccec_consumption or {}).get("applicationReliable") is not True:
+        result["reason"] = "YASA did not reliably consume CCEC edges"
+        return result
+    try:
+        verified_count = int((ccec_consumption or {}).get("verifiedMaterializedEdgeCount", 0) or 0)
+    except (TypeError, ValueError):
+        verified_count = 0
+    candidates = {
+        str(item.get("edge_id") or ""): item
+        for item in ((ccec_contract or {}).get("candidate_edges") or [])
+        if item.get("edge_id")
+    }
+    observations = ((ccec_consumption or {}).get("applicationObservations") or {}).get("per_edge_application") or []
+    observed_by_id: dict[str, dict[str, Any]] = {}
+    for item in observations:
+        item_id = str(item.get("edge_id") or "")
+        if not item_id:
+            continue
+        try:
+            match_count = int(item.get("match_record_count", 0) or 0)
+        except (TypeError, ValueError):
+            match_count = 0
+        exact_records = [record for record in (item.get("records") or [])
+                         if record.get("callsite_check") == "exact"]
+        if item.get("application_status") == "observed" and match_count > 0 and exact_records:
+            observed_by_id[item_id] = item
+    if verified_count <= 0 or verified_count != len(observed_by_id):
+        result["reason"] = "verified CCEC count does not match per-edge observations"
+        return result
+
+    nodes = {str(item.get("id") or ""): dict(item) for item in (graph.get("nodes") or [])}
+    edges = [dict(item) for item in (graph.get("candidate_edges") or [])]
+    root = dataset_dir.resolve()
+
+    def local_file(raw: str) -> tuple[Path, str] | None:
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        try:
+            resolved = candidate.resolve()
+            relative = resolved.relative_to(root).as_posix()
+        except (OSError, ValueError):
+            return None
+        return (resolved, relative) if resolved.is_file() else None
+
+    def function_scope(tree: ast.AST, line: int, expected_name: str | None = None) -> tuple[str, str, ast.AST] | None:
+        parents: dict[ast.AST, ast.AST] = {}
+        for parent in ast.walk(tree):
+            for child in ast.iter_child_nodes(parent):
+                parents[child] = parent
+        matches = [
+            item for item in ast.walk(tree)
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and int(getattr(item, "lineno", 0) or 0) <= line <= int(getattr(item, "end_lineno", 0) or getattr(item, "lineno", 0) or 0)
+            and (expected_name is None or item.name == expected_name)
+        ]
+        if not matches:
+            return None
+        selected = min(matches, key=lambda item: int(getattr(item, "end_lineno", item.lineno)) - item.lineno)
+        owner = ""
+        parent = parents.get(selected)
+        while parent is not None:
+            if isinstance(parent, ast.ClassDef):
+                owner = parent.name
+                break
+            parent = parents.get(parent)
+        return selected.name, owner, selected
+
+    def segment(source: str, node: ast.AST) -> str:
+        return str(ast.get_source_segment(source, node) or "").strip()
+
+    special_methods = {
+        "str": "__str__", "repr": "__repr__", "iter": "__iter__",
+        "next": "__next__", "len": "__len__", "bool": "__bool__",
+        "bytes": "__bytes__", "int": "__int__", "float": "__float__",
+    }
+    dispatch_ids: list[str] = []
+    for edge_id, observation in observed_by_id.items():
+        candidate = candidates.get(edge_id)
+        records = observation.get("records") or []
+        exact_records = [item for item in records if item.get("callsite_check") == "exact"]
+        if (
+            candidate is None
+            or observation.get("application_status") != "observed"
+            or int(observation.get("match_record_count", 0) or 0) <= 0
+            or not exact_records
+        ):
+            result["reason"] = "a consumed CCEC edge lacks an exact materializer observation"
+            return result
+        target = candidate.get("target") or {}
+        caller_info = local_file(str(exact_records[0].get("file") or ""))
+        target_info = local_file(str(target.get("file") or ""))
+        try:
+            call_line = int(exact_records[0].get("line") or 0)
+            target_line = int(target.get("line") or 0)
+        except (TypeError, ValueError):
+            call_line = target_line = 0
+        if caller_info is None or target_info is None or call_line <= 0 or target_line <= 0:
+            result["reason"] = "a CCEC callsite or target is outside the dataset or lacks a source line"
+            return result
+        caller_path, caller_file = caller_info
+        target_path, target_file = target_info
+        try:
+            caller_source = caller_path.read_text(encoding="utf-8")
+            target_source = target_path.read_text(encoding="utf-8")
+            caller_tree = ast.parse(caller_source)
+            target_tree = ast.parse(target_source)
+        except (OSError, UnicodeError, SyntaxError):
+            result["reason"] = "a CCEC source file could not be parsed"
+            return result
+        declared_boundary = str(candidate.get("boundary_callsite") or "").strip()
+        boundary_parts = declared_boundary.split(":", 3)
+        if len(boundary_parts) != 4 or not boundary_parts[1].isdigit() or not boundary_parts[3].strip():
+            result["reason"] = "reviewed CCEC boundary lacks a canonical source location and expression"
+            return result
+        declared_file = local_file(boundary_parts[0])
+        if (
+            declared_file is None
+            or declared_file[1] != caller_file
+            or int(boundary_parts[1]) != call_line
+        ):
+            result["reason"] = "exact materializer observation does not match the reviewed CCEC source location"
+            return result
+        # YASA may serialize Python call syntax in its own expression format
+        # (for example ``**kwargs`` or multiline keyword arguments). The
+        # reviewed boundary is checked against the original AST below; the
+        # engine's exact materializer flag and file/line bind that AST call to
+        # the consumed edge.
+        boundary = boundary_parts[3].strip()
+        calls = [
+            item for item in ast.walk(caller_tree)
+            if isinstance(item, ast.Call) and int(getattr(item, "lineno", 0) or 0) == call_line
+            and segment(caller_source, item) == boundary
+        ]
+        caller_scope = function_scope(caller_tree, call_line)
+        target_name = str(target.get("function") or "")
+        target_scope = function_scope(target_tree, target_line, target_name)
+        if len(calls) != 1 or caller_scope is None or target_scope is None:
+            result["reason"] = "a CCEC callsite or target definition is not unique in source"
+            return result
+        call = calls[0]
+        caller_function, caller_owner, _ = caller_scope
+        resolved_target_name, target_owner, target_def = target_scope
+        formal_names = [
+            *[item.arg for item in target_def.args.posonlyargs],
+            *[item.arg for item in target_def.args.args],
+            *[item.arg for item in target_def.args.kwonlyargs],
+        ]
+        # Keep the wire signature consistent with validate_ccec_candidates,
+        # which includes variadic formals after positional and keyword-only
+        # parameters. They matter for exact signature checks even though the
+        # composed dispatch bridge only needs the first receiver/formal.
+        formal_names.extend(
+            item.arg for item in (target_def.args.vararg, target_def.args.kwarg) if item
+        )
+        declared_target_args = [str(item) for item in (target.get("args") or [])]
+        if declared_target_args and declared_target_args != formal_names[:len(declared_target_args)]:
+            result["reason"] = "CCEC target parameter list differs from the parsed definition"
+            return result
+        if not formal_names:
+            result["reason"] = "CCEC target has no bindable formal parameters"
+            return result
+        if isinstance(call.func, ast.Attribute):
+            if formal_names[0] not in {"self", "cls", "this"} or call.func.attr != resolved_target_name:
+                result["reason"] = "bound CCEC receiver does not match the target method"
+                return result
+            actuals: list[ast.AST | None] = [call.func.value, *call.args]
+        elif isinstance(call.func, ast.Name):
+            called_name = call.func.id
+            if special_methods.get(called_name) == resolved_target_name:
+                actuals = list(call.args)
+            elif resolved_target_name == "__call__":
+                # ``entry()`` dispatches to entry.__call__ even though the
+                # source AST has no explicit ``.__call__`` attribute. The
+                # reviewed CCEC edge supplies the concrete receiver guard.
+                actuals = [call.func, *call.args]
+            elif resolved_target_name == "__init__" and called_name == target_owner:
+                actuals = [None, *call.args]
+            elif called_name == resolved_target_name:
+                actuals = list(call.args)
+            else:
+                result["reason"] = "CCEC call syntax does not bind to the selected target"
+                return result
+        else:
+            result["reason"] = "CCEC call syntax is not a supported statically bindable form"
+            return result
+        bindings: dict[str, ast.AST] = {}
+        for index, actual in enumerate(actuals):
+            if index < len(formal_names) and actual is not None:
+                bindings[formal_names[index]] = actual
+        for keyword in call.keywords:
+            if keyword.arg and keyword.arg in formal_names:
+                bindings[keyword.arg] = keyword.value
+        callsite_key = (caller_file, call_line)
+        if any(
+            edge.get("kind") == "ccec_dispatch"
+            and (edge.get("evidence") or {}).get("file") == callsite_key[0]
+            and (edge.get("evidence") or {}).get("line") == callsite_key[1]
+            for edge in edges
+        ):
+            result["reason"] = "duplicate CCEC dispatch callsite prevents unique composition"
+            return result
+        bridge_count = 0
+        for formal_index, formal_name in enumerate(formal_names):
+            actual = bindings.get(formal_name)
+            if actual is None or isinstance(actual, ast.Starred):
+                continue
+            source_access = segment(caller_source, actual)
+            caller_nodes = [
+                item for item in nodes.values()
+                if item.get("file") == caller_file and item.get("function") == caller_function
+                and str(item.get("owner_class") or "") == caller_owner
+                and item.get("access_path") == source_access and item.get("kind") == "value"
+            ]
+            target_nodes = [
+                item for item in nodes.values()
+                if item.get("file") == target_file and item.get("function") == resolved_target_name
+                and str(item.get("owner_class") or "") == target_owner
+                and item.get("access_path") == formal_name and item.get("kind") == "value"
+            ]
+            if len(caller_nodes) != 1 or len(target_nodes) != 1:
+                continue
+            keyword_name = next(
+                (item.arg for item in call.keywords if item.arg == formal_name), None
+            )
+            bridge = {
+                "edge_id": "composed-{}-{}".format(edge_id, formal_index),
+                "kind": "ccec_dispatch",
+                "from": caller_nodes[0]["id"],
+                "to": target_nodes[0]["id"],
+                "callee": resolved_target_name,
+                "ccec_edge_id": edge_id,
+                "argument_index": formal_index,
+                "resolution": "unique_static_dispatch",
+                "evidence": {"file": caller_file, "line": call_line, "code": boundary},
+            }
+            if keyword_name:
+                bridge["keyword"] = keyword_name
+            edges.append(bridge)
+            bridge_count += 1
+        if bridge_count <= 0:
+            result["reason"] = "the exact callsite does not bind a represented caller value to a target formal"
+            return result
+        dispatch_ids.append(edge_id)
+
+    allowed_resolutions = {
+        None, "unique", "unique_static_dispatch", "unique_property_definition",
+        "same_class_constructor_field", "same_class_receiver", "same_constructor_object",
+        "source_parameter_path_transform",
+    }
+    adjacency: dict[str, list[dict[str, Any]]] = {}
+    for edge in edges:
+        if edge.get("resolution") in allowed_resolutions:
+            adjacency.setdefault(str(edge.get("from") or ""), []).append(edge)
+    required_dispatches = set(dispatch_ids)
+    start, goal = str(graph.get("source_node") or ""), str(graph.get("sink_node") or "")
+    if not start or not goal:
+        result["reason"] = "AST dataflow graph lacks configured endpoints"
+        return result
+    initial = (start, frozenset())
+    queue = [initial]
+    previous: dict[tuple[str, frozenset[str]], tuple[tuple[str, frozenset[str]], dict[str, Any]] | None] = {initial: None}
+    final_state = None
+    while queue:
+        state = queue.pop(0)
+        current, used = state
+        if current == goal and used == required_dispatches:
+            final_state = state
+            break
+        for edge in adjacency.get(current, []):
+            next_node = str(edge.get("to") or "")
+            next_used = used
+            ccec_id = str(edge.get("ccec_edge_id") or "")
+            if ccec_id:
+                next_used = frozenset(set(used) | {ccec_id})
+            next_state = (next_node, next_used)
+            if next_state not in previous:
+                previous[next_state] = (state, edge)
+                queue.append(next_state)
+    if final_state is None:
+        result["ccec_dispatch_edge_ids"] = dispatch_ids
+        result["reason"] = "exact consumed CCEC dispatches do not join one AST source-to-sink path"
+        return result
+    path_edges: list[dict[str, Any]] = []
+    state = final_state
+    while previous[state] is not None:
+        prior, edge = previous[state]
+        path_edges.append(edge)
+        state = prior
+    path_edges.reverse()
+
+    def path_site(item: dict[str, Any]) -> tuple[str, int]:
+        site = item.get("evidence") or {}
+        return (str(site.get("file") or "").replace("\\", "/"), int(site.get("line") or 0))
+
+    def node_access(node_id: str) -> str:
+        return str((nodes.get(node_id) or {}).get("access_path") or "")
+
+    ctpc_missing: list[dict[str, Any]] = []
+    trace_required: dict[str, dict[str, Any]] = {}
+    for contract_edge in ((ctpc_contract or {}).get("propagation_edges") or []):
+        pattern = contract_edge.get("pattern") or {}
+        evidence = contract_edge.get("evidence") or {}
+        expected_site = (str(evidence.get("file") or "").replace("\\", "/"), int(evidence.get("line") or 0))
+        kind = str(pattern.get("kind") or "")
+        source_expr = str((contract_edge.get("from") or {}).get("expr") or "")
+        matches = []
+        for path_edge in path_edges:
+            if path_site(path_edge) != expected_site:
+                continue
+            edge_kind = str(path_edge.get("kind") or "")
+            source_path = node_access(str(path_edge.get("from") or ""))
+            if kind == "method_argument_propagation":
+                if edge_kind not in {"call_argument_to_parameter", "receiver_argument_to_parameter", "ccec_dispatch"}:
+                    continue
+                if source_expr and source_expr != source_path:
+                    continue
+                expected_index = pattern.get("argument_index")
+                if expected_index is not None and int(path_edge.get("argument_index", -1)) != int(expected_index):
+                    continue
+                target_meta = contract_edge.get("to") or {}
+                target_expr = str(target_meta.get("access_path") or target_meta.get("expr") or "")
+                target_matches = bool(target_expr and target_expr == node_access(str(path_edge.get("to") or "")))
+                formal_matches = bool(
+                    pattern.get("formal_parameter")
+                    and str(pattern.get("formal_parameter")) == node_access(str(path_edge.get("to") or ""))
+                )
+                expected_callee = str(pattern.get("callee") or "").split(".")[-1]
+                actual_callee = str(path_edge.get("callee") or "").split(".")[-1]
+                callee_matches = bool(expected_callee and expected_callee == actual_callee)
+                if not (target_matches or formal_matches or callee_matches):
+                    continue
+            elif kind == "keyword_argument_propagation":
+                if edge_kind not in {"keyword_argument_to_parameter", "ccec_dispatch"}:
+                    continue
+                if source_expr and source_expr != source_path:
+                    continue
+                if pattern.get("keyword") and str(path_edge.get("keyword") or "") != str(pattern.get("keyword")):
+                    continue
+            elif kind == "sink_argument":
+                if edge_kind != "sink_argument" or (source_expr and source_expr != source_path):
+                    continue
+                expected_index = pattern.get("argument_index")
+                if expected_index is not None and int(path_edge.get("argument_index", -1)) != int(expected_index):
+                    continue
+            elif kind == "static_evidence_transfer":
+                if edge_kind == "ccec_dispatch" or (source_expr and source_expr != source_path):
+                    continue
+            else:
+                continue
+            matches.append(path_edge)
+        if not matches:
+            ctpc_missing.append({"edge_id": contract_edge.get("edge_id"), "site": expected_site, "pattern": kind})
+            continue
+        chosen = matches[0]
+        trace_required[str(chosen.get("edge_id") or "")] = chosen
+    if ctpc_missing:
+        result.update({
+            "path_found": True,
+            "path_edges": path_edges,
+            "ccec_dispatch_edge_ids": dispatch_ids,
+            "ctpc_missing": ctpc_missing,
+            "reason": "one or more CTPC edges do not map to the composed path",
+        })
+        return result
+    for edge in path_edges:
+        if edge.get("kind") == "ccec_dispatch":
+            trace_required[str(edge.get("edge_id") or "")] = edge
+    result.update({
+        "accepted": True,
+        "path_found": True,
+        "ctpc_edges_mapped": len((ctpc_contract or {}).get("propagation_edges") or []),
+        "ctpc_missing": [],
+        "ccec_dispatch_edge_ids": dispatch_ids,
+        "path_edge_count": len(path_edges),
+        "path_edges": path_edges,
+        "trace_required_path_edges": list(trace_required.values()),
+        "reason": (
+            "exact consumed CCEC dispatches join the AST source-to-sink path"
+            if not ((ctpc_contract or {}).get("propagation_edges") or [])
+            else "exact CCEC dispatches and all CTPC edges join the AST source-to-sink path"
+        ),
+    })
+    return result
+
+
+def _composed_ctpc_route_with_runtime_ccec(
+    graph: dict[str, Any] | None,
+    dataset_dir: Path,
+    ccec_contract: dict[str, Any] | None,
+    ccec_consumption: dict[str, Any] | None,
+    ccec_review: dict[str, Any] | None,
+    ctpc_contract: dict[str, Any],
+    runtime_probe: dict[str, Any],
+    ctpc_review: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Compose a source-to-sink route from exact CTPC transfers and runtime-joined CCEC.
+
+    CTPC edges can represent real value transfers that the baseline AST graph
+    omitted.  This path builder admits only reviewed edges whose cited Python
+    statement proves the declared transfer.  CCEC edges remain control-flow
+    evidence; every one must be consumed exactly and observed in the accepted
+    runtime path (a zero-argument callback may be confirmed by its executed
+    target frame).
+    """
+    result: dict[str, Any] = {
+        "schema_version": "lapis.composed_static_route.v1",
+        "accepted": False,
+        "path_found": False,
+        "ctpc_edges_mapped": 0,
+        "ctpc_missing": [],
+        "ccec_dispatch_edge_ids": [],
+        "path_edges": [],
+        "trace_required_path_edges": [],
+        "reason": "required graph, reviewed CTPC, runtime probe, or accepted CCEC review is missing",
+    }
+    if not graph or (ccec_review or {}).get("status") != "accepted":
+        return result
+    if (ctpc_review or {}).get("status") != "accepted":
+        result["reason"] = "CTPC contract lacks an accepted independent review"
+        return result
+    if runtime_probe.get("accepted") is not True or runtime_probe.get("status") != "accepted":
+        result["reason"] = "accepted runtime path evidence is missing"
+        return result
+    if (ccec_consumption or {}).get("applicationReliable") is not True:
+        result["reason"] = "YASA did not reliably consume CCEC edges"
+        return result
+
+    ccec_candidates = {
+        str(item.get("edge_id") or ""): item
+        for item in ((ccec_contract or {}).get("candidate_edges") or [])
+        if item.get("edge_id")
+    }
+    ccec_observations = (
+        ((ccec_consumption or {}).get("applicationObservations") or {}).get("per_edge_application") or []
+    )
+    observed_by_id: dict[str, dict[str, Any]] = {}
+    for item in ccec_observations:
+        edge_id = str(item.get("edge_id") or "")
+        exact = [record for record in (item.get("records") or [])
+                 if record.get("callsite_check") == "exact"]
+        if edge_id and item.get("application_status") == "observed" and exact:
+            observed_by_id[edge_id] = item
+    try:
+        verified_count = int((ccec_consumption or {}).get("verifiedMaterializedEdgeCount", 0) or 0)
+    except (TypeError, ValueError):
+        verified_count = 0
+    if verified_count <= 0 or verified_count != len(observed_by_id) or set(observed_by_id) != set(ccec_candidates):
+        result["reason"] = "exact CCEC materialization records do not cover the reviewed contract"
+        return result
+
+    review_rows = (ccec_review or {}).get("reviews") or []
+    if [str(item.get("edge_id") or "") for item in review_rows] != list(ccec_candidates):
+        result["reason"] = "CCEC review rows do not exactly cover the consumed contract"
+        return result
+    if any(item.get("verdict") != "supported" for item in review_rows):
+        result["reason"] = "a consumed CCEC edge lacks a supported independent review"
+        return result
+
+    identity_observations = runtime_probe.get("identity_path_observations") or []
+    runtime_sites: set[tuple[str, int]] = set()
+    runtime_frames: set[tuple[str, str, int]] = set()
+    for item in identity_observations:
+        if not isinstance(item, dict):
+            continue
+        relative = str(item.get("file") or "").replace("\\", "/")
+        try:
+            line = int(item.get("line") or 0)
+        except (TypeError, ValueError):
+            continue
+        if relative and line > 0:
+            runtime_sites.add((relative, line))
+            runtime_frames.add((relative, str(item.get("function") or ""), line))
+    for observation in ((runtime_probe.get("sink") or {}).get("observations") or []):
+        if not isinstance(observation, dict):
+            continue
+        for frame in observation.get("execution_stack") or []:
+            if not isinstance(frame, dict):
+                continue
+            relative = str(frame.get("file") or "").replace("\\", "/")
+            try:
+                line = int(frame.get("line") or 0)
+            except (TypeError, ValueError):
+                continue
+            if relative and line > 0:
+                runtime_sites.add((relative, line))
+                runtime_frames.add((relative, str(frame.get("function") or ""), line))
+
+    dispatch_ids: list[str] = []
+    for edge_id, candidate in ccec_candidates.items():
+        observation = observed_by_id[edge_id]
+        exact_records = [record for record in (observation.get("records") or [])
+                         if record.get("callsite_check") == "exact"]
+        if not exact_records:
+            result["reason"] = "a reviewed CCEC edge lacks an exact callsite observation"
+            return result
+        record = exact_records[0]
+        call_file = str(record.get("file") or "").replace("\\", "/")
+        call_line = int(record.get("line") or 0)
+        candidate_boundary = str(candidate.get("boundary_callsite") or candidate.get("callsite") or "")
+        expected_file = str(candidate.get("callsite_file") or candidate.get("file") or "").replace("\\", "/")
+        try:
+            expected_line = int(candidate.get("callsite_line") or candidate.get("line") or 0)
+        except (TypeError, ValueError):
+            expected_line = 0
+        if (not expected_file or expected_line <= 0) and candidate_boundary:
+            boundary_parts = candidate_boundary.split(":")
+            if len(boundary_parts) >= 2 and boundary_parts[1].isdigit():
+                expected_file = boundary_parts[0].replace("\\", "/")
+                expected_line = int(boundary_parts[1])
+        file_matches = bool(
+            expected_file and (call_file == expected_file or call_file.endswith("/" + expected_file))
+        )
+        if call_line <= 0 or not call_file or not candidate_boundary or call_line != expected_line or not file_matches:
+            result["reason"] = "a materialized CCEC observation differs from its reviewed callsite"
+            return result
+        callsite_observed = any(
+            line == call_line
+            and (path == call_file or call_file.endswith("/" + path) or path.endswith("/" + call_file))
+            for path, line in runtime_sites
+        )
+        if not callsite_observed:
+            target = candidate.get("target") or {}
+            target_args = [str(item) for item in (target.get("args") or [])]
+            target_file = str(target.get("file") or "").replace("\\", "/")
+            target_name = str(target.get("function") or "")
+            target_line = int(target.get("line") or 0)
+            target_observed = bool(
+                not target_args and target_file and target_name and target_line > 0
+                and any(
+                    function == target_name and line >= target_line
+                    and (path == target_file or target_file.endswith("/" + path) or path.endswith("/" + target_file))
+                    for path, function, line in runtime_frames
+                )
+            )
+            if not target_observed:
+                result["reason"] = "a consumed CCEC callsite or its zero-argument callback target is absent from the runtime path"
+                return result
+        dispatch_ids.append(edge_id)
+
+    dataset_root = dataset_dir.resolve()
+    nodes = {str(item.get("id") or ""): dict(item) for item in (graph.get("nodes") or [])}
+    source_node_id = str(graph.get("source_node") or "")
+    sink_node_id = str(graph.get("sink_node") or "")
+    source_node = nodes.get(source_node_id) or {}
+    sink_node = nodes.get(sink_node_id) or {}
+    if not source_node_id or not sink_node_id:
+        result["reason"] = "AST graph lacks the configured source or sink node"
+        return result
+
+    source_origin = ctpc_contract.get("source_origin") or {}
+    source_file = str(source_origin.get("file") or "").replace("\\", "/")
+    source_symbol = str(source_origin.get("symbol") or "")
+    try:
+        source_line = int(source_origin.get("line") or 0)
+    except (TypeError, ValueError):
+        source_line = 0
+    source_path = Path(source_file)
+    if not source_path.is_absolute():
+        source_path = dataset_root / source_path
+    try:
+        source_file = source_path.resolve().relative_to(dataset_root).as_posix()
+    except (OSError, ValueError):
+        source_file = ""
+    if (
+        source_file != str(source_node.get("file") or "").replace("\\", "/")
+        or source_symbol != str(source_node.get("access_path") or "")
+        or source_line <= 0
+    ):
+        result["reason"] = "CTPC source origin does not exactly match the configured AST source"
+        return result
+
+    parsed: dict[str, tuple[str, ast.AST, dict[ast.AST, ast.AST]]] = {}
+
+    def source_tree(raw_file: str) -> tuple[str, ast.AST, dict[ast.AST, ast.AST]] | None:
+        candidate = Path(raw_file)
+        if not candidate.is_absolute():
+            candidate = dataset_root / candidate
+        try:
+            resolved = candidate.resolve()
+            relative = resolved.relative_to(dataset_root).as_posix()
+            if relative in parsed:
+                return parsed[relative]
+            text = resolved.read_text(encoding="utf-8")
+            tree = ast.parse(text)
+        except (OSError, UnicodeError, SyntaxError, ValueError):
+            return None
+        parents: dict[ast.AST, ast.AST] = {}
+        for parent in ast.walk(tree):
+            for child in ast.iter_child_nodes(parent):
+                parents[child] = parent
+        parsed[relative] = (text, tree, parents)
+        return parsed[relative]
+
+    def scope_at(tree: ast.AST, parents: dict[ast.AST, ast.AST], line: int) -> tuple[str, str, ast.AST] | None:
+        matches = [
+            item for item in ast.walk(tree)
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and int(getattr(item, "lineno", 0) or 0) <= line
+            <= int(getattr(item, "end_lineno", getattr(item, "lineno", 0)) or 0)
+        ]
+        if not matches:
+            return None
+        selected = min(matches, key=lambda item: int(getattr(item, "end_lineno", item.lineno)) - item.lineno)
+        owner = ""
+        parent = parents.get(selected)
+        while parent is not None:
+            if isinstance(parent, ast.ClassDef):
+                owner = parent.name
+                break
+            parent = parents.get(parent)
+        return selected.name, owner, selected
+
+    def arg_names(function: ast.AST) -> list[str]:
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return []
+        return [item.arg for item in function.args.posonlyargs] + [
+            item.arg for item in function.args.args
+        ] + [item.arg for item in function.args.kwonlyargs]
+
+    def expr_name(node: ast.AST | None) -> str:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            prefix = expr_name(node.value)
+            return f"{prefix}.{node.attr}" if prefix else node.attr
+        return ""
+
+    def segment(text: str, node: ast.AST) -> str:
+        return str(ast.get_source_segment(text, node) or "").strip()
+
+    def node_for(relative_file: str, function: str, owner: str, access_path: str) -> str:
+        for node_id, item in nodes.items():
+            if (
+                str(item.get("file") or "").replace("\\", "/") == relative_file
+                and str(item.get("function") or "") == function
+                and str(item.get("owner_class") or "") == owner
+                and str(item.get("access_path") or "") == access_path
+                and item.get("kind") in {"source", "value"}
+            ):
+                return node_id
+        owner_part = f"{owner}." if owner else ""
+        node_id = f"{relative_file}::{owner_part}{function}::value:{access_path}"
+        if node_id not in nodes:
+            nodes[node_id] = {
+                "id": node_id, "file": relative_file, "function": function,
+                "owner_class": owner or None, "access_path": access_path, "kind": "value",
+            }
+        return node_id
+
+    def call_at(tree: ast.AST, line: int) -> list[ast.Call]:
+        return [item for item in ast.walk(tree)
+                if isinstance(item, ast.Call) and int(getattr(item, "lineno", 0) or 0) == line]
+
+    def assignment_at(tree: ast.AST, line: int) -> list[ast.AST]:
+        return [item for item in ast.walk(tree)
+                if isinstance(item, (ast.Assign, ast.AnnAssign))
+                and int(getattr(item, "lineno", 0) or 0) == line]
+
+    def target_text(statement: ast.AST) -> str:
+        targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+        if len(targets) != 1:
+            return ""
+        return expr_name(targets[0])
+
+    def function_def(tree: ast.AST, owner: str, name: str) -> ast.AST | None:
+        classes = [item for item in ast.walk(tree)
+                   if isinstance(item, ast.ClassDef) and item.name == owner]
+        methods = [item for cls in classes for item in cls.body
+                   if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == name]
+        return methods[0] if len(methods) == 1 else None
+
+    def function_def_in_dataset(owner: str, name: str, preferred_file: str, preferred_tree: ast.AST) -> tuple[str, ast.AST] | None:
+        local = function_def(preferred_tree, owner, name)
+        if local is not None:
+            return preferred_file, local
+        matches: list[tuple[str, ast.AST]] = []
+        for candidate in dataset_root.rglob("*.py"):
+            try:
+                relative = candidate.resolve().relative_to(dataset_root).as_posix()
+            except (OSError, ValueError):
+                continue
+            parsed_candidate = source_tree(relative)
+            if parsed_candidate is None:
+                continue
+            found = function_def(parsed_candidate[1], owner, name)
+            if found is not None:
+                matches.append((relative, found))
+        return matches[0] if len(matches) == 1 else None
+
+    path_edges: list[dict[str, Any]] = []
+    mapped_contract_edges: dict[str, dict[str, Any]] = {}
+    for contract_edge in (ctpc_contract.get("propagation_edges") or []):
+        edge_id = str(contract_edge.get("edge_id") or "")
+        pattern = contract_edge.get("pattern") or {}
+        pattern_kind = str(pattern.get("kind") or "")
+        evidence = contract_edge.get("evidence") or {}
+        relative_file = str(evidence.get("file") or "").replace("\\", "/")
+        try:
+            line = int(evidence.get("line") or 0)
+        except (TypeError, ValueError):
+            line = 0
+        parsed_file = source_tree(relative_file)
+        if not edge_id or parsed_file is None or line <= 0:
+            result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC evidence file or line is invalid"})
+            continue
+        text, tree, parents = parsed_file
+        lines = text.splitlines()
+        if line > len(lines):
+            result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC evidence line is outside source"})
+            continue
+        cited_code = str(evidence.get("code") or "").strip()
+        actual_line = lines[line - 1].strip()
+        normalized_cited = "".join(cited_code.split())
+        normalized_line = "".join(actual_line.split())
+        scope = scope_at(tree, parents, line)
+        if scope is None:
+            result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC evidence is outside a function"})
+            continue
+        scope_name, owner, scope_node = scope
+        from_expr = str((contract_edge.get("from") or {}).get("expr") or "").strip()
+        to_side = contract_edge.get("to") or {}
+        to_expr = str(to_side.get("access_path") or to_side.get("expr") or "").strip()
+        source_path = (
+            from_expr
+            if (
+                pattern_kind == "static_evidence_transfer"
+                and str(pattern.get("operator") or "") == "attribute_read_assignment"
+            ) or (
+                pattern_kind == "direct_assignment" and from_expr.startswith("self.")
+            )
+            else from_expr.split(".")[-1]
+        )
+        target_path = to_expr
+        from_node = ""
+        to_node = ""
+        evidence_ast_node: ast.AST | None = None
+        graph_kind = "ctpc_transfer"
+        exact = False
+        target_file = relative_file
+
+        if pattern_kind in {"constructor_keyword_capture", "method_argument_propagation"}:
+            calls = call_at(tree, line)
+            if len(calls) != 1:
+                expected_callee = str(pattern.get("callee") or "").split(".")[-1]
+                matching_calls = [item for item in calls if expr_name(item.func).split(".")[-1] == expected_callee]
+                if len(matching_calls) != 1:
+                    result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC callsite is not unique"})
+                    continue
+                calls = matching_calls
+            call = calls[0]
+            called_name = expr_name(call.func).split(".")[-1]
+            expected_callee = str(pattern.get("callee") or "").split(".")[-1]
+            if not expected_callee or called_name != expected_callee:
+                result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC callee does not match exact callsite"})
+                continue
+            evidence_ast_node = call
+            formal = str(pattern.get("formal_parameter") or "").strip()
+            if pattern_kind == "constructor_keyword_capture":
+                keyword = next((item for item in call.keywords if item.arg == formal), None)
+                if keyword is None or expr_name(keyword.value) != source_path:
+                    result["ctpc_missing"].append({"edge_id": edge_id, "reason": "constructor keyword does not bind the cited source"})
+                    continue
+                target_owner = expected_callee
+                target = function_def_in_dataset(target_owner, "__init__", relative_file, tree)
+                target_file, target_def = target if target is not None else (relative_file, None)
+                source_scope_name, source_owner = scope_name, owner
+            else:
+                try:
+                    argument_index = int(pattern.get("argument_index"))
+                except (TypeError, ValueError):
+                    argument_index = -1
+                if argument_index < 0 or argument_index >= len(call.args):
+                    result["ctpc_missing"].append({"edge_id": edge_id, "reason": "method argument index is not present"})
+                    continue
+                if expr_name(call.args[argument_index]) != source_path:
+                    result["ctpc_missing"].append({"edge_id": edge_id, "reason": "method argument does not match the cited source"})
+                    continue
+                target_expression = str(to_side.get("expr") or "")
+                target_owner = target_expression.split(".", 1)[0] if "." in target_expression else ""
+                target = function_def_in_dataset(target_owner, "__init__", relative_file, tree) if target_owner else None
+                target_file, target_def = target if target is not None else (relative_file, None)
+                if not target_owner or target_def is None:
+                    result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC destination does not resolve to a unique constructor"})
+                    continue
+                if called_name != target_owner:
+                    alias_matches = False
+                    parent = parents.get(scope_node)
+                    while parent is not None:
+                        if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            positional = list(getattr(parent.args, "posonlyargs", [])) + list(parent.args.args)
+                            default_offset = len(positional) - len(parent.args.defaults)
+                            for index, argument in enumerate(positional):
+                                if argument.arg != called_name or index < default_offset:
+                                    continue
+                                default = parent.args.defaults[index - default_offset]
+                                if expr_name(default).split(".")[-1] == target_owner:
+                                    alias_matches = True
+                            for argument, default in zip(parent.args.kwonlyargs, parent.args.kw_defaults):
+                                if argument.arg == called_name and default is not None:
+                                    if expr_name(default).split(".")[-1] == target_owner:
+                                        alias_matches = True
+                        parent = parents.get(parent)
+                    if not alias_matches:
+                        result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC call target alias is not bound to the reviewed constructor"})
+                        continue
+                source_scope_name, source_owner = scope_name, owner
+                if source_path not in arg_names(scope_node):
+                    parent = parents.get(scope_node)
+                    while parent is not None:
+                        if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)) and source_path in arg_names(parent):
+                            source_scope_name = parent.name
+                            ancestor = parents.get(parent)
+                            source_owner = ""
+                            while ancestor is not None:
+                                if isinstance(ancestor, ast.ClassDef):
+                                    source_owner = ancestor.name
+                                    break
+                                ancestor = parents.get(ancestor)
+                            break
+                        parent = parents.get(parent)
+            if target_def is None or formal not in arg_names(target_def):
+                result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC target formal is not declared by the resolved constructor"})
+                continue
+            if target_path != formal:
+                result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC destination access path differs from the target formal"})
+                continue
+            exact = True
+            from_node = node_for(relative_file, source_scope_name, source_owner, source_path)
+            to_node = node_for(target_file, "__init__", target_owner, formal)
+            graph_kind = "call_argument_to_parameter"
+
+        elif pattern_kind in {"direct_assignment", "filesystem_path_assignment"} or (
+            pattern_kind == "static_evidence_transfer"
+            and str(pattern.get("operator") or "") in {"tuple_unpack_assignment", "attribute_read_assignment"}
+        ):
+            assignments = assignment_at(tree, line)
+            if len(assignments) != 1:
+                result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC assignment is not unique"})
+                continue
+            statement = assignments[0]
+            evidence_ast_node = statement
+            value = statement.value
+            actual_target = target_text(statement)
+            if isinstance(statement, ast.Assign) and len(statement.targets) == 1 and isinstance(statement.targets[0], (ast.Tuple, ast.List)):
+                actual_target = ",".join(expr_name(item) for item in statement.targets[0].elts)
+            expected_target = to_expr
+            if pattern_kind == "static_evidence_transfer" and pattern.get("operator") == "tuple_unpack_assignment":
+                targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+                tuple_targets = [item for item in targets if isinstance(item, (ast.Tuple, ast.List))]
+                calls = [item for item in ast.walk(value)
+                         if isinstance(item, ast.Call) and expr_name(item.func).split(".")[-1] == "splitext"]
+                source_symbol = str(pattern.get("source_symbol") or from_expr).split(".")[-1]
+                target_symbol = str(pattern.get("target_access_path") or to_expr)
+                exact = bool(
+                    len(tuple_targets) == 1 and len(calls) == 1
+                    and any(expr_name(item) == target_symbol for item in tuple_targets[0].elts)
+                    and any(expr_name(item) == source_symbol for item in calls[0].args)
+                    and actual_target == "base,ext"
+                )
+            elif pattern_kind == "static_evidence_transfer":
+                source_symbol = str(pattern.get("source_symbol") or from_expr)
+                target_symbol = str(pattern.get("target_access_path") or to_expr)
+                exact = bool(
+                    expr_name(statement.targets[0] if isinstance(statement, ast.Assign) else statement.target) == target_symbol
+                    and any(expr_name(item) == source_symbol for item in ast.walk(value))
+                )
+            else:
+                exact = bool(
+                    actual_target == expected_target
+                    and any(expr_name(item) == source_path for item in ast.walk(value))
+                )
+            if pattern_kind == "filesystem_path_assignment":
+                calls = [item for item in ast.walk(value)
+                         if isinstance(item, ast.Call) and expr_name(item.func).endswith("join")]
+                exact = exact and len(calls) == 1 and any(expr_name(item) == source_path for item in calls[0].args)
+            if not exact:
+                result["ctpc_missing"].append({"edge_id": edge_id, "reason": "cited assignment does not implement its exact source-to-target transfer"})
+                continue
+            from_node = node_for(relative_file, scope_name, owner, source_path)
+            to_node = node_for(relative_file, scope_name, owner, target_path)
+            graph_kind = str(pattern.get("operator") or pattern_kind)
+
+        elif pattern_kind in {"filesystem_sink_argument", "sink_argument"}:
+            calls = call_at(tree, line)
+            callee = str(pattern.get("callee") or "")
+            try:
+                argument_index = int(pattern.get("argument_index", 0))
+            except (TypeError, ValueError):
+                argument_index = -1
+            matching = [item for item in calls
+                        if expr_name(item.func).split(".")[-1] == callee
+                        and 0 <= argument_index < len(item.args)
+                        and expr_name(item.args[argument_index]) == source_path]
+            if len(matching) != 1:
+                result["ctpc_missing"].append({"edge_id": edge_id, "reason": "sink argument does not match the exact configured call"})
+                continue
+            evidence_ast_node = matching[0]
+            from_node = node_for(relative_file, scope_name, owner, source_path)
+            to_node = sink_node_id
+            graph_kind = "sink_argument"
+            exact = True
+        else:
+            result["ctpc_missing"].append({"edge_id": edge_id, "reason": f"unsupported CTPC route pattern {pattern_kind}"})
+            continue
+
+        if not exact:
+            result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC edge failed exact source validation"})
+            continue
+        # The evidence text must identify the exact cited statement. Multiline
+        # call evidence is checked against its AST source segment above; for a
+        # one-line statement, require normalized source text equality.
+        ast_segment = ast.get_source_segment(text, evidence_ast_node) if evidence_ast_node is not None else None
+        normalized_ast_segment = "".join(str(ast_segment or "").split())
+        if ("\n" not in cited_code and normalized_cited
+                and normalized_cited not in {normalized_line, normalized_ast_segment}):
+            result["ctpc_missing"].append({"edge_id": edge_id, "reason": "CTPC evidence text differs from the cited source line"})
+            continue
+        route_edge = {
+            "edge_id": "composed-ctpc-" + edge_id,
+            "kind": graph_kind,
+            "from": from_node,
+            "to": to_node,
+            "resolution": "unique_static_dispatch" if pattern_kind in {"constructor_keyword_capture", "method_argument_propagation"} else None,
+            "ctpc_edge_id": edge_id,
+            "evidence": {"file": relative_file, "line": line, "code": cited_code or actual_line},
+        }
+        path_edges.append(route_edge)
+        mapped_contract_edges[edge_id] = route_edge
+
+    if result["ctpc_missing"]:
+        result["path_found"] = False
+        result["reason"] = "one or more reviewed CTPC transfers failed exact source validation"
+        return result
+
+    # A constructor field can be read from a later method on the same object.
+    # Add that persistence only when exact source statements and the runtime
+    # probe confirm the same receiver at the store and read sites.
+    stores = [edge for edge in path_edges
+              if edge.get("kind") == "direct_assignment"
+              and str((nodes.get(str(edge.get("to") or "")) or {}).get("access_path") or "").startswith("self.")]
+    reads = [edge for edge in path_edges
+             if edge.get("kind") == "attribute_read_assignment"
+             and str((nodes.get(str(edge.get("from") or "")) or {}).get("access_path") or "").startswith("self.")]
+    persistence_pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for store_edge in stores:
+        store_node = nodes.get(str(store_edge.get("to") or "")) or {}
+        for read_edge in reads:
+            read_node = nodes.get(str(read_edge.get("from") or "")) or {}
+            if (
+                store_node.get("owner_class") == read_node.get("owner_class")
+                and store_node.get("owner_class")
+                and store_node.get("access_path") == read_node.get("access_path")
+                and store_node.get("function") == "__init__"
+            ):
+                persistence_pairs.append((store_edge, read_edge))
+    persistence_check: dict[str, Any] = {
+        "store_count": len(stores), "read_count": len(reads),
+        "matching_pair_count": len(persistence_pairs),
+        "same_field": False, "store_observed": False, "read_observed": False,
+        "same_runtime_receiver": False,
+        "materialized": False,
+    }
+    if len(persistence_pairs) == 1:
+        store_edge, read_edge = persistence_pairs[0]
+        store_node = nodes.get(str(store_edge.get("to") or "")) or {}
+        read_node = nodes.get(str(read_edge.get("from") or "")) or {}
+        same_field = bool(store_node.get("owner_class") and store_node.get("access_path") == read_node.get("access_path"))
+        store_site = store_edge.get("evidence") or {}
+        read_site = read_edge.get("evidence") or {}
+
+        def receiver_markers(site: dict[str, Any]) -> set[str]:
+            markers: set[str] = set()
+            for item in identity_observations:
+                if not isinstance(item, dict):
+                    continue
+                if (
+                    str(item.get("file") or "").replace("\\", "/") == str(site.get("file") or "")
+                    and int(item.get("line") or 0) == int(site.get("line") or 0)
+                ):
+                    values = (item.get("locals") or {}).get("self") or []
+                    markers.update(str(value) for value in values if str(value).startswith("self."))
+            return markers
+
+        store_markers = receiver_markers(store_site)
+        read_markers = receiver_markers(read_site)
+        store_observed = bool(store_markers)
+        read_observed = bool(read_markers)
+        same_runtime_receiver = bool(store_markers & read_markers)
+        persistence_check.update({
+            "same_field": same_field,
+            "store_observed": store_observed,
+            "read_observed": read_observed,
+            "same_runtime_receiver": same_runtime_receiver,
+            "runtime_receiver_markers": sorted(store_markers & read_markers),
+            "store_site": store_site,
+            "read_site": read_site,
+        })
+        if same_field and store_observed and read_observed and same_runtime_receiver:
+            path_edges.append({
+                "edge_id": "composed-object-field-persistence-" + str(store_site.get("line")),
+                "kind": "object_field_persistence",
+                "from": str(store_edge.get("to") or ""),
+                "to": str(read_edge.get("from") or ""),
+                "resolution": "same_constructor_object",
+                "evidence": {
+                    "file": read_site.get("file"), "line": read_site.get("line"),
+                    "code": read_site.get("code"), "write_line": store_site.get("line"),
+                    "write_code": store_site.get("code"),
+                },
+            })
+            persistence_check["materialized"] = True
+    result["object_field_persistence_check"] = persistence_check
+
+    adjacency: dict[str, list[dict[str, Any]]] = {}
+    for edge in path_edges:
+        adjacency.setdefault(str(edge.get("from") or ""), []).append(edge)
+    queue: list[str] = [source_node_id]
+    previous: dict[str, tuple[str, dict[str, Any]] | None] = {source_node_id: None}
+    while queue and sink_node_id not in previous:
+        current = queue.pop(0)
+        for edge in adjacency.get(current, []):
+            target = str(edge.get("to") or "")
+            if target and target not in previous:
+                previous[target] = (current, edge)
+                queue.append(target)
+    if sink_node_id not in previous:
+        result["ctpc_edges_mapped"] = len(mapped_contract_edges)
+        result["path_edges"] = path_edges
+        result["ctpc_missing"] = [
+            {"edge_id": edge_id, "reason": "validated CTPC transfers do not form one source-to-sink path"}
+            for edge_id in mapped_contract_edges
+        ]
+        result["reason"] = "exact CTPC transfers do not join the configured source to sink"
+        return result
+    selected: list[dict[str, Any]] = []
+    current = sink_node_id
+    while current != source_node_id:
+        prior, edge = previous[current]
+        selected.append(edge)
+        current = prior
+    selected.reverse()
+    selected_ctpc_ids = {str(edge.get("ctpc_edge_id") or "") for edge in selected}
+    all_ctpc_ids = set(mapped_contract_edges)
+    # An exact duplicate relation from static fallback may map to the same
+    # source-to-sink edge; any other reviewed edge must be on this route.
+    selected_signatures = {
+        (edge.get("kind"), edge.get("from"), edge.get("to"),
+         (edge.get("evidence") or {}).get("file"), (edge.get("evidence") or {}).get("line"))
+        for edge in selected if edge.get("ctpc_edge_id")
+    }
+    unmapped = []
+    for edge_id, edge in mapped_contract_edges.items():
+        signature = (edge.get("kind"), edge.get("from"), edge.get("to"),
+                     (edge.get("evidence") or {}).get("file"), (edge.get("evidence") or {}).get("line"))
+        if edge_id not in selected_ctpc_ids and signature not in selected_signatures:
+            unmapped.append(edge_id)
+    if unmapped:
+        result["path_found"] = True
+        result["path_edges"] = selected
+        result["ctpc_edges_mapped"] = len(mapped_contract_edges)
+        result["ctpc_missing"] = [{"edge_id": item, "reason": "reviewed CTPC edge is outside the composed source-to-sink path"} for item in unmapped]
+        result["reason"] = "reviewed CTPC contract contains transfers outside the source-to-sink path"
+        return result
+
+    result.update({
+        "accepted": True,
+        "path_found": True,
+        "ctpc_edges_mapped": len(mapped_contract_edges),
+        "ctpc_missing": [],
+        "ccec_dispatch_edge_ids": dispatch_ids,
+        "path_edge_count": len(selected),
+        "path_edges": selected,
+        "trace_required_path_edges": selected,
+        "reason": "exact reviewed CTPC transfers form the source-to-sink path and all CCEC dispatches join the runtime execution",
+    })
+    return result
 
 
 def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str, Any] | None) -> dict[str, Any]:
@@ -4267,17 +6407,52 @@ runtime_probe_report: dict[str, Any] | None = None,
     post_ccec_summary_path = _summary_from_run(post_ccec_run or {})
     post_ccec_summary = load_json(post_ccec_summary_path) if post_ccec_summary_path else {}
     post_ccec_consumption = ((post_ccec_run or {}).get("contract_consumption") or {}).get("ccec") or {}
+    dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
+    ccec_contract_path = Path(str(post_ccec_consumption.get("file") or ""))
+    ccec_contract = load_json(ccec_contract_path) if ccec_contract_path.is_file() else None
+    composed_static_route = _composed_static_route_with_ccec(
+        static_dataflow_graph,
+        dataset_dir,
+        ccec_contract,
+        post_ccec_consumption,
+        ccec_review,
+        ctpc_contract,
+        runtime_probe_report,
+        ctpc_review,
+    ) if ccec_required and ctpc_required else {
+        "schema_version": "lapis.composed_static_route.v1",
+        "accepted": False,
+        "path_found": False,
+        "reason": "composed CCEC/CTPC route is not required for this case",
+    }
     observations = (post_ccec_consumption.get("applicationObservations") or {}).get("per_edge_application") or []
+    ccec_candidates = {
+        str(item.get("edge_id") or ""): item
+        for item in ((ccec_contract or {}).get("candidate_edges") or [])
+        if item.get("edge_id")
+    }
     ccec_dispatches = []
     for observation in observations:
+        try:
+            match_count = int(observation.get("match_record_count", 0) or 0)
+        except (TypeError, ValueError):
+            match_count = 0
+        if observation.get("application_status") != "observed" or match_count <= 0:
+            continue
         records = observation.get("records") or []
         exact = next((record for record in records if record.get("callsite_check") == "exact"), None)
         if exact:
+            candidate = ccec_candidates.get(str(observation.get("edge_id") or "")) or {}
+            target = candidate.get("target") or {}
             ccec_dispatches.append({
                 "edge_id": observation.get("edge_id"),
                 "callsite_file": exact.get("file"),
                 "callsite_line": exact.get("line"),
                 "runtime_match_count": observation.get("match_record_count"),
+                "target_file": target.get("file"),
+                "target_line": target.get("line"),
+                "target_function": target.get("function"),
+                "target_args": target.get("args") or [],
             })
     runtime_identity_path_proven = _runtime_identity_path_proven(
         runtime_probe_report,
@@ -4292,26 +6467,64 @@ runtime_probe_report: dict[str, Any] | None = None,
         and (ccec_review or {}).get("status") == "accepted"
         and ccec_consumption_for_route.get("applicationReliable") is True
         and int(ccec_consumption_for_route.get("verifiedMaterializedEdgeCount", 0) or 0) > 0
-        and ccec_consumption_for_route.get("postCcecSinkReached") is True
     )
     checks["ctpc_path_proven_by_static_or_runtime_when_required"] = (
         (not ctpc_required)
         or static_graph_coverage.get("covered") is True
+        or composed_static_route.get("accepted") is True
         or runtime_dynamic_path_proven
         or runtime_path_proven
     )
+    composed_path_edges = composed_static_route.get("path_edges") or []
+    selected_path_edges = (
+        composed_path_edges
+        if composed_static_route.get("accepted") is True
+        else (static_dataflow_graph or {}).get("path_edges") or []
+    )
+    selected_trace_path_edges = (
+        composed_static_route.get("trace_required_path_edges") or []
+        if composed_static_route.get("accepted") is True
+        else selected_path_edges
+    )
+    if composed_static_route.get("accepted") is True:
+        ccec_joined = True
+    else:
+        selected_sites = {
+            (
+                str((edge.get("evidence") or {}).get("file") or "").replace("\\", "/"),
+                int((edge.get("evidence") or {}).get("line") or 0),
+            )
+            for edge in selected_path_edges
+        }
+        ccec_joined = bool(ccec_dispatches) and all(
+            (
+                str(item.get("callsite_file") or "").replace("\\", "/").split("/dataset/", 1)[-1],
+                int(item.get("callsite_line") or 0),
+            ) in selected_sites
+            for item in ccec_dispatches
+        )
     runtime_path_evidence = {
         "runtime_probe": runtime_probe_report or {},
-        "static_dataflow_path_proven": bool((static_dataflow_graph or {}).get("path_found")),
-        "ctpc_static_path_covered": static_graph_coverage.get("covered") is True,
+        "static_dataflow_path_proven": (
+            composed_static_route.get("path_found") is True
+            if composed_static_route.get("accepted") is True
+            else bool((static_dataflow_graph or {}).get("path_found"))
+        ),
+        "ctpc_static_path_covered": (
+            composed_static_route.get("accepted") is True
+            if composed_static_route.get("accepted") is True
+            else static_graph_coverage.get("covered") is True
+        ),
         "runtime_identity_path_proven": runtime_identity_path_proven,
         "runtime_probe_ccec_joined": runtime_probe_ccec_joined,
         "runtime_dynamic_path_proven": runtime_dynamic_path_proven,
-        "static_path_edges": (static_dataflow_graph or {}).get("path_edges") or [],
+        "static_path_edges": selected_path_edges,
+        "trace_required_path_edges": selected_trace_path_edges,
+        "composed_static_route_proven": composed_static_route.get("accepted") is True,
         "ccec_review_accepted": (ccec_review or {}).get("status") == "accepted",
         "ccec_application_reliable": post_ccec_consumption.get("applicationReliable") is True,
         "ccec_verified_materialized_edge_count": int(post_ccec_consumption.get("verifiedMaterializedEdgeCount", 0) or 0),
-        "reviewed_ccec_path_joined": bool(ccec_dispatches),
+        "reviewed_ccec_path_joined": ccec_joined,
         "ccec_dispatches": ccec_dispatches,
         "yasa_source_count": int(post_ccec_summary.get("markedSourceCount", 0) or 0),
         "yasa_sink_count": int(post_ccec_summary.get("matchedSinkCount", 0) or 0),
@@ -4323,7 +6536,6 @@ runtime_probe_report: dict[str, Any] | None = None,
     trace_path = Path(final_run.get("report_dir") or "") / "report.sarif"
     trace_report: dict[str, Any] | None = None
     if trace_path.exists():
-        dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
         expected_source = dict(inference_case.get("source") or {})
         trace_report = validate_finding_trace(
             trace_path,
@@ -4347,8 +6559,12 @@ runtime_probe_report: dict[str, Any] | None = None,
         "ccec_required": ccec_required,
         "ctpc_required": ctpc_required,
         "static_dataflow_graph_coverage": static_graph_coverage,
+        "composed_static_route": composed_static_route,
         "ccec_checkerMatched": int(ccec.get("checkerMatched", 0) or 0),
-"ctpc_path_proof_basis": (
+        "ctpc_path_proof_basis": (
+            "composed_ast_path_plus_reviewed_consumed_ccec_and_ctpc"
+            if composed_static_route.get("accepted") is True
+            else
             "static_dataflow_graph"
             if static_graph_coverage.get("covered") is True
             else "runtime_identity_plus_reviewed_consumed_ccec"
@@ -4411,7 +6627,7 @@ def _accepted_ccec_runtime_base(execution: dict[str, Any] | None) -> dict[str, A
 def _apply_verified_ccec_dispatches(evidence: dict[str, Any], contract: dict[str, Any] | None,
                                     validation: dict[str, Any] | None,
                                     review: dict[str, Any] | None,
-                                    run: dict[str, Any]) -> dict[str, Any]:
+                                    run: dict[str, Any], dataset_dir: Path) -> dict[str, Any]:
     """Add only reviewed, exactly consumed CCEC targets to the static value graph."""
     consumption = ((run.get("contract_consumption") or {}).get("ccec") or {})
     if (
@@ -4489,11 +6705,34 @@ def _apply_verified_ccec_dispatches(evidence: dict[str, Any], contract: dict[str
             evidence, scoped, evidence.get("sink_backward_slice") or {},
         )
         evidence["static_dataflow_graph"]["reviewed_ccec_dispatches"] = applied
-    evidence["post_ccec_dispatch_evidence"] = {
-        "applied": applied,
-        "source": "accepted_contract_and_exact_materialized_runtime_callsite",
-        "proves_taint_propagation": False,
-    }
+        composed = _composed_static_route_with_ccec(
+            evidence["static_dataflow_graph"], dataset_dir, contract, consumption, review, None,
+        )
+        evidence["post_ccec_dispatch_evidence"] = {
+            "applied": applied,
+            "source": "accepted_contract_and_exact_materialized_runtime_callsite",
+            "proves_taint_propagation": False,
+            "composed_static_route": composed,
+        }
+        if composed.get("accepted") is True:
+            evidence["static_dataflow_graph"]["path_found"] = True
+            evidence["static_dataflow_graph"]["path_edges"] = composed.get("path_edges") or []
+            evidence["static_dataflow_graph"]["composed_ccec_route"] = {
+                "accepted": True,
+                "path_edge_count": composed.get("path_edge_count"),
+                "ccec_dispatch_edge_ids": composed.get("ccec_dispatch_edge_ids") or [],
+                "reason": composed.get("reason"),
+            }
+            evidence["post_ccec_dispatch_evidence"]["composed_static_path_proven"] = True
+        else:
+            evidence["post_ccec_dispatch_evidence"]["composed_static_path_proven"] = False
+    else:
+        evidence["post_ccec_dispatch_evidence"] = {
+            "applied": applied,
+            "source": "accepted_contract_and_exact_materialized_runtime_callsite",
+            "proves_taint_propagation": False,
+            "composed_static_path_proven": False,
+        }
     return {"applied": applied, "skipped": None if applied else "no_exact_verified_dispatch_match"}
 
 
@@ -4510,8 +6749,10 @@ def _refresh_ccec_evidence(case_path: Path, run: dict[str, Any], directory: Path
     evidence_path = directory / "evidence_pack.json"
     build_evidence(case_path, evidence_path, baseline_summary_path=summary)
     evidence = load_json(evidence_path)
+    case_payload = load_json(case_path)
+    dataset_dir = (case_path.parent / str(case_payload.get("dataset_dir") or ".")).resolve()
     dispatch_evidence = _apply_verified_ccec_dispatches(
-        evidence, ccec_contract, ccec_validation, ccec_review, run,
+        evidence, ccec_contract, ccec_validation, ccec_review, run, dataset_dir,
     )
     if dispatch_evidence.get("applied"):
         evidence_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -4565,7 +6806,6 @@ def run_end_to_end_case(
     llm_config: LLMConfig | None = None,
     max_attempts: int = 3,
     prepared_baseline_report: Path | None = None,
-    allow_deferred_ccec_probe: bool = False,
 dependency_source_dirs: list[Path] | None = None,
     runtime_probe_enabled: bool = False,
     prepared_ccec_contract: Path | None = None,
@@ -4592,6 +6832,18 @@ dependency_source_dirs: list[Path] | None = None,
 
     stages: list[dict[str, Any]] = []
     artifacts: dict[str, Any] = {}
+    static_poc_driver = _prepare_static_poc_driver_rule(
+        inference_case, inference_case_path, out_dir
+    )
+    if static_poc_driver is not None:
+        stages.append({
+            "name": "static_poc_lifecycle_driver",
+            "status": "accepted_static_driver",
+            "evidence_kind": static_poc_driver.get("evidence_kind"),
+            "entrypoint": static_poc_driver.get("entrypoint"),
+            "run_configuration_adjustment": static_poc_driver.get("run_configuration_adjustment"),
+            "runtime_execution_claimed": False,
+        })
 
     if prepared_baseline_report is not None:
         prepared = prepared_baseline_report.resolve()
@@ -4656,19 +6908,13 @@ dependency_source_dirs: list[Path] | None = None,
     current_ccec_gate, current_ccec_diagnosis = initial_gate, initial_diagnosis
     ccec_initial_diagnosis = initial_diagnosis
     next_step = initial_diagnosis["diagnosis"].get("next_step")
-    ccec_probe_admitted = (
-        allow_deferred_ccec_probe
-        and llm_config is not None
-        and next_step == "defer"
-    )
-    if ccec_probe_admitted:
-        stages.append({
-            "name": "deferred_ccec_probe_admitted",
-            "status": "candidate_generation_only",
-            "reason": "mixed_case_route; candidate still requires structural checks and LLM-B review",
-        })
     runtime_probe_ccec_route = _runtime_probe_ccec_admissible(
         runtime_probe_enabled, inference_case, initial_gate, initial_diagnosis
+    )
+    runtime_probe_sink_miss_route = bool(
+        runtime_probe_ccec_route
+        and (initial_gate.get("baseline_status") or {}).get("sink_hit") is False
+        and ((initial_diagnosis.get("diagnosis") or {}).get("evidence_features") or {}).get("sink_hit") is False
     )
     if runtime_probe_ccec_route:
         ccec_initial_diagnosis = json.loads(json.dumps(initial_diagnosis))
@@ -4682,6 +6928,42 @@ dependency_source_dirs: list[Path] | None = None,
             "name": "runtime_probe_ccec_routing",
             "status": "admitted",
             "reason": "configured runtime witness with open source/sink corridor and no proven static path",
+        })
+    baseline_status = initial_gate.get("baseline_status") or {}
+    sink_anchor = inference_case.get("sink") or {}
+    sink_backward = initial_gate.get("sink_backward_dependency") or {}
+    sink_anchor_valid = any(
+        observation.get("kind") == "sink_callsite_anchor"
+        and str(observation.get("file") or "") == str(sink_anchor.get("file") or "")
+        and int(observation.get("line") or 0) == int(sink_anchor.get("line") or 0)
+        and str(observation.get("callee") or "") == str(sink_anchor.get("callee") or "")
+        for observation in sink_backward.get("observations") or []
+        if isinstance(observation, dict)
+    )
+    mixed_case_deferred_ccec_route = bool(
+        case.get("gap_type") == "mixed_case"
+        and not runtime_probe_ccec_route
+        and next_step == "defer"
+        and initial_gate.get("gate_status") == "candidate_fn"
+        and baseline_status.get("source_hit") is True
+        and (baseline_status.get("sink_hit") is True or sink_anchor_valid)
+        and baseline_status.get("complete_taint_path_found") is False
+        and int(baseline_status.get("findings") or 0) == 0
+    )
+    if mixed_case_deferred_ccec_route:
+        ccec_initial_diagnosis = json.loads(json.dumps(initial_diagnosis))
+        ccec_initial_diagnosis["diagnosis"]["next_step"] = "run_ccec"
+        ccec_initial_diagnosis["diagnosis"]["needs_post_ccec_rediagnosis"] = True
+        ccec_initial_diagnosis["diagnosis"].setdefault("reason", []).append(
+            "declared mixed_case with both configured endpoints hit and no complete baseline path; "
+            "admit the prescribed CCEC-first probe despite low-confidence defer"
+        )
+        next_step = "run_ccec"
+        stages.append({
+            "name": "mixed_case_deferred_ccec_routing",
+            "status": "admitted",
+            "reason": "the source is runtime-matched and the sink is either runtime-matched or statically anchored, no complete baseline path exists, and the declared mixed-case workflow starts with CCEC",
+            "sink_anchor_valid": sink_anchor_valid,
         })
     pre_ccec_probe_admitted = bool(
         runtime_probe_enabled
@@ -4708,6 +6990,14 @@ dependency_source_dirs: list[Path] | None = None,
             "status": runtime_probe_report.get("status"),
             "accepted": runtime_probe_report.get("accepted") is True,
         })
+        if runtime_probe_sink_miss_route and runtime_probe_report.get("accepted") is not True:
+            next_step = "defer"
+            stages.append({
+                "name": "runtime_probe_ccec_gate",
+                "status": "rejected",
+                "reason": "the explicit stop-at-sink runtime probe did not prove the configured source-to-sink path",
+                "ccec_skipped": True,
+            })
     prepared_ccec_path = prepared_ccec_contract.resolve() if prepared_ccec_contract is not None else None
     if prepared_ccec_path is not None:
         if not prepared_ccec_path.is_file():
@@ -4721,7 +7011,7 @@ dependency_source_dirs: list[Path] | None = None,
         })
     if runtime_probe_ccec_route:
         current_ccec_diagnosis = ccec_initial_diagnosis
-    if next_step in {"run_ccec", "run_ccec_first"} or ccec_probe_admitted or prepared_ccec_path is not None:
+    if next_step in {"run_ccec", "run_ccec_first"} or prepared_ccec_path is not None:
         ccec_attempts: list[dict[str, Any]] = []
         ccec_termination_reason = "initializing"
         ccec_path = ccec_dir / "candidate_edges.json"
@@ -4735,7 +7025,7 @@ dependency_source_dirs: list[Path] | None = None,
             )
             ccec_report = _drop_redundant_concrete_sink_edges(ccec_report, load_json(current_evidence_path))
             ccec_report = _prune_ccec_to_static_path(ccec_report, load_json(current_evidence_path))
-            ccec_report = _add_metagpt_pydantic_callback_edge(
+            ccec_report = _add_runtime_proven_pydantic_callback_edges(
                 ccec_report,
                 load_json(current_evidence_path),
                 (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
@@ -4753,7 +7043,9 @@ dependency_source_dirs: list[Path] | None = None,
         if ccec_report.get("llm_required") and not llm_config:
             stages.append({"name": "llm_ccec_generation", "status": "blocked",
                            "reason": "llm_not_configured", "prompt": str(ccec_prompt_path)})
-        if llm_config and (ccec_report.get("llm_required") or not ccec_report.get("candidate_edges")):
+        if prepared_ccec_path is None and llm_config and (
+            ccec_report.get("llm_required") or not ccec_report.get("candidate_edges")
+        ):
             ccec_path = ccec_dir / "candidate_edges.llm.json"
             ccec_report = _llm_generate_ccec(
                 case=inference_case,
@@ -4784,7 +7076,7 @@ dependency_source_dirs: list[Path] | None = None,
                 load_json(current_evidence_path),
                 (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
             )
-            ccec_report = _add_metagpt_pydantic_callback_edge(
+            ccec_report = _add_runtime_proven_pydantic_callback_edges(
                 ccec_report,
                 load_json(current_evidence_path),
                 (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
@@ -4801,6 +7093,31 @@ dependency_source_dirs: list[Path] | None = None,
                     "candidate_count": len(ccec_report.get("candidate_edges", []) or []),
                 }
             )
+        if prepared_ccec_path is None:
+            ccec_report = _add_static_path_missing_call_edges(
+                ccec_report,
+                load_json(current_evidence_path),
+                dataset_dir=(case_path.parent / str(inference_case["dataset_dir"])).resolve(),
+            )
+            if ccec_report.get("static_path_missing_call_edge_ids"):
+                write_llm_artifacts(ccec_path, ccec_report)
+                ccec_report = _materialize_contract_evidence_paths(
+                    ccec_report,
+                    (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
+                    ccec_path,
+                )
+            ccec_report = _add_sink_executor_callback_ccec_edges(
+                ccec_report,
+                load_json(current_evidence_path),
+                dataset_dir=(case_path.parent / str(inference_case["dataset_dir"])).resolve(),
+            )
+            if ccec_report.get("sink_executor_callback_edge_ids"):
+                write_llm_artifacts(ccec_path, ccec_report)
+                ccec_report = _materialize_contract_evidence_paths(
+                    ccec_report,
+                    (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
+                    ccec_path,
+                )
         if runtime_probe_report and runtime_probe_report.get("accepted") is True:
             dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
             ccec_report, runtime_bindings = _runtime_proven_callback_contract(
@@ -4991,7 +7308,12 @@ dependency_source_dirs: list[Path] | None = None,
                 ccec_termination_reason = "llm_automation_disabled"
                 break
             feedback = ccec_attempts[-1]["feedback"]
-            if post_ccec_diagnosis and _ctpc_static_gate(post_ccec_diagnosis["diagnosis"]):
+            static_poc_gate = _static_poc_ctpc_admissible(
+                inference_case, current_evidence_path, post_ccec_run, ccec_review
+            )
+            if post_ccec_diagnosis and (
+                _ctpc_static_gate(post_ccec_diagnosis["diagnosis"]) or static_poc_gate
+            ):
                 ccec_termination_reason = "advance_to_ctpc"
                 break
             feedback = dict(feedback or {})
@@ -5025,6 +7347,11 @@ dependency_source_dirs: list[Path] | None = None,
                 load_json(current_evidence_path),
                 dataset_dir=(case_path.parent / str(inference_case["dataset_dir"])).resolve(),
             )
+            ccec_report = _add_static_path_missing_call_edges(
+                ccec_report,
+                load_json(current_evidence_path),
+                dataset_dir=(case_path.parent / str(inference_case["dataset_dir"])).resolve(),
+            )
             ccec_report = _drop_redundant_concrete_sink_edges(
                 ccec_report, load_json(current_evidence_path)
             )
@@ -5042,7 +7369,7 @@ dependency_source_dirs: list[Path] | None = None,
                 load_json(current_evidence_path),
                 (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
             )
-            ccec_report = _add_metagpt_pydantic_callback_edge(
+            ccec_report = _add_runtime_proven_pydantic_callback_edges(
                 ccec_report,
                 load_json(current_evidence_path),
                 (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
@@ -5504,16 +7831,30 @@ dependency_source_dirs: list[Path] | None = None,
             stages.append({
                 "name": "ctpc_gate",
                 "status": "admitted",
-                "reason": "runtime_identity_path_joined_to_reviewed_consumed_ccec_and_post_ccec_sink",
+                "reason": "runtime_identity_path_joined_to_reviewed_consumed_ccec_boundary",
             })
 
-        runtime_path_proven = _runtime_proves_post_ccec_path(post_ccec_run, post_ccec_diagnosis)
+        runtime_path_proven = (
+            _runtime_proves_post_ccec_path(post_ccec_run, post_ccec_diagnosis)
+            or _runtime_ctpc_admissible(
+                runtime_probe_report, inference_case, post_ccec_run, ccec_review
+            )
+        )
         if runtime_path_proven:
             should_try_ctpc = True
             stages.append({
                 "name": "ctpc_gate",
                 "status": "admitted",
                 "reason": "ccec_materialized_and_yasa_reached_configured_sink",
+            })
+        if _static_poc_ctpc_admissible(
+            inference_case, post_ccec_evidence_path, post_ccec_run, ccec_review
+        ):
+            should_try_ctpc = True
+            stages.append({
+                "name": "ctpc_gate",
+                "status": "admitted",
+                "reason": "static_poc_lifecycle_joined_to_reviewed_consumed_ccec_and_post_ccec_sink",
             })
     elif initial_diagnosis["diagnosis"].get("next_step") == "run_ctpc":
         should_try_ctpc = (
@@ -5571,7 +7912,10 @@ dependency_source_dirs: list[Path] | None = None,
                         "line": source_line,
                         "symbol": str(source_anchor.get("symbol") or ""),
                         "evidence": str(source_anchor.get("expr") or "runtime-proven source anchor"),
-                        "runtime_path_proof": "YASA consumed the reviewed CCEC route and reached the configured sink",
+                        "runtime_path_proof": (
+                            "accepted runtime identity probe reached the configured sink argument and its "
+                            "execution stack joined a reviewed, reliably consumed CCEC callsite"
+                        ),
                     }
             ctpc_response = _materialize_contract_evidence_paths(
                 ctpc_response, (case_path.parent / str(inference_case["dataset_dir"])).resolve(), ctpc_path
@@ -5697,6 +8041,38 @@ dependency_source_dirs: list[Path] | None = None,
             for attempt in range(2, max_attempts + 1):
                 if (ctpc_review or {}).get("status") == "accepted" and has_validated_finding(final_run):
                     break
+                if (
+                    (ctpc_review or {}).get("status") == "accepted"
+                    and final_run.get("result") == "finding"
+                ):
+                    current_evidence = load_json(
+                        post_ccec_evidence_path if post_ccec_run else current_evidence_path
+                    )
+                    attempt_closure = _validate_closed_loop(
+                        case_path=case_path,
+                        inference_case=inference_case,
+                        final_run=final_run,
+                        ccec_required=ccec_path is not None,
+                        ctpc_required=ctpc_path is not None,
+                        ctpc_contract=(ctpc_execution or {}).get("contract") or ctpc_response,
+                        static_dataflow_graph=current_evidence.get("static_dataflow_graph"),
+                        oracle_accessed=False,
+                        out_dir=out_dir,
+                        ccec_review=(ccec_execution or {}).get("review") or ccec_review,
+                        ctpc_review=(ctpc_execution or {}).get("review") or ctpc_review,
+                        runtime_probe_report=runtime_probe_report,
+                        post_ccec_run=post_ccec_run,
+                        runtime_path_proven=runtime_path_proven,
+                    )
+                    stages.append({
+                        "name": "ctpc_closed_loop_acceptance",
+                        "attempt": attempt - 1,
+                        "status": "accepted" if attempt_closure.get("accepted") is True else "not_accepted",
+                        "failures": attempt_closure.get("failures") or [],
+                        "ctpc_path_proof_basis": attempt_closure.get("ctpc_path_proof_basis"),
+                    })
+                    if attempt_closure.get("accepted") is True:
+                        break
                 feedback = build_runtime_feedback(
                     final_run,
                     "ctpc",
@@ -5859,7 +8235,9 @@ dependency_source_dirs: list[Path] | None = None,
             "final_result": "finding" if closure_validation["accepted"] else "invalid_finding" if final_run and final_run.get("result") == "finding" else (final_run.get("result") if final_run else "not_run"),
             "closure_accepted": closure_validation["accepted"],
             "closure_failures": closure_validation["failures"],
-            "deferred_ccec_probe_admitted": ccec_probe_admitted,
+            "deferred_ccec_probe_admitted": bool(
+                mixed_case_deferred_ccec_route or runtime_probe_ccec_route
+            ),
             "runtime_path_proven_after_ccec": runtime_path_proven,
             "attempt_count": attempt_count,
             "pass_at": pass_at,

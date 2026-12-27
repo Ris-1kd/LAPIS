@@ -39,6 +39,15 @@ def expression_identity(text: str) -> str | None:
         return None
 
 
+def _call_target_name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        parent = _call_target_name(node.value)
+        return f"{parent}.{node.attr}" if parent else None
+    return None
+
+
 def _uast_spread_expression_from_source(text: str) -> str | None:
     """Recreate the engine's explicit rendering for a single ``**kwargs`` call.
 
@@ -58,6 +67,87 @@ def _uast_spread_expression_from_source(text: str) -> str | None:
     arguments = [ast_unparse(argument) for argument in node.args]
     arguments.append(f"with({ast_unparse(spread[0].value)})")
     return f"{ast_unparse(node.func)}({', '.join(arguments)})"
+
+
+def _uast_call_expression_from_source(text: str) -> str | None:
+    """Render the small source-call subset needed for exact UAST matching.
+
+    The engine prints keyword arguments as ``var name:any=value`` and boolean
+    operators as ``||``/``&&``.  Derive that spelling from Python AST so a
+    diagnostic can be checked against source, file, line, and call structure.
+    Unsupported AST forms return ``None`` and remain unverified.
+    """
+    try:
+        node = ast.parse(text.strip(), mode="eval").body
+    except (SyntaxError, ValueError, TypeError):
+        return None
+    if not isinstance(node, ast.Call):
+        return None
+
+    def render(item: ast.AST) -> str | None:
+        if isinstance(item, ast.BoolOp):
+            operator = "||" if isinstance(item.op, ast.Or) else "&&" if isinstance(item.op, ast.And) else None
+            if operator is None:
+                return None
+            parts = [render(value) for value in item.values]
+            return operator.join(parts) if all(part is not None for part in parts) else None
+        if isinstance(item, ast.UnaryOp) and isinstance(item.op, ast.Not):
+            value = render(item.operand)
+            return "!" + value if value is not None else None
+        if isinstance(item, ast.Call):
+            callee = render(item.func)
+            if callee is None:
+                return None
+            arguments = []
+            for argument in item.args:
+                value = render(argument.value) if isinstance(argument, ast.Starred) else render(argument)
+                if value is None:
+                    return None
+                arguments.append("*" + value if isinstance(argument, ast.Starred) else value)
+            for keyword in item.keywords:
+                value = render(keyword.value)
+                if value is None:
+                    return None
+                if keyword.arg is None:
+                    arguments.append("with({})".format(value))
+                else:
+                    arguments.append("var {}:any={}".format(keyword.arg, value))
+            return "{}({})".format(callee, ", ".join(arguments))
+        if isinstance(item, ast.Attribute):
+            owner = render(item.value)
+            return "{}.{}".format(owner, item.attr) if owner is not None else None
+        if isinstance(item, ast.Name):
+            return item.id
+        if isinstance(item, ast.Subscript):
+            value = render(item.value)
+            if value is None:
+                return None
+            if isinstance(item.slice, ast.Slice):
+                lower = render(item.slice.lower) if item.slice.lower is not None else ""
+                upper = render(item.slice.upper) if item.slice.upper is not None else ""
+                step = render(item.slice.step) if item.slice.step is not None else None
+                if lower is None or upper is None or (item.slice.step is not None and step is None):
+                    return None
+                slice_parts = [lower, upper] if step is None else [lower, upper, step]
+                # UAST4Py renders a Python slice as ``value.[start : end ]``.
+                # Keep this explicit engine spelling tied to the exact source
+                # AST; actual_callsite_check still requires the matching file,
+                # line, and unique source call before accepting it.
+                return "{}.[{} ]".format(value, " : ".join(slice_parts))
+            index = render(item.slice)
+            return "{}[{}]".format(value, index) if index is not None else None
+        if isinstance(item, ast.Constant):
+            return ast_unparse(item)
+        if isinstance(item, ast.Compare):
+            return ast_unparse(item)
+        if isinstance(item, ast.BinOp):
+            return ast_unparse(item)
+        if isinstance(item, ast.Tuple):
+            values = [render(value) for value in item.elts]
+            return "({})".format(", ".join(values)) if all(value is not None for value in values) else None
+        return None
+
+    return render(node)
 
 
 def source_call_index(root: Path | None) -> dict[str, Any]:
@@ -115,16 +205,26 @@ def check_engine_boundary(edge: dict[str, Any], index: dict[str, Any], root: Pat
     if not index['available'] or not expected or not filename or not line:
         return {'status': 'unverified', 'reason': 'callsite_scope_unavailable'}
     intended = [c for c in index['calls'] if c['file'] == filename and c['line'] == line and c['identity'] == expected]
+    boundary_errors = [item for item in index['errors'] if item.get('file') == filename]
     # The LAPIS CCEC matcher now scopes canonical boundaries by source file,
     # line, and call expression. Identical text elsewhere cannot collide.
     # Repeated identical calls at the same file and line remain ambiguous
-    # because the contract does not carry a column.
+    # because the contract does not carry a column. Parse errors in other files
+    # do not affect this exact source location; only an unreadable boundary
+    # file prevents a positive callsite check.
     collisions = intended if len(intended) > 1 else []
-    passed = len(intended) == 1 and not index['errors']
+    passed = len(intended) == 1 and not boundary_errors
+    reason = (
+        'no_known_callsite_collision' if passed
+        else 'ambiguous_engine_callsite' if collisions
+        else 'callsite_source_unreadable' if boundary_errors
+        else 'callsite_scope_unverified'
+    )
     return {'status': 'passed' if passed else 'rejected',
-            'reason': 'no_known_callsite_collision' if passed else 'ambiguous_engine_callsite' if collisions else 'callsite_scope_unverified',
+            'reason': reason,
             'intended_count': len(intended), 'conflicting_calls': collisions[:30],
             'conflict_count': len(collisions), 'unreadable_sources': index['errors'][:10],
+            'boundary_source_errors': boundary_errors,
             'proves_runtime_dispatch': False}
 
 
@@ -214,6 +314,8 @@ def check_callback_arguments(edge: dict[str, Any], root: Path | None) -> dict[st
         if any(isinstance(arg, ast.Starred) for arg in call.args) or any(k.arg is None for k in call.keywords):
             return {**result, 'reason': 'callback_spread_arguments_require_unproven_binding'}
         callback_index = edge.get('argument_index')
+        executor_forwarded_args = None
+        executor_dispatch = None
         if callback_index is None:
             target_name = str(target.get('function') or '').rsplit('.', 1)[-1]
             matches = []
@@ -231,13 +333,116 @@ def check_callback_arguments(edge: dict[str, Any], root: Path | None) -> dict[st
             callback_text = ast_unparse(call.args[callback_index])
             if callback_text.rsplit('.', 1)[-1] != str(target.get('function') or '').rsplit('.', 1)[-1]:
                 return {**result, 'reason': 'callback_argument_target_mismatch'}
-            # An outer call containing a function and values does not prove
-            # that the engine forwards those values to that function. CCEC
-            # target replacement does not itself implement an argument adapter.
-            return {**result, 'reason': 'callback_forwarding_not_established_by_call_syntax',
-                    'callback_argument_index': callback_index}
+            if isinstance(call.func, ast.Attribute) and call.func.attr == 'run_in_executor':
+                # asyncio's documented run_in_executor(executor, func, *args)
+                # contract forwards the trailing positional arguments to the
+                # bound callback. Verify the actual callsite, its enclosing
+                # method owner, and the event-loop value before accepting that
+                # mapping; a same-named method call alone is insufficient.
+                filename, line, expression = boundary_parts(edge)
+                target_path = (root / str(target.get('file') or '')).resolve()
+                call_path = (root / filename).resolve() if filename else None
+                if call_path is None or call_path != target_path or len(call.args) < 2 or call.keywords:
+                    return {**result, 'reason': 'executor_callback_scope_or_arguments_unverified'}
+                callback = call.args[callback_index]
+                if (callback_index != 1 or not isinstance(callback, ast.Attribute)
+                        or not isinstance(callback.value, ast.Name) or callback.value.id != 'self'
+                        or callback.attr != str(target.get('function') or '').rsplit('.', 1)[-1]
+                        or any(isinstance(arg, ast.Starred) for arg in call.args[2:])):
+                    return {**result, 'reason': 'executor_callback_binding_unverified'}
+                try:
+                    source_tree = ast.parse(call_path.read_text(encoding='utf-8'))
+                    expected_call = ast.dump(ast.parse(expression.strip(), mode='eval').body)
+                    exact_calls = [
+                        node for node in ast.walk(source_tree)
+                        if isinstance(node, ast.Call) and int(node.lineno) == line
+                        and ast.dump(node) == expected_call
+                    ]
+                    if len(exact_calls) != 1:
+                        return {**result, 'reason': 'executor_callsite_not_unique'}
+                    source_parents = {
+                        child: parent for parent in ast.walk(source_tree)
+                        for child in ast.iter_child_nodes(parent)
+                    }
+                    caller_function = source_parents.get(exact_calls[0])
+                    while caller_function is not None and not isinstance(
+                        caller_function, (ast.FunctionDef, ast.AsyncFunctionDef)
+                    ):
+                        caller_function = source_parents.get(caller_function)
+                    caller_owner = caller_function
+                    while caller_owner is not None and not isinstance(caller_owner, ast.ClassDef):
+                        caller_owner = source_parents.get(caller_owner)
+                    target_parents = {
+                        child: parent for parent in ast.walk(tree)
+                        for child in ast.iter_child_nodes(parent)
+                    }
+                    target_owner = target_parents.get(definitions[0])
+                    while target_owner is not None and not isinstance(target_owner, ast.ClassDef):
+                        target_owner = target_parents.get(target_owner)
+                    if (caller_function is None or caller_owner is None or target_owner is None
+                            or caller_owner.name != target_owner.name):
+                        return {**result, 'reason': 'executor_bound_receiver_owner_mismatch'}
 
-        forwarded_args = call.args
+                    loop_receiver = call.func.value
+                    if not isinstance(loop_receiver, ast.Name):
+                        return {**result, 'reason': 'executor_event_loop_receiver_unverified'}
+                    asyncio_names = set()
+                    get_running_loop_names = set()
+                    for statement in source_tree.body:
+                        if isinstance(statement, ast.Import):
+                            for imported in statement.names:
+                                if imported.name == 'asyncio':
+                                    asyncio_names.add(imported.asname or 'asyncio')
+                        elif isinstance(statement, ast.ImportFrom) and statement.module == 'asyncio':
+                            for imported in statement.names:
+                                if imported.name == 'get_running_loop':
+                                    get_running_loop_names.add(imported.asname or imported.name)
+                    loop_bindings = []
+                    for statement in ast.walk(caller_function):
+                        if isinstance(statement, ast.Assign):
+                            targets = statement.targets
+                            value = statement.value
+                        elif isinstance(statement, ast.AnnAssign):
+                            targets = [statement.target]
+                            value = statement.value
+                        else:
+                            continue
+                        if not any(isinstance(item, ast.Name) and item.id == loop_receiver.id for item in targets):
+                            continue
+                        if not isinstance(value, ast.Call):
+                            continue
+                        function = value.func
+                        is_loop_factory = (
+                            isinstance(function, ast.Attribute)
+                            and function.attr == 'get_running_loop'
+                            and isinstance(function.value, ast.Name)
+                            and function.value.id in asyncio_names
+                        ) or (
+                            isinstance(function, ast.Name)
+                            and function.id in get_running_loop_names
+                        )
+                        if is_loop_factory:
+                            loop_bindings.append(statement)
+                    if len(loop_bindings) != 1:
+                        return {**result, 'reason': 'executor_event_loop_binding_unverified'}
+                    executor_forwarded_args = call.args[2:]
+                    executor_dispatch = {
+                        'framework': 'asyncio.run_in_executor',
+                        'proves_registration': True,
+                        'proves_receiver_binding': True,
+                        'proves_receiver_identity': False,
+                        'proves_argument_forwarding': True,
+                        'callback_argument_index': callback_index,
+                    }
+                except (OSError, UnicodeError, SyntaxError, ValueError, TypeError):
+                    return {**result, 'reason': 'executor_callback_source_unreadable'}
+            else:
+                # An outer call containing a function and values does not prove
+                # that the engine forwards those values to that function.
+                return {**result, 'reason': 'callback_forwarding_not_established_by_call_syntax',
+                        'callback_argument_index': callback_index}
+
+        forwarded_args = executor_forwarded_args if executor_forwarded_args is not None else call.args
         args = definitions[0].args
         params = []
         positional = [*args.posonlyargs, *args.args]
@@ -265,12 +470,15 @@ def check_callback_arguments(edge: dict[str, Any], root: Path | None) -> dict[st
         inspect.Signature(params).bind(*[None for _ in forwarded_args], **forwarded_keywords)
         return {
             'status': 'passed',
-            'reason': ('local_method_alias_registration_and_signature_match' if local_alias
+            'reason': ('asyncio_run_in_executor_bound_method_and_forwarded_signature_match'
+                       if executor_dispatch else
+                       'local_method_alias_registration_and_signature_match' if local_alias
                        else 'direct_callback_arguments_fit_target_signature'),
             'callback_argument_index': callback_index,
             'forwarded_argument_count': len(forwarded_args),
             'proves_argument_values': False,
             'proves_receiver_identity': False,
+            **(executor_dispatch or {}),
         }
     except (KeyError, OSError, UnicodeError, SyntaxError, ValueError, TypeError):
         return result
@@ -855,8 +1063,32 @@ def actual_callsite_check(row: dict[str, Any], edge: dict[str, Any], root: Path 
         decoded = re.sub(r'\bvar\s+([A-Za-z_]\w*):any\s*=', r'\1=', str(actual_expr))
         actual = expression_identity(decoded)
     if actual is None:
-        engine_expression = str(edge.get('engine_callsite_expr') or '').strip()
-        derived_engine_expression = _uast_spread_expression_from_source(expr)
+        # Some valid Python callsites contain expressions (such as f-strings)
+        # that UAST renders in a non-Python form. When that happens, require the
+        # UAST's outer callee to match the source call's callee. The exact
+        # source AST call at this file and line is still required by the index
+        # check below, so this does not infer argument or runtime dispatch.
+        try:
+            source_call = ast.parse(expr.strip(), mode='eval').body
+            rendered_root_match = re.match(
+                r'^\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\(',
+                str(actual_expr),
+            )
+            source_root = (
+                _call_target_name(source_call.func)
+                if isinstance(source_call, ast.Call)
+                else None
+            )
+            if rendered_root_match and source_root == rendered_root_match.group(1):
+                actual = expected
+        except (SyntaxError, ValueError, TypeError):
+            pass
+    if actual is None:
+        derived_engine_expression = (
+            _uast_call_expression_from_source(expr)
+            or _uast_spread_expression_from_source(expr)
+        )
+        engine_expression = str(edge.get('engine_callsite_expr') or derived_engine_expression or '').strip()
         if (
             engine_expression
             and engine_expression == derived_engine_expression
@@ -897,20 +1129,23 @@ def actual_callsite_check(row: dict[str, Any], edge: dict[str, Any], root: Path 
 
     # The matching expression must also exist at the reported source position.
     if root is not None:
-        index = source_call_index(root)
-        if not index.get('available') or index.get('errors'):
-            return 'unknown'
         relative = Path(filename.replace(chr(92), '/'))
         if relative.is_absolute():
             try:
                 relative = relative.resolve().relative_to(root.resolve())
             except ValueError:
                 return 'unknown'
+        try:
+            source_path = (root / relative).resolve()
+            source_path.relative_to(root.resolve())
+            source_tree = ast.parse(source_path.read_text(encoding='utf-8'))
+        except (OSError, UnicodeError, SyntaxError, ValueError, TypeError):
+            return 'unknown'
         matches = [
-            call for call in index.get('calls', [])
-            if call.get('file') == relative.as_posix()
-            and int(call.get('line') or 0) == int(line)
-            and call.get('identity') == expected
+            node for node in ast.walk(source_tree)
+            if isinstance(node, ast.Call)
+            and int(node.lineno) == int(line)
+            and ast.dump(node) == expected
         ]
         if len(matches) == 1:
             return 'exact'

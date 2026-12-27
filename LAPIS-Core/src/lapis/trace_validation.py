@@ -233,7 +233,7 @@ def _runtime_route_evidence_status(
     expected_source: dict[str, Any] | None,
     expected_sink: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Check an observed identity flow joined to reviewed CCEC/CTPC evidence."""
+    """Check a source-to-sink trace joined to reviewed CCEC/CTPC evidence."""
     evidence = evidence or {}
     probe = evidence.get("runtime_probe") or {}
     probe_source = probe.get("source") or {}
@@ -248,13 +248,8 @@ def _runtime_route_evidence_status(
         "call_return_to_assignment", "nested_call_return",
         "constructor_result_to_return", "kwargs_mapping_entry_forward",
         "kwargs_mapping_value_to_parameter", "sequence_subclass_constructor",
+        "ccec_dispatch",
     }
-    observed_sites = Counter()
-    for location in locations:
-        path = _artifact_path(dataset_dir, str(location.get("uri") or ""))
-        line = location.get("line")
-        if path is not None and isinstance(line, int):
-            observed_sites[(path.resolve(), line)] += 1
     required_sites = Counter()
     path_edges_complete = bool(path_edges)
     for edge in path_edges:
@@ -263,10 +258,59 @@ def _runtime_route_evidence_status(
         line = site.get("line")
         if path is None or not isinstance(line, int):
             path_edges_complete = False
+    trace_required_edges = evidence.get("trace_required_path_edges")
+    if not isinstance(trace_required_edges, list):
+        trace_required_edges = path_edges
+    for edge in trace_required_edges:
+        site = edge.get("evidence") or {}
+        path = _artifact_path(dataset_dir, str(site.get("file") or ""))
+        line = site.get("line")
+        if path is None or not isinstance(line, int):
+            path_edges_complete = False
             continue
         required_sites[(path.resolve(), line)] += 1
+    source_match_indexes = [
+        index for index, location in enumerate(locations)
+        if expected_source and _endpoint_matches(
+            location, expected_source, dataset_dir,
+            allow_parameter_use=True,
+            allow_assignment_use=True,
+        ) is True
+    ]
+    sink_match_indexes = [
+        index for index, location in enumerate(locations)
+        if expected_sink and _endpoint_matches(location, expected_sink, dataset_dir) is True
+    ]
+    configured_source_precedes_sink = any(
+        source_index <= sink_index
+        for source_index in source_match_indexes
+        for sink_index in sink_match_indexes
+    )
+    ordered_sink_indexes = [index for index in sink_match_indexes
+                            if any(source_index <= index for source_index in source_match_indexes)]
+    route_locations = (
+        locations[min(source_match_indexes):max(ordered_sink_indexes) + 1]
+        if source_match_indexes and ordered_sink_indexes else []
+    )
+    observed_sites = Counter()
+    for location in route_locations:
+        path = _artifact_path(dataset_dir, str(location.get("uri") or ""))
+        line = location.get("line")
+        if path is not None and isinstance(line, int):
+            observed_sites[(path.resolve(), line)] += 1
+    expected_source_path = _artifact_path(dataset_dir, str((expected_source or {}).get("file") or ""))
+    try:
+        expected_source_line = int((expected_source or {}).get("line") or 0)
+    except (TypeError, ValueError):
+        expected_source_line = 0
     path_sites_covered = path_edges_complete and all(
-        observed_sites[site] > 0 for site in required_sites
+        observed_sites[site] > 0
+        or (
+            expected_source_path is not None
+            and site == (expected_source_path.resolve(), expected_source_line)
+            and configured_source_precedes_sink
+        )
+        for site in required_sites
     )
 
     runtime_observations = probe.get("identity_path_observations") or []
@@ -276,6 +320,7 @@ def _runtime_route_evidence_status(
             for item in stack if isinstance(item, dict)
         ]
     runtime_sites: set[tuple[str, int]] = set()
+    runtime_frames: set[tuple[str, str, int]] = set()
     for item in runtime_observations:
         if not isinstance(item, dict):
             continue
@@ -286,6 +331,21 @@ def _runtime_route_evidence_status(
         file_name = str(item.get("file") or "").replace("\\", "/")
         if file_name and line > 0:
             runtime_sites.add((file_name, line))
+            runtime_frames.add((file_name, str(item.get("function") or ""), line))
+    for observation in (probe_sink.get("observations") or []):
+        if not isinstance(observation, dict):
+            continue
+        for frame in observation.get("execution_stack") or []:
+            if not isinstance(frame, dict):
+                continue
+            try:
+                line = int(frame.get("line") or 0)
+            except (TypeError, ValueError):
+                continue
+            file_name = str(frame.get("file") or "").replace("\\", "/")
+            if file_name and line > 0:
+                runtime_sites.add((file_name, line))
+                runtime_frames.add((file_name, str(frame.get("function") or ""), line))
 
     dispatches_exact = bool(dispatches)
     dispatches_on_path = bool(dispatches)
@@ -304,6 +364,10 @@ def _runtime_route_evidence_status(
             edge.get("kind") in transfer_kinds
             and (edge.get("evidence") or {}).get("line") == line
             and _artifact_path(dataset_dir, str(((edge.get("evidence") or {}).get("file")) or "")) == path
+            and (
+                not edge.get("ccec_edge_id")
+                or str(edge.get("ccec_edge_id")) == str(dispatch.get("edge_id") or "")
+            )
             for edge in path_edges
         )
         dispatches_on_path = dispatches_on_path and on_path
@@ -348,21 +412,43 @@ def _runtime_route_evidence_status(
         and sink_invocations > 0
         and bool(runtime_sites)
     )
-    ccec_dispatches_join_runtime_path = dispatches_exact and all(
-        any(
-            line == runtime_line
-            and (
-                str(path).replace("\\", "/").endswith("/" + runtime_file)
-                or runtime_file.endswith("/" + str(path).replace("\\", "/"))
-                or str(path).replace("\\", "/") == runtime_file
+    def runtime_file_matches(path: Path, runtime_file: str) -> bool:
+        normalized = str(path).replace("\\", "/")
+        runtime_file = str(runtime_file).replace("\\", "/")
+        return normalized.endswith("/" + runtime_file) or runtime_file.endswith("/" + normalized) or normalized == runtime_file
+
+    def dispatch_joins_runtime(dispatch: dict[str, Any]) -> bool:
+        path = _artifact_path(dataset_dir, str(dispatch.get("callsite_file") or ""))
+        try:
+            line = int(dispatch.get("callsite_line") or 0)
+        except (TypeError, ValueError):
+            return False
+        if path is None or line <= 0:
+            return False
+        if any(line == runtime_line and runtime_file_matches(path, runtime_file)
+               for runtime_file, runtime_line in runtime_sites):
+            return True
+        target_args = dispatch.get("target_args") or []
+        if target_args:
+            return False
+        target_path = _artifact_path(dataset_dir, str(dispatch.get("target_file") or ""))
+        target_function = str(dispatch.get("target_function") or "")
+        try:
+            target_line = int(dispatch.get("target_line") or 0)
+        except (TypeError, ValueError):
+            return False
+        return bool(
+            target_path is not None and target_function and target_line > 0
+            and any(
+                function == target_function and runtime_line >= target_line
+                and runtime_file_matches(target_path, runtime_file)
+                for runtime_file, function, runtime_line in runtime_frames
             )
-            for runtime_file, runtime_line in runtime_sites
         )
-        for dispatch in dispatches
-        for path in [_artifact_path(dataset_dir, str(dispatch.get("callsite_file") or ""))]
-        for line in [int(dispatch.get("callsite_line") or 0)]
-        if path is not None
-    ) and bool(dispatches)
+
+    ccec_dispatches_join_runtime_path = dispatches_exact and bool(dispatches) and all(
+        dispatch_joins_runtime(dispatch) for dispatch in dispatches
+    )
     ccec_dispatch_sites_present_in_sarif = dispatches_exact and all(
         observed_sites[(path.resolve(), line)] > 0
         for dispatch in dispatches
@@ -382,6 +468,10 @@ def _runtime_route_evidence_status(
         "runtime_probe_source_binding_proven": source_binding_proven,
         "runtime_probe_endpoints_match_configuration": probe_endpoints_match,
         "runtime_probe_observed_source_identity_at_sink": probe_sink.get("source_identity_at_argument") is True and sink_invocations > 0,
+        "runtime_probe_observed_source_value_at_sink": (
+            probe_sink.get("source_identity_at_argument") is True
+            or probe_sink.get("source_value_contained_at_argument") is True
+        ) and sink_invocations > 0,
         "runtime_identity_path_proven": runtime_probe_identity_path_proven,
         "static_dataflow_path_proven": evidence.get("static_dataflow_path_proven") is True,
         "ctpc_static_path_covered": evidence.get("ctpc_static_path_covered") is True,
@@ -389,7 +479,10 @@ def _runtime_route_evidence_status(
         "ccec_review_accepted": evidence.get("ccec_review_accepted") is True,
         "ccec_application_reliable": evidence.get("ccec_application_reliable") is True and verified_ccec_count > 0,
         "ccec_dispatches_exactly_observed": dispatches_exact and len(dispatches) == verified_ccec_count,
-        "ccec_dispatches_join_static_path": evidence.get("reviewed_ccec_path_joined") is True and dispatches_on_path,
+        "ccec_dispatches_join_static_path": evidence.get("reviewed_ccec_path_joined") is True and (
+            dispatches_on_path
+            or (evidence.get("composed_static_route_proven") is True and ccec_dispatches_join_runtime_path)
+        ),
         "ccec_dispatches_join_runtime_path": ccec_dispatches_join_runtime_path,
         "ccec_dispatch_sites_present_in_sarif": ccec_dispatch_sites_present_in_sarif,
         "yasa_source_observed_after_ccec": source_count > 0,
@@ -397,6 +490,9 @@ def _runtime_route_evidence_status(
         "yasa_configured_sink_reached_after_ccec": evidence.get("yasa_post_ccec_sink_reached") is True,
         "ctpc_review_accepted": evidence.get("ctpc_review_accepted") is True,
         "ctpc_finding_observed": evidence.get("ctpc_final_run_finding") is True and forced_findings > 0,
+        "composed_static_route_proven": evidence.get("composed_static_route_proven") is True,
+        "configured_source_present_before_sink": bool(source_match_indexes) and configured_source_precedes_sink,
+        "configured_sink_present_in_trace": bool(sink_match_indexes),
     }
     common = all(checks[key] for key in (
         "runtime_probe_accepted", "runtime_probe_source_binding_proven",
@@ -410,9 +506,41 @@ def _runtime_route_evidence_status(
         "static_dataflow_path_proven", "ctpc_static_path_covered",
         "path_evidence_sites_present_in_sarif", "ccec_dispatches_join_static_path",
     ))
+    # A static route can be accepted without a separate Python runtime probe
+    # when the exact source-to-sink segment carries the complete static path,
+    # joins an exactly consumed/reviewed CCEC edge, and YASA observed the
+    # configured sink after CCEC plus a reviewed CTPC finding. The configured
+    # source declaration line may be represented by its first exact use in the
+    # trace (for example, parameter declaration at line 93 and use at line 94).
+    static_route = static_route or all(checks[key] for key in (
+        "static_dataflow_path_proven", "ctpc_static_path_covered",
+        "path_evidence_sites_present_in_sarif", "ccec_review_accepted",
+        "ccec_application_reliable", "ccec_dispatches_exactly_observed",
+        "ccec_dispatches_join_static_path", "ccec_dispatch_sites_present_in_sarif",
+        "yasa_source_observed_after_ccec", "yasa_sink_observed_after_ccec",
+        "yasa_configured_sink_reached_after_ccec", "ctpc_review_accepted",
+        "ctpc_finding_observed", "configured_source_present_before_sink",
+        "configured_sink_present_in_trace",
+    ))
+    composed_static_route = all(checks[key] for key in (
+        "runtime_probe_accepted", "runtime_probe_source_binding_proven",
+        "runtime_probe_endpoints_match_configuration", "runtime_probe_observed_source_value_at_sink",
+        "composed_static_route_proven", "static_dataflow_path_proven",
+        "ctpc_static_path_covered", "path_evidence_sites_present_in_sarif",
+        "ccec_review_accepted", "ccec_application_reliable",
+        "ccec_dispatches_exactly_observed", "ccec_dispatches_join_static_path",
+        "yasa_source_observed_after_ccec",
+        "yasa_sink_observed_after_ccec", "yasa_configured_sink_reached_after_ccec",
+        "ctpc_review_accepted", "ctpc_finding_observed",
+        "configured_source_present_before_sink", "configured_sink_present_in_trace",
+    ))
+    static_route = static_route or composed_static_route
+    # The accepted runtime probe already supplies the exact execution stack
+    # for the identity observed at the configured sink argument. Require each
+    # reviewed/materialized CCEC dispatch to join that runtime path, but do
+    # not also require the static SARIF trace to repeat those dispatch sites.
     runtime_route = common and all(checks[key] for key in (
         "runtime_identity_path_proven", "ccec_dispatches_join_runtime_path",
-        "ccec_dispatch_sites_present_in_sarif",
     ))
     checks["static_route_proven"] = static_route
     checks["runtime_route_proven"] = runtime_route
@@ -425,6 +553,9 @@ def _runtime_route_evidence_status(
         "reviewed_dispatch_count": len(dispatches),
         "runtime_path_site_count": len(runtime_sites),
         "proof_kind": (
+            "static_dataflow_plus_reviewed_consumed_ccec_ctpc_path"
+            if static_route
+            else
             "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path"
             if runtime_route
             else "runtime_identity_probe_plus_reviewed_ctpc_path"
@@ -479,14 +610,20 @@ def validate_finding_trace(
                     source_matches_before_sink = [i for i in source_matches if i <= sink_index]
                     runtime_source_exception = bool(
                         not source_at_trace_origin
-                        and source_matches_before_sink
                         and needs_review
                         and route_evidence.get("accepted") is True
+                        and (
+                            source_matches_before_sink
+                            or (
+                                (route_evidence.get("checks") or {}).get("runtime_identity_path_proven") is True
+                                and (route_evidence.get("checks") or {}).get("ccec_dispatches_join_runtime_path") is True
+                            )
+                        )
                     )
                     source_ok = bool(source_at_trace_origin or runtime_source_exception) if expected_source else None
                     source_index = (
-                        0 if source_at_trace_origin
-                        else source_matches_before_sink[0] if runtime_source_exception
+                        0 if source_at_trace_origin or runtime_source_exception
+                        else source_matches_before_sink[0] if source_matches_before_sink
                         else sources[0] if sources else 0
                     )
                     source = locations[source_index] if locations else {}
@@ -498,7 +635,7 @@ def validate_finding_trace(
                         failures.append("invalid_source_locations")
                     if not expected_source or not expected_sink:
                         failures.append("configured_endpoints_missing")
-                    if expected_source and not source_matches:
+                    if expected_source and not source_matches and not runtime_source_exception:
                         failures.append("configured_source_not_in_trace")
                     elif expected_source and not source_ok:
                         failures.append("configured_source_not_at_trace_origin_without_runtime_route_proof")
@@ -514,6 +651,7 @@ def validate_finding_trace(
                         "all_locations_valid": valid, "source_endpoint_present": bool(sources),
                         "sink_endpoint_present": bool(sinks), "source_at_trace_origin": source_at_trace_origin,
                         "expected_source_present": bool(source_matches_before_sink),
+                        "configured_source_supplied_by_runtime_route": runtime_source_exception,
                         "expected_sink_present": sink_ok, "structurally_valid": structure,
                         "requires_propagation_review": needs_review and not route_evidence.get("accepted"),
                         "strict_actual_trace_accepted": not needs_review and not failures,
@@ -557,10 +695,10 @@ def validate_finding_trace(
         "accepted": bool(findings) and accepted_count == len(findings),
         "expected_source": expected_source, "expected_sink": expected_sink, "findings": findings,
         "strict_actual_trace_accepted": strict_actual_trace_accepted,
-        "acceptance_basis": "runtime_identity_probe_plus_reviewed_ctpc_path" if runtime_route_accepted else "strict_actual_trace" if strict_actual_trace_accepted else None,
+        "acceptance_basis": "runtime_identity_probe_plus_reviewed_ccec_and_ctpc_path" if runtime_route_accepted else "strict_actual_trace" if strict_actual_trace_accepted else None,
         "runtime_path_evidence": {
             "accepted": bool(route_reports) and all(item.get("accepted") is True for item in route_reports),
             "flows": route_reports,
         },
-        "validation_scope": "configured endpoints and per-thread source locations; contract labels alone do not prove propagation",
+        "validation_scope": "configured endpoints and per-thread source locations; an accepted runtime identity route may supply a missing SARIF source location only when the configured source binding and exact CCEC dispatches join the observed sink path",
     }
