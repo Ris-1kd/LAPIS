@@ -265,8 +265,40 @@ def _runtime_route_evidence_status(
             path_edges_complete = False
             continue
         required_sites[(path.resolve(), line)] += 1
+
+    source_match_indexes = [
+        index for index, location in enumerate(locations)
+        if expected_source and _endpoint_matches(
+            location, expected_source, dataset_dir,
+            allow_parameter_use=True,
+            allow_assignment_use=True,
+        ) is True
+    ]
+    sink_match_indexes = [
+        index for index, location in enumerate(locations)
+        if expected_sink and _endpoint_matches(location, expected_sink, dataset_dir) is True
+    ]
+    configured_source_precedes_sink = any(
+        source_index <= sink_index
+        for source_index in source_match_indexes
+        for sink_index in sink_match_indexes
+    )
+    expected_source_file = _artifact_path(
+        dataset_dir, str((expected_source or {}).get("file") or "")
+    )
+    try:
+        expected_source_line = int((expected_source or {}).get("line") or 0)
+    except (TypeError, ValueError):
+        expected_source_line = 0
+    expected_source_site = (
+        (expected_source_file.resolve(), expected_source_line)
+        if expected_source_file is not None and expected_source_line > 0
+        else None
+    )
     path_sites_covered = path_edges_complete and all(
-        observed_sites[site] > 0 for site in required_sites
+        observed_sites[site] > 0
+        or (site == expected_source_site and configured_source_precedes_sink)
+        for site in required_sites
     )
 
     runtime_observations = list(probe.get("identity_path_observations") or [])
@@ -446,6 +478,8 @@ def _runtime_route_evidence_status(
         "static_dataflow_path_proven": evidence.get("static_dataflow_path_proven") is True,
         "ctpc_static_path_covered": evidence.get("ctpc_static_path_covered") is True,
         "path_evidence_sites_present_in_sarif": path_sites_covered,
+        "configured_source_present_before_sink": bool(source_match_indexes) and configured_source_precedes_sink,
+        "configured_sink_present_in_trace": bool(sink_match_indexes),
         "ccec_review_accepted": evidence.get("ccec_review_accepted") is True,
         "ccec_application_reliable": evidence.get("ccec_application_reliable") is True and verified_ccec_count > 0,
         "ccec_dispatches_exactly_observed": dispatches_exact and len(dispatches) == verified_ccec_count,
@@ -544,18 +578,29 @@ def validate_finding_trace(
                         runtime_path_evidence, locations, dataset_dir, expected_source, expected_sink,
                     ) if needs_review else {"accepted": False, "checks": {}, "proof_kind": None}
                     source_matches_before_sink = [i for i in source_matches if i <= sink_index]
-                    runtime_source_exception = bool(
+                    route_source_exception = bool(
                         not source_at_trace_origin
                         and needs_review
                         and route_evidence.get("accepted") is True
-                        and (route_evidence.get("checks") or {}).get("runtime_probe_source_binding_proven") is True
-                        and (route_evidence.get("checks") or {}).get("runtime_probe_observed_source_identity_at_sink") is True
+                        and (
+                            (
+                                (route_evidence.get("checks") or {}).get("static_route_proven") is True
+                                and (route_evidence.get("checks") or {}).get("configured_source_present_before_sink") is True
+                                and (route_evidence.get("checks") or {}).get("configured_sink_present_in_trace") is True
+                            )
+                            or (
+                                (route_evidence.get("checks") or {}).get("runtime_probe_source_binding_proven") is True
+                                and (route_evidence.get("checks") or {}).get("runtime_probe_observed_source_identity_at_sink") is True
+                            )
+                        )
                     )
-                    source_ok = bool(source_at_trace_origin or runtime_source_exception) if expected_source else None
+                    source_ok = bool(source_at_trace_origin or route_source_exception) if expected_source else None
                     source_index = (
                         0 if source_at_trace_origin
                         else source_matches_before_sink[0]
-                        if runtime_source_exception and source_matches_before_sink
+                        if route_source_exception and source_matches_before_sink
+                        else 0
+                        if route_source_exception
                         else sources[0] if sources else 0
                     )
                     source = locations[source_index] if locations else {}
@@ -567,10 +612,10 @@ def validate_finding_trace(
                         failures.append("invalid_source_locations")
                     if not expected_source or not expected_sink:
                         failures.append("configured_endpoints_missing")
-                    if expected_source and not source_matches and not runtime_source_exception:
+                    if expected_source and not source_matches and not route_source_exception:
                         failures.append("configured_source_not_in_trace")
                     elif expected_source and not source_ok:
-                        failures.append("configured_source_not_at_trace_origin_without_runtime_route_proof")
+                        failures.append("configured_source_not_at_trace_origin_without_reviewed_route_proof")
                     if expected_sink and not sink_ok:
                         failures.append("configured_sink_not_at_trace_end")
                     if not ordered:

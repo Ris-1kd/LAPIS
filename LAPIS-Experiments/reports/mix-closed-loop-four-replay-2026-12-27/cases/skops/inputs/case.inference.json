@@ -35,7 +35,7 @@
     "dataset_dir": "../runtime-dataset",
     "entrypoint": "load",
     "entrypoint_args": [
-      "LAPIS-Experiments/reports/mix-closed-loop-four-replay-2026-12-27/cases/skops/fixtures/lapis-pr12-safe-string.skops"
+      "../fixtures/lapis-pr12-safe-string.skops"
     ],
     "entrypoint_kwargs": {
       "trusted": [

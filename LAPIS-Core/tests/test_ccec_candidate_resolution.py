@@ -13,6 +13,63 @@ from lapis.e2e import _add_evidence_backed_ccec_bridges
 
 
 class CcecCandidateResolutionTests(unittest.TestCase):
+    def test_imported_class_constructor_resolves_to_exact_init_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dataset = root / "dataset"
+            (dataset / "pkg").mkdir(parents=True)
+            caller = dataset / "pkg" / "caller.py"
+            target = dataset / "pkg" / "response.py"
+            caller.write_text(
+                "from pkg.response import ASGIFileResponse\n"
+                "def handle(path):\n"
+                "    return ASGIFileResponse(path)\n",
+                encoding="utf-8",
+            )
+            target.write_text(
+                "class ASGIFileResponse:\n"
+                "    def __init__(self, path):\n"
+                "        self.path = path\n",
+                encoding="utf-8",
+            )
+            candidate = {
+                "edge_id": "class-constructor-edge",
+                "caller": "handle",
+                "callsite": "ASGIFileResponse(path)",
+                "boundary_callsite": "pkg/caller.py:3:handle:ASGIFileResponse(path)",
+                "callee": "pkg.response.ASGIFileResponse.__init__#line_2",
+                "callee_kind": "real_function",
+                "target": {
+                    "file": "pkg/response.py",
+                    "line": 2,
+                    "function": "__init__",
+                    "args": ["self", "path"],
+                },
+                "confidence": 0.9,
+                "guards": ["the call invokes the imported class constructor"],
+                "guard_evidence": [{
+                    "condition": "the imported class resolves to the exact constructor owner",
+                    "evidence": {"file": "pkg/caller.py", "line": 1, "code": "from pkg.response import ASGIFileResponse"},
+                }],
+                "evidence": ["the imported class call resolves to ASGIFileResponse.__init__"],
+                "contract": {"effects": [{
+                    "kind": "add_call_edge",
+                    "from": "handle",
+                    "to": "pkg.response.ASGIFileResponse.__init__#line_2",
+                    "at": "ASGIFileResponse(path)",
+                }]},
+            }
+            candidates = {"dataset_dir": str(dataset), "candidate_edges": [candidate]}
+            candidates_path = root / "candidates.json"
+            candidates_path.write_text(json.dumps(candidates), encoding="utf-8")
+
+            report = validate_ccec_candidates(candidates_path, root / "validation.json")
+
+        self.assertEqual(report["status"], "accepted")
+        checks = report["edge_results"][0]["checks"]
+        self.assertTrue(checks["imported_callee_target_consistent"])
+        self.assertEqual(checks["resolved_call_identity"], "pkg.response.ASGIFileResponse")
+
     def test_relative_import_alias_resolves_to_concrete_ccec_target(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

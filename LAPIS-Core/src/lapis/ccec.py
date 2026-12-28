@@ -1036,6 +1036,25 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
                 )
         except (OSError, SyntaxError, ValueError):
             pass
+    # Calling an imported class enters its constructor, although the resolved
+    # call identity names the class and the materialized target names
+    # ``Class.__init__``. Accept only the exact class identity and a concrete
+    # ``__init__`` target with a self receiver. This preserves constructor
+    # edges without accepting a same-named function or unrelated definition.
+    constructor_call_target = bool(
+        import_target_ok is False
+        and target_identity
+        and target_identity.endswith(".__init__")
+        and resolved_call_identity == target_identity.rsplit(".", 1)[0]
+        and str(target.get("function") or "") == "__init__"
+        and isinstance(target.get("args"), list)
+        and bool(target.get("args"))
+        and target.get("args")[0] == "self"
+        and observed_call is not None
+        and isinstance(observed_call.func, (ast.Name, ast.Attribute))
+    )
+    if constructor_call_target:
+        import_target_ok = True
     reason = "ok"
     if not callsite_ok or not target_ok:
         reason = "definition_or_callsite_not_found"

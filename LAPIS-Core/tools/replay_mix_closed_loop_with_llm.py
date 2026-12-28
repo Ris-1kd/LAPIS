@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Freshly rerun the four frozen MIX cases with saved contract seeds.
+"""Freshly rerun every frozen MIX case in the replay bundle.
 
-Contracts and previously accepted reviews are loaded from the checked-in
-replay bundle. If current evidence no longer matches a saved review, the E2E
-runner asks the configured LLM to review the seeded contract against the new
-evidence. Every run writes to a new output directory and reports its closure
-gate; this script never overwrites the archived evidence.
+The manifest supplies the portable case, accepted CCEC/CTPC contracts and
+reviews, and any accepted runtime probe seed. In frozen review mode this
+script reruns YASA and the closure/trace gates without calling an LLM.
 """
 
 from __future__ import annotations
@@ -22,80 +20,45 @@ from verify_closed_loop_replay import _case_input_fingerprint, main as verify_bu
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = ROOT / "LAPIS-Experiments/reports/mix-closed-loop-four-replay-2026-12-27"
-ARCHIVES = BUNDLE / "archives"
-
-
-CASES: tuple[dict[str, Any], ...] = (
-    {
-        "case_id": "cve-2025-55156-pyload",
-        "portable_name": "pyload",
-        "archive": ARCHIVES / "full-loop/cve-2025-55156-pyload",
-        "ccec_contract": "ccec/candidate_edges.json",
-        "ccec_review": "ccec/llm_b_review.json",
-        "ccec_evidence": "evidence/evidence_pack.json",
-        "ctpc_contract": "ctpc/ctpc.llm.json",
-        "ctpc_review": "ctpc/llm_b_review.json",
-        "ctpc_evidence": "evidence/post_ccec_evidence_pack.json",
-        "runtime_probe": True,
-        "runtime_sink_argument_index": 0,
-    },
-    {
-        "case_id": "cve-2026-24486-python-multipart",
-        "portable_name": "python-multipart",
-        "archive": ARCHIVES / "full-loop/cve-2026-24486-python-multipart",
-        "ccec_contract": "ccec/candidate_edges.attempt-2.json",
-        "ccec_review": "ccec/llm_b_review.attempt-2.json",
-        "ccec_evidence": "evidence/evidence_pack.json",
-        "ctpc_contract": "ctpc/ctpc.llm.json",
-        "ctpc_review": "ctpc/llm_b_review.json",
-        "ctpc_evidence": "evidence/post_ccec_evidence_pack.json",
-        "runtime_probe": True,
-    },
-    {
-        "case_id": "cve-2025-54412-skops",
-        "portable_name": "skops",
-        "archive": ARCHIVES / "skops-full-loop",
-        "ccec_contract": "ccec/candidate_edges.llm-supported-subset.json",
-        "ccec_review": "ccec/llm_b_review.supported-subset.json",
-        "ccec_evidence": "evidence/evidence_pack.json",
-        "ctpc_contract": "ctpc/ctpc.llm.json",
-        "ctpc_review": "ctpc/llm_b_review.json",
-        "ctpc_evidence": "evidence/post_ccec_evidence_pack.json",
-        "runtime_probe": True,
-    },
-    {
-        "case_id": "cve-2024-9774-python-sql",
-        "portable_name": "python-sql",
-        "archive": ARCHIVES / "mix-pr12-27/cve-2024-9774-python-sql",
-        "ccec_contract": "ccec/candidate_edges.llm.json",
-        "ccec_review": "ccec/llm_b_review.json",
-        "ccec_evidence": "evidence/evidence_pack.json",
-        "ctpc_contract": "ctpc/ctpc.attempt-7.json",
-        "ctpc_review": "ctpc/llm_b_review.attempt-7.json",
-        "ctpc_evidence": "evidence/post-ccec-2/evidence_pack.json",
-        "runtime_probe": True,
-    },
-)
 
 
 def _run_case(
-    case: dict[str, Any], record: dict[str, Any], out_root: Path,
-    tool_dir: Path, sdk_path: Path, timeout: int,
-    *, frozen: bool, model: str, provider: str, base_url: str | None,
+    case: dict[str, Any],
+    record: dict[str, Any],
+    out_root: Path,
+    tool_dir: Path,
+    sdk_path: Path,
+    timeout: int,
+    *,
+    frozen: bool,
+    model: str,
+    provider: str,
+    base_url: str | None,
     freeze_success: bool,
 ) -> bool:
-    case_path = BUNDLE / "cases" / str(case["portable_name"]) / "inputs/case.inference.json"
+    case_path = BUNDLE / str(case["portable_case"])
     archive = (BUNDLE / str(record["archive"])).resolve()
     seeds = record.get("stage_seeds") or {}
     required_seeds = (
-        "ccec_contract", "ccec_review", "ccec_evidence",
-        "ctpc_contract", "ctpc_review", "ctpc_evidence",
+        "ccec_contract",
+        "ccec_review",
+        "ccec_evidence",
+        "ctpc_contract",
+        "ctpc_review",
+        "ctpc_evidence",
     )
-    missing = [key for key in required_seeds
-               if not isinstance(seeds.get(key), str) or not (archive / seeds[key]).is_file()]
+    missing = [
+        key
+        for key in required_seeds
+        if not isinstance(seeds.get(key), str) or not (archive / seeds[key]).is_file()
+    ]
     if missing:
-        print(f"FROZEN_SEEDS_INCOMPLETE {case['case_id']} missing={','.join(missing)}", flush=True)
+        print(
+            f"FROZEN_SEEDS_INCOMPLETE {case['case_id']} missing={','.join(missing)}",
+            flush=True,
+        )
         return False
+
     output = out_root / str(case["case_id"])
     command = [
         sys.executable,
@@ -125,13 +88,21 @@ def _run_case(
         "--ctpc-review-seed-evidence",
         str(archive / seeds["ctpc_evidence"]),
     ]
-    if record.get("runtime_probe"):
+    probe_seed = record.get("runtime_probe_seed")
+    if isinstance(probe_seed, str) and probe_seed:
+        seed_path = archive / probe_seed
+        if not seed_path.is_file():
+            print(f"RUNTIME_PROBE_SEED_MISSING {case['case_id']} path={seed_path}", flush=True)
+            return False
+        command.extend(["--runtime-probe-seed", str(seed_path)])
+    elif record.get("runtime_probe"):
         command.append("--runtime-probe")
-    if record.get("runtime_probe_sink_argument_index") is not None:
-        command.extend([
-            "--runtime-probe-sink-argument-index",
-            str(record["runtime_probe_sink_argument_index"]),
-        ])
+
+    sink_index = record.get("runtime_probe_sink_argument_index")
+    if sink_index is not None:
+        command.extend(["--runtime-probe-sink-argument-index", str(sink_index)])
+    if record.get("replay_prepared_ctpc") is True:
+        command.append("--replay-prepared-ctpc")
     if frozen:
         command.append("--frozen-review-replay")
     else:
@@ -148,21 +119,27 @@ def _run_case(
 
     report = json.loads(report_path.read_text(encoding="utf-8"))
     closure = report.get("closure_validation") or {}
-    accepted = closure.get("accepted") is True
+    accepted = closure.get("accepted") is True and closure.get("failures") == []
     failures = closure.get("failures") or []
     print(
-        f"REPLAY_RESULT {case['case_id']} final={report.get('inference_result', {}).get('final_result')} "
-        f"closure_accepted={str(accepted).lower()} failures={','.join(failures) or 'none'}",
+        f"REPLAY_RESULT {case['case_id']} "
+        f"final={report.get('inference_result', {}).get('final_result')} "
+        f"closure_accepted={str(accepted).lower()} "
+        f"failures={','.join(failures) or 'none'}",
         flush=True,
     )
     if accepted and freeze_success:
         freeze_command = [
             sys.executable,
             str(ROOT / "LAPIS-Core/tools/freeze_mix_closed_loop_run.py"),
-            "--case-id", str(case["case_id"]),
-            "--llm-provider", provider,
-            "--llm-model", model,
-            "--run-dir", str(output),
+            "--case-id",
+            str(case["case_id"]),
+            "--llm-provider",
+            provider,
+            "--llm-model",
+            model,
+            "--run-dir",
+            str(output),
         ]
         frozen_run = subprocess.run(freeze_command, cwd=ROOT, check=False)
         if frozen_run.returncode != 0:
@@ -176,23 +153,28 @@ def main() -> int:
     parser.add_argument("--tool-dir", type=Path, default=ROOT / "LAPIS-Tool")
     parser.add_argument("--uast-sdk-path", type=Path, required=True)
     parser.add_argument("--out-root", type=Path, required=True)
-    parser.add_argument("--timeout-seconds", type=int, default=180)
+    parser.add_argument("--timeout-seconds", type=int, default=300)
     parser.add_argument("--llm-provider", default="deepseek")
     parser.add_argument("--llm-model", default="deepseek-chat")
-    parser.add_argument("--no-freeze-successes", action="store_true",
-                        help="Do not append closure-accepted fresh runs to the frozen replay store")
-    parser.add_argument("--base-url", default=None,
-                        help="Optional OpenAI-compatible endpoint override for fresh model reviews")
+    parser.add_argument(
+        "--no-freeze-successes",
+        action="store_true",
+        help="Keep fresh outputs separate from the frozen replay store",
+    )
+    parser.add_argument(
+        "--base-url",
+        default=None,
+        help="Optional OpenAI-compatible endpoint override for fresh model reviews",
+    )
     parser.add_argument(
         "--frozen-review-replay",
         action="store_true",
-        help="Replay saved accepted LLM reviews against fresh YASA runs; no LLM request is made",
+        help="Replay saved accepted reviews against fresh YASA runs without LLM requests",
     )
     parser.add_argument(
         "--case-id",
         action="append",
-        choices=[str(case["case_id"]) for case in CASES],
-        help="Run only this case (repeat the option to select several; default is all four)",
+        help="Run one manifest case; repeat this option to select multiple cases",
     )
     args = parser.parse_args()
     if args.timeout_seconds < 1:
@@ -206,33 +188,58 @@ def main() -> int:
         parser.error(f"UAST SDK does not exist: {sdk_path}")
     out_root.mkdir(parents=True, exist_ok=True)
 
-    selected = set(args.case_id or [])
-    cases = [case for case in CASES if not selected or case["case_id"] in selected]
     if verify_bundle() != 0:
         return 2
-    manifest = json.loads((BUNDLE / "manifest.json").read_text(encoding="utf-8"))
+    manifest_path = BUNDLE / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    all_cases = manifest.get("cases") or []
+    available_ids = {str(case.get("case_id")) for case in all_cases}
+    requested_ids = set(args.case_id or [])
+    unknown_ids = requested_ids - available_ids
+    if unknown_ids:
+        parser.error(f"unknown case id(s): {', '.join(sorted(unknown_ids))}")
+    cases = [
+        case for case in all_cases
+        if not requested_ids or str(case.get("case_id")) in requested_ids
+    ]
+
     selected_records: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for case in cases:
-        entry = next(item for item in manifest["cases"] if item.get("case_id") == case["case_id"])
-        fingerprint = _case_input_fingerprint(entry)
-        record = next((item for item in reversed(entry.get("successful_runs", []))
-                       if item.get("accepted") is True
-                       and item.get("llm_provider") == args.llm_provider
-                       and item.get("llm_model") == args.llm_model
-                       and item.get("input_fingerprint") == fingerprint), None)
+        fingerprint = _case_input_fingerprint(case)
+        record = next(
+            (
+                item
+                for item in reversed(case.get("successful_runs", []))
+                if item.get("accepted") is True
+                and item.get("llm_provider") == args.llm_provider
+                and item.get("llm_model") == args.llm_model
+                and item.get("input_fingerprint") == fingerprint
+            ),
+            None,
+        )
         if record is None:
             print(
-                f"NO_ACCEPTED_SEED {case['case_id']} provider={args.llm_provider} model={args.llm_model}",
+                f"NO_ACCEPTED_SEED {case['case_id']} "
+                f"provider={args.llm_provider} model={args.llm_model}",
                 file=sys.stderr,
             )
             return 2
         selected_records.append((case, record))
 
     results = [
-        _run_case(case, record, out_root, tool_dir, sdk_path, args.timeout_seconds,
-                  frozen=args.frozen_review_replay, model=args.llm_model,
-                  provider=args.llm_provider, base_url=args.base_url,
-                  freeze_success=not args.no_freeze_successes)
+        _run_case(
+            case,
+            record,
+            out_root,
+            tool_dir,
+            sdk_path,
+            args.timeout_seconds,
+            frozen=args.frozen_review_replay,
+            model=args.llm_model,
+            provider=args.llm_provider,
+            base_url=args.base_url,
+            freeze_success=not args.no_freeze_successes,
+        )
         for case, record in selected_records
     ]
     accepted = sum(results)

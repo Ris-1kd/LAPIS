@@ -5458,6 +5458,12 @@ def main() -> None:
     e2e_case_cmd.add_argument("--timeout-seconds", default=180, type=int, help="Timeout per full-case run")
     e2e_case_cmd.add_argument("--checker-ids", default=None, help="Checker IDs for YASA; defaults to the IDs declared by the case rule")
     e2e_case_cmd.add_argument("--runtime-probe", action="store_true", help="Execute the configured Python entrypoint in a child process and verify source-object identity at the configured sink argument")
+    e2e_case_cmd.add_argument(
+        "--runtime-probe-seed",
+        type=Path,
+        default=None,
+        help="Reuse a saved accepted runtime probe after checking configured endpoints, sink argument, and source file hashes",
+    )
     e2e_case_cmd.add_argument("--ccec-seed-contract", type=Path, default=None,
                               help="Revalidate, review, and execute a previously reviewed CCEC contract before CTPC inference")
     e2e_case_cmd.add_argument("--ctpc-seed-contract", type=Path, default=None,
@@ -5474,6 +5480,11 @@ def main() -> None:
         "--frozen-review-replay",
         action="store_true",
         help="Reuse saved accepted reviews for a manifest-verified identical portable case and revalidate them against fresh evidence without calling an LLM",
+    )
+    e2e_case_cmd.add_argument(
+        "--replay-prepared-ctpc",
+        action="store_true",
+        help="Replay an explicitly supplied CTPC seed after reliable CCEC consumption even when the current run already found a path; independent CTPC review is still required",
     )
     e2e_case_cmd.add_argument(
         "--runtime-probe-sink-argument-index",
@@ -6004,6 +6015,7 @@ def main() -> None:
             allow_deferred_ccec_probe=_load_json(args.case).get("gap_type") == "mixed_case",
 dependency_source_dirs=args.dependency_source_dir,
             runtime_probe_enabled=args.runtime_probe,
+            prepared_runtime_probe=args.runtime_probe_seed,
             prepared_ccec_contract=args.ccec_seed_contract,
             prepared_ctpc_contract=args.ctpc_seed_contract,
             prepared_ccec_review=args.ccec_review_seed,
@@ -6011,6 +6023,7 @@ dependency_source_dirs=args.dependency_source_dir,
             prepared_ctpc_review=args.ctpc_review_seed,
             prepared_ctpc_review_evidence=args.ctpc_review_seed_evidence,
             frozen_review_replay=args.frozen_review_replay,
+            replay_prepared_ctpc=args.replay_prepared_ctpc,
             runtime_probe_sink_argument_index=args.runtime_probe_sink_argument_index,
         )
         print(f"case_key={report['case_key']}")

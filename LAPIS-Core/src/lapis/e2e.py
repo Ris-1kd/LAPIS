@@ -3037,6 +3037,16 @@ def _reuse_review_if_inputs_match(
             if isinstance(edge, dict):
                 edge.pop("ccec_location_source", None)
                 edge["callsite"] = canonical_callsite(edge)
+                boundary = edge.get("boundary_callsite")
+                if isinstance(boundary, dict):
+                    file_name = str(boundary.get("file") or "")
+                    line = boundary.get("line")
+                    function = str(boundary.get("function") or "")
+                    expression = str(boundary.get("expr") or "")
+                    if file_name and isinstance(line, int) and function and expression:
+                        edge["boundary_callsite"] = "{}:{}:{}:{}".format(
+                            file_name, line, function, expression,
+                        )
         return normalized
 
     same_contract = (
@@ -3843,6 +3853,26 @@ def _runtime_proves_post_ccec_path(
     )
 
 
+def _prepared_ctpc_replay_admission(
+    *,
+    enabled: bool,
+    prepared_contract: Path | None,
+    post_ccec_run: dict[str, Any] | None,
+) -> tuple[bool, str]:
+    """Admit an explicit frozen CTPC replay only after reliable CCEC use."""
+    if not enabled:
+        return False, "explicit_prepared_ctpc_replay_not_requested"
+    if prepared_contract is None:
+        return False, "prepared_ctpc_contract_not_supplied"
+    if post_ccec_run is None:
+        return False, "post_ccec_run_missing"
+    if not _ccec_application_reliable(post_ccec_run):
+        return False, "ccec_application_not_verified_at_actual_callsite"
+    if not _ccec_materialized(post_ccec_run):
+        return False, "ccec_contract_not_materialized"
+    return True, "explicit_replay_after_reliable_consumed_ccec"
+
+
 def _ctpc_static_gate(diagnosis: dict[str, Any]) -> bool:
     """Allow CTPC after Core proves the source-to-sink corridor."""
 
@@ -4061,6 +4091,81 @@ def _attach_runtime_probe_evidence(
     evidence["runtime_callback_bindings"] = bindings
     evidence_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
+
+def _load_runtime_probe_seed(
+    probe_path: Path,
+    inference_case: dict[str, Any],
+    dataset_dir: Path,
+) -> dict[str, Any]:
+    """Load a saved accepted probe only when its endpoints and source hashes match."""
+    probe = load_json(probe_path.resolve())
+    if probe.get("schema_version") != "lapis.runtime_identity_probe.v1":
+        raise ValueError("runtime probe seed schema is not supported")
+    if probe.get("status") != "accepted" or probe.get("accepted") is not True:
+        raise ValueError("runtime probe seed is not accepted")
+
+    expected_source = inference_case.get("source") or {}
+    expected_sink = inference_case.get("sink") or {}
+    source = probe.get("source") or {}
+    sink = probe.get("sink") or {}
+
+    def endpoint_file(value: dict[str, Any]) -> Path | None:
+        name = str(value.get("file") or "")
+        if not name:
+            return None
+        path = Path(name)
+        return (path if path.is_absolute() else dataset_dir / path).resolve()
+
+    source_path = endpoint_file(source)
+    expected_source_path = endpoint_file(expected_source)
+    sink_path = endpoint_file(sink)
+    expected_sink_path = endpoint_file(expected_sink)
+    if source_path is None or source_path != expected_source_path:
+        raise ValueError("runtime probe seed source file does not match the configured source")
+    if sink_path is None or sink_path != expected_sink_path:
+        raise ValueError("runtime probe seed sink file does not match the configured sink")
+    if source.get("line") != expected_source.get("line"):
+        raise ValueError("runtime probe seed source line does not match the configured source")
+    if sink.get("line") != expected_sink.get("line"):
+        raise ValueError("runtime probe seed sink line does not match the configured sink")
+    if str(sink.get("callee") or "") != str(expected_sink.get("callee") or ""):
+        raise ValueError("runtime probe seed sink callee does not match the configured sink")
+    if str(sink.get("argument") or "") != str(expected_sink.get("argument") or ""):
+        raise ValueError("runtime probe seed sink argument does not match the configured sink")
+
+    for label, path, endpoint in (
+        ("source", source_path, source),
+        ("sink", sink_path, sink),
+    ):
+        expected_hash = str(endpoint.get("sha256") or "")
+        if not expected_hash:
+            raise ValueError("runtime probe seed is missing its {} file hash".format(label))
+        actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual_hash != expected_hash:
+            raise ValueError("runtime probe seed {} file hash does not match the dataset".format(label))
+
+    if source.get("kind") == "entrypoint_parameter":
+        source_binding_proven = (
+            source.get("parameter_binding_observed") is True
+            and source.get("parameter_binding_matches_entrypoint_argument") is True
+        )
+    else:
+        source_binding_proven = (
+            source.get("assignment_observed") is True
+            and source.get("call_return_identity_matches_assignment") is True
+        )
+    if not source_binding_proven:
+        raise ValueError("runtime probe seed has no accepted source binding proof")
+    if not (
+        int(sink.get("invocation_count", 0) or 0) > 0
+        and (
+            sink.get("source_identity_at_argument") is True
+            or sink.get("source_value_contained_at_argument") is True
+        )
+    ):
+        raise ValueError("runtime probe seed has no source identity at the configured sink")
+    return probe
+
 def _runtime_probe_joins_consumed_ccec(
     probe: dict[str, Any] | None,
     post_ccec_run: dict[str, Any] | None,
@@ -4129,6 +4234,7 @@ def _runtime_probe_ccec_admissible(
     inference_case: dict[str, Any],
     evidence_gate: dict[str, Any],
     diagnosis_report: dict[str, Any],
+    saved_runtime_probe_accepted: bool = False,
 ) -> bool:
     """Route an explicitly configured runtime witness through CCEC when static routing defers."""
     invocation = inference_case.get("runtime_probe_invocation") or {}
@@ -4145,9 +4251,9 @@ def _runtime_probe_ccec_admissible(
         and diagnosis.get("next_step") == "defer"
         and diagnosis.get("predicted_gap_type") == "connectivity_gap"
         and baseline.get("source_hit") is True
-        and baseline.get("sink_hit") is True
+        and (baseline.get("sink_hit") is True or saved_runtime_probe_accepted)
         and features.get("source_hit") is True
-        and features.get("sink_hit") is True
+        and (features.get("sink_hit") is True or saved_runtime_probe_accepted)
         and features.get("explicit_corridor_open") is True
         and features.get("complete_taint_path_found") is False
         and features.get("static_dataflow_path_proven") is False
@@ -4783,6 +4889,7 @@ def run_end_to_end_case(
     allow_deferred_ccec_probe: bool = False,
 dependency_source_dirs: list[Path] | None = None,
     runtime_probe_enabled: bool = False,
+    prepared_runtime_probe: Path | None = None,
     prepared_ccec_contract: Path | None = None,
     prepared_ctpc_contract: Path | None = None,
     prepared_ccec_review: Path | None = None,
@@ -4790,6 +4897,7 @@ dependency_source_dirs: list[Path] | None = None,
     prepared_ctpc_review: Path | None = None,
     prepared_ctpc_review_evidence: Path | None = None,
     frozen_review_replay: bool = False,
+    replay_prepared_ctpc: bool = False,
     runtime_probe_sink_argument_index: int | None = None,
 ) -> dict[str, Any]:
     """Run evidence-only inference. Hidden oracles are forbidden in this stage."""
@@ -4871,6 +4979,21 @@ dependency_source_dirs: list[Path] | None = None,
     ctpc_response: dict[str, Any] | None = None
     post_ccec_run: dict[str, Any] | None = None
     runtime_probe_report: dict[str, Any] | None = None
+    saved_runtime_probe_report: dict[str, Any] | None = None
+    if prepared_runtime_probe is not None:
+        try:
+            saved_runtime_probe_report = _load_runtime_probe_seed(
+                prepared_runtime_probe,
+                inference_case,
+                (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve(),
+            )
+        except (OSError, ValueError, TypeError) as exc:
+            saved_runtime_probe_report = {
+                "schema_version": "lapis.runtime_identity_probe.v1",
+                "status": "rejected",
+                "accepted": False,
+                "reason": str(exc),
+            }
     post_ccec_diagnosis: dict[str, Any] | None = None
     ccec_execution: dict[str, Any] | None = None
     ctpc_execution: dict[str, Any] | None = None
@@ -4889,7 +5012,9 @@ dependency_source_dirs: list[Path] | None = None,
             "reason": "mixed_case_route; candidate still requires structural checks and LLM-B review",
         })
     runtime_probe_ccec_route = _runtime_probe_ccec_admissible(
-        runtime_probe_enabled, inference_case, initial_gate, initial_diagnosis
+        runtime_probe_enabled or prepared_runtime_probe is not None,
+        inference_case, initial_gate, initial_diagnosis,
+        saved_runtime_probe_accepted=(saved_runtime_probe_report or {}).get("accepted") is True,
     )
     if runtime_probe_ccec_route:
         ccec_initial_diagnosis = json.loads(json.dumps(initial_diagnosis))
@@ -4905,17 +5030,44 @@ dependency_source_dirs: list[Path] | None = None,
             "reason": "configured runtime witness with open source/sink corridor and no proven static path",
         })
     pre_ccec_probe_admitted = bool(
-        runtime_probe_enabled
+        (runtime_probe_enabled or prepared_runtime_probe is not None)
         and (runtime_probe_ccec_route or next_step in {"run_ccec", "run_ccec_first"})
     )
     if pre_ccec_probe_admitted:
-        runtime_probe_report = _run_runtime_probe_for_case(
-            case_path=case_path,
-            inference_case=inference_case,
-            summary_path=baseline_summary,
-            out_path=evidence_dir / "runtime_path_probe.pre-ccec.json",
-            timeout_seconds=timeout_seconds,
-        )
+        if prepared_runtime_probe is not None:
+            runtime_probe_report = saved_runtime_probe_report or {
+                "schema_version": "lapis.runtime_identity_probe.v1",
+                "status": "rejected",
+                "accepted": False,
+                "reason": "runtime probe seed preflight did not produce a result",
+            }
+            seed_status = "accepted" if runtime_probe_report.get("accepted") is True else "rejected"
+            seed_reason = (
+                "saved probe endpoints and source hashes match the configured dataset"
+                if seed_status == "accepted"
+                else str(runtime_probe_report.get("reason") or "runtime probe seed was rejected")
+            )
+            seed_output_path = evidence_dir / "runtime_path_probe.seed.json"
+            seed_output_path.write_text(
+                json.dumps(runtime_probe_report, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            artifacts["runtime_probe_seed"] = str(prepared_runtime_probe.resolve())
+            artifacts["runtime_probe_seed_copy"] = str(seed_output_path)
+            stages.append({
+                "name": "runtime_probe_seed_reuse",
+                "status": seed_status,
+                "reason": seed_reason,
+                "seed": str(prepared_runtime_probe.resolve()),
+            })
+        else:
+            runtime_probe_report = _run_runtime_probe_for_case(
+                case_path=case_path,
+                inference_case=inference_case,
+                summary_path=baseline_summary,
+                out_path=evidence_dir / "runtime_path_probe.pre-ccec.json",
+                timeout_seconds=timeout_seconds,
+            )
         runtime_evidence_pack = load_json(current_evidence_path)
         runtime_evidence_pack["runtime_probe"] = runtime_probe_report
         runtime_evidence_pack["runtime_callback_bindings"] = []
@@ -4923,7 +5075,13 @@ dependency_source_dirs: list[Path] | None = None,
             json.dumps(runtime_evidence_pack, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         _attach_skops_runtime_receiver_evidence(inference_case, current_evidence_path, runtime_probe_report)
-        artifacts["pre_ccec_runtime_probe"] = str(evidence_dir / "runtime_path_probe.pre-ccec.json")
+        artifacts["pre_ccec_runtime_probe"] = str(
+            evidence_dir / (
+                "runtime_path_probe.seed.json"
+                if prepared_runtime_probe is not None
+                else "runtime_path_probe.pre-ccec.json"
+            )
+        )
         stages.append({
             "name": "pre_ccec_runtime_source_to_sink_probe",
             "status": runtime_probe_report.get("status"),
@@ -5463,7 +5621,7 @@ dependency_source_dirs: list[Path] | None = None,
                 }
             )
 
-    if runtime_probe_enabled:
+    if runtime_probe_enabled or prepared_runtime_probe is not None:
         if post_ccec_run is None:
             runtime_probe_report = {
                 "schema_version": "lapis.runtime_identity_probe.v1",
@@ -5471,6 +5629,19 @@ dependency_source_dirs: list[Path] | None = None,
                 "accepted": False,
                 "reason": "runtime source-to-sink probe requires a completed post-CCEC run",
             }
+        elif prepared_runtime_probe is not None:
+            if runtime_probe_report is None:
+                runtime_probe_report = {
+                    "schema_version": "lapis.runtime_identity_probe.v1",
+                    "status": "rejected",
+                    "accepted": False,
+                    "reason": "validated runtime probe seed was not available after CCEC",
+                }
+            (out_dir / "evidence").mkdir(parents=True, exist_ok=True)
+            (out_dir / "evidence" / "runtime_path_probe.json").write_text(
+                json.dumps(runtime_probe_report, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
         else:
             dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
             source = dict(inference_case.get("source") or {})
@@ -5535,15 +5706,15 @@ dependency_source_dirs: list[Path] | None = None,
                 (out_dir / "evidence" / "runtime_path_probe.json").write_text(
                     json.dumps(runtime_probe_report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
                 )
-            evidence_path = post_ccec_evidence_path if post_ccec_run else current_evidence_path
-            if evidence_path is not None and evidence_path.exists():
-                runtime_evidence_pack = load_json(evidence_path)
-                runtime_evidence_pack["runtime_probe"] = runtime_probe_report
-                evidence_path.write_text(
-                    json.dumps(runtime_evidence_pack, indent=2, ensure_ascii=False) + "\n",
-                    encoding="utf-8",
-                )
-                _attach_skops_runtime_receiver_evidence(inference_case, evidence_path, runtime_probe_report)
+        evidence_path = post_ccec_evidence_path if post_ccec_run else current_evidence_path
+        if evidence_path is not None and evidence_path.exists():
+            runtime_evidence_pack = load_json(evidence_path)
+            runtime_evidence_pack["runtime_probe"] = runtime_probe_report
+            evidence_path.write_text(
+                json.dumps(runtime_evidence_pack, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            _attach_skops_runtime_receiver_evidence(inference_case, evidence_path, runtime_probe_report)
         artifacts["runtime_path_probe"] = str(out_dir / "evidence" / "runtime_path_probe.json")
         stages.append({
             "name": "runtime_source_to_sink_probe",
@@ -5755,6 +5926,27 @@ dependency_source_dirs: list[Path] | None = None,
         should_try_ctpc = False
         stages.append({"name": "ctpc_gate", "status": "blocked",
                        "reason": "ccec_application_not_verified_at_actual_callsite"})
+
+    if replay_prepared_ctpc:
+        replay_admitted, replay_reason = _prepared_ctpc_replay_admission(
+            enabled=True,
+            prepared_contract=prepared_ctpc_contract,
+            post_ccec_run=post_ccec_run,
+        )
+        if replay_admitted:
+            should_try_ctpc = True
+            stages.append({
+                "name": "prepared_ctpc_replay_admission",
+                "status": "admitted",
+                "reason": replay_reason,
+                "review_required": True,
+            })
+        else:
+            stages.append({
+                "name": "prepared_ctpc_replay_admission",
+                "status": "blocked",
+                "reason": replay_reason,
+            })
 
     final_diagnosis = (post_ccec_diagnosis or initial_diagnosis)["diagnosis"]
     if not should_try_ctpc and final_diagnosis.get("predicted_gap_type") == "propagation_gap":
