@@ -35,7 +35,6 @@
   "runtime_probe_invocation": {
     "entrypoint": "execute_process",
     "dataset_dir": "../dataset",
-    "python_executable": "python3",
     "entrypoint_args": [
       {
         "$factory": "pygeoapi.api.API",

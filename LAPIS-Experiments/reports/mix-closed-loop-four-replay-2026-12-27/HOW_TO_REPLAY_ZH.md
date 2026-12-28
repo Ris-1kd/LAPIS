@@ -50,18 +50,13 @@ python -m pip install -r LAPIS-Experiments/reports/mix-closed-loop-four-replay-2
 (cd LAPIS-Tool && bash install_deps.sh)
 ```
 
-随后运行冻结 review 模式：
+随后运行冻结 review 模式。默认遍历 manifest 中的六个案例；可重复传入 --case-id 只跑指定案例。Pyload 的 Python 3.8 兼容 shim 需要放在 PYTHONPATH 首位。manifest 中带已接受运行时探针种子的案例会先按 source/sink 文件哈希验证并回放该证据；其他配置会重新执行探针。
 
-```bash
-PYTHONPATH=LAPIS-Core/src python LAPIS-Core/tools/replay_mix_closed_loop_with_llm.py \
-  --frozen-review-replay \
-  --llm-provider deepseek --llm-model deepseek-chat \
-  --uast-sdk-path LAPIS-Tool/deps/uast4py/uast4py \
-  --out-root /tmp/lapis-mix-frozen-yasa-replay
-```
+运行命令：
 
-该模式不调用 LLM，但会真实重跑 YASA 和闭环/trace gate。它与上面的离线核验不同；只有新运行自身的 `closure_accepted=true` 才算该次复测通过。失败结果保存在独立输出目录，不覆盖已有成功记录。
+    PYTHONPATH=LAPIS-Experiments/reports/mix-closed-loop-four-replay-2026-12-27/cases/pyload/python38-compat:LAPIS-Core/src python LAPIS-Core/tools/replay_mix_closed_loop_with_llm.py --frozen-review-replay --no-freeze-successes --timeout-seconds 300 --llm-provider deepseek --llm-model deepseek-chat --uast-sdk-path LAPIS-Tool/deps/uast4py/uast4py --out-root /tmp/lapis-mix-frozen-yasa-replay
 
+冻结 review 模式不调用 LLM，但会真实重跑 baseline、post-CCEC、最终 YASA 以及闭环/trace gate。只有每个新报告自身的 closure_accepted=true 且 trace gate 通过才算该次复测通过。失败结果保存在独立输出目录；加上 --no-freeze-successes 后不会向 bundle 追加重复归档。
 直接 E2E 运行产生的新成功结果，可按 Pyload 相同方式追加归档：
 
 ```bash
