@@ -36,6 +36,22 @@ def _qualified_name(node: ast.AST) -> str | None:
     return None
 
 
+def _ensure_importlib_resources_files_compat() -> None:
+    """Provide ``resources.files`` on Python 3.8 for unpacked source snapshots."""
+    resources = importlib.import_module("importlib.resources")
+    if hasattr(resources, "files"):
+        return
+
+    def files(package: Any) -> Path:
+        module = importlib.import_module(package) if isinstance(package, str) else package
+        filename = getattr(module, "__file__", None)
+        if not filename:
+            raise TypeError("Python 3.8 resource fallback supports file-backed packages")
+        return Path(filename).resolve().parent
+
+    resources.files = files
+
+
 def _assignment_targets(node: ast.AST, name: str) -> bool:
     targets: list[ast.AST] = []
     if isinstance(node, ast.Assign):
@@ -255,16 +271,41 @@ def _worker(config_path: Path) -> dict[str, Any]:
     sink_callee = str(sink["callee"])
     sink_argument = str(sink.get("argument") or "")
     sink_argument_expression = str(sink.get("expression") or sink_argument)
-    sink_calls = [
-        node for node in ast.walk(sink_tree)
-        if isinstance(node, ast.Call) and node.lineno == sink_line
-        and (_qualified_name(node.func) == sink_callee or _name(node.func) == sink_callee)
-        and any(
-            ast_unparse(arg.value) == sink_argument_expression if isinstance(arg, ast.Starred)
-            else ast_unparse(arg) == sink_argument_expression
-            for arg in node.args
-        )
-    ]
+    configured_index = sink.get("argument_index")
+    if configured_index is not None:
+        try:
+            configured_index = int(configured_index)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("sink argument_index must be an integer") from exc
+        expected_call = None
+        if sink.get("expr"):
+            try:
+                expected_call = ast.dump(ast.parse(str(sink["expr"]), mode="eval").body)
+            except (SyntaxError, ValueError, TypeError):
+                raise ValueError("configured sink expr is not one Python expression")
+        sink_calls = [
+            node for node in ast.walk(sink_tree)
+            if isinstance(node, ast.Call) and node.lineno == sink_line
+            and (_qualified_name(node.func) == sink_callee or _name(node.func) == sink_callee)
+            and (expected_call is None or ast.dump(node) == expected_call)
+            and 0 <= configured_index < len(node.args)
+        ]
+        if len(sink_calls) != 1:
+            raise ValueError("sink endpoint and argument_index do not identify one exact call argument")
+        selected_arg = sink_calls[0].args[configured_index]
+        sink_argument_node = selected_arg.value if isinstance(selected_arg, ast.Starred) else selected_arg
+    else:
+        sink_calls = [
+            node for node in ast.walk(sink_tree)
+            if isinstance(node, ast.Call) and node.lineno == sink_line
+            and (_qualified_name(node.func) == sink_callee or _name(node.func) == sink_callee)
+            and any(
+                ast_unparse(arg.value) == sink_argument_expression if isinstance(arg, ast.Starred)
+                else ast_unparse(arg) == sink_argument_expression
+                for arg in node.args
+            )
+        ]
+        sink_argument_node = None
     if len(sink_calls) != 1:
         raise ValueError("sink endpoint does not identify one exact call argument")
     enclosing = [
@@ -275,12 +316,12 @@ def _worker(config_path: Path) -> dict[str, Any]:
     if not enclosing:
         raise ValueError("sink call has no enclosing Python function")
     sink_scope = min(enclosing, key=lambda node: int(getattr(node, "end_lineno", node.lineno)) - node.lineno).name
-    sink_argument_node = None
-    for arg in sink_calls[0].args:
-        candidate = arg.value if isinstance(arg, ast.Starred) else arg
-        if ast_unparse(candidate) == sink_argument_expression:
-            sink_argument_node = candidate
-            break
+    if configured_index is None:
+        for arg in sink_calls[0].args:
+            candidate = arg.value if isinstance(arg, ast.Starred) else arg
+            if ast_unparse(candidate) == sink_argument_expression:
+                sink_argument_node = candidate
+                break
     if sink_argument_node is None:
         raise ValueError("sink endpoint does not identify one exact call argument")
 
@@ -291,6 +332,7 @@ def _worker(config_path: Path) -> dict[str, Any]:
     for path in module_candidates:
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
+    _ensure_importlib_resources_files_compat()
     module = importlib.import_module(module_name)
     if Path(module.__file__).resolve() != source_path:
         raise ValueError("imported source module does not match the configured source file")
@@ -678,6 +720,7 @@ def _callback_worker(config_path: Path) -> dict[str, Any]:
     for path in module_candidates:
         if str(path) not in sys.path:
             sys.path.insert(0, str(path))
+    _ensure_importlib_resources_files_compat()
     module = importlib.import_module(module_name)
     if Path(module.__file__).resolve() != source_path:
         raise ValueError("imported callback module does not match the configured source file")

@@ -379,7 +379,7 @@ def _parse_reviews(
             def cites_target(ref: Any) -> bool:
                 if not isinstance(ref, str):
                     return False
-                match = re.match(r"^(.*):(\d+)(?:-(\d+))?$", ref.replace("\\", "/"))
+                match = re.match(r"^(.*\.py):(\d+)(?:-(\d+))?(?:\s|$)", ref.replace("\\", "/"))
                 if not match:
                     return False
                 start_line = int(match.group(2))

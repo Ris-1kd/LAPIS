@@ -52,7 +52,83 @@
           "proof": "end_to_end_report.json",
           "proof_kind": "full_e2e",
           "accepted": true,
-          "report_sha256": "ac74fe89b129a569821eef317cd552468da2d5383222444b6d234c6fa5bd22f2"
+          "report_sha256": "ac74fe89b129a569821eef317cd552468da2d5383222444b6d234c6fa5bd22f2",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.llm.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": 0
+        },
+        {
+          "run_id": "20261228T075733Z-480c0ce81a80",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "d2f4dea2c618926ca960677cf0171f2c171aa4529b893c99d1861a5403006558",
+          "archive": "archives/records/cve-2025-55156-pyload/20261228T075733Z-480c0ce81a80",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "480c0ce81a8069c228f50093a7437e8b4f7d660001f22131b876cdad71fb36b1",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.prepared.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.prepared.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": 0
+        },
+        {
+          "run_id": "20261228T080542Z-52365c02e25b",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "d2f4dea2c618926ca960677cf0171f2c171aa4529b893c99d1861a5403006558",
+          "archive": "archives/records/cve-2025-55156-pyload/20261228T080542Z-52365c02e25b",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "52365c02e25bf1df8bf2741d902c141d89e99d41e646b5e704f495976c902b22",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.prepared.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.prepared.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": 0
+        },
+        {
+          "run_id": "20261228T082425Z-b72dda0eafd7",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "d2f4dea2c618926ca960677cf0171f2c171aa4529b893c99d1861a5403006558",
+          "archive": "archives/records/cve-2025-55156-pyload/20261228T082425Z-b72dda0eafd7",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "b72dda0eafd7c07b89487bf9dcfa240f6cfb2712036ed61abe4779fc551939d3",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.prepared.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.prepared.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": 0
         }
       ]
     },
@@ -111,7 +187,17 @@
           "proof": "end_to_end_report.json",
           "proof_kind": "full_e2e",
           "accepted": true,
-          "report_sha256": "42eca260f1c62502d2aa2c17c70a0502b28641c39994a75342e02bceec77c9ee"
+          "report_sha256": "42eca260f1c62502d2aa2c17c70a0502b28641c39994a75342e02bceec77c9ee",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.attempt-2.json",
+            "ccec_review": "ccec/llm_b_review.attempt-2.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.llm.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": null
         }
       ]
     },
@@ -160,7 +246,17 @@
           "proof": "end_to_end_report.json",
           "proof_kind": "full_e2e",
           "accepted": true,
-          "report_sha256": "548347fe1360c921e60f40969e716aa45d29d7777423315a31999c910006ef5d"
+          "report_sha256": "548347fe1360c921e60f40969e716aa45d29d7777423315a31999c910006ef5d",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.llm-supported-subset.json",
+            "ccec_review": "ccec/llm_b_review.supported-subset.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.llm.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": null
         }
       ]
     },
@@ -203,7 +299,17 @@
           "proof": "closure-attempt-7.json",
           "proof_kind": "closure",
           "accepted": true,
-          "report_sha256": "f3221f7c76a316a28be8c8556db52501fdc96305ee03566c43ee0ea2f2088bb2"
+          "report_sha256": "f3221f7c76a316a28be8c8556db52501fdc96305ee03566c43ee0ea2f2088bb2",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.llm.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.attempt-7.json",
+            "ctpc_review": "ctpc/llm_b_review.attempt-7.json",
+            "ctpc_evidence": "evidence/post-ccec-2/evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": null
         }
       ]
     }

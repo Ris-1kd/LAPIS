@@ -91,8 +91,10 @@ To select a cached successful result by CVE and model, use
 `LAPIS-Core/tools/replay_mix_closed_loop_record.py --case-id <case-id>
 --llm-model <model>`. It verifies the portable input fingerprint and copies or
 reports the archived successful run without calling the model. After a new E2E
-run passes every closure check, append it as a new immutable record with
-`LAPIS-Core/tools/freeze_mix_closed_loop_run.py`; failed runs cannot be frozen.
+run passes every closure check, the replay tool appends it as a new immutable
+record automatically. Failed runs are never frozen. For E2E runs launched
+directly with the CLI, use `LAPIS-Core/tools/freeze_mix_closed_loop_run.py`
+after the report passes.
 
 ## Reproduce One Experiment Case
 

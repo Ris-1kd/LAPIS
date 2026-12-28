@@ -101,6 +101,55 @@ def main() -> int:
         archive,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".env", ".env.*", ".lapis-llm.env", "*.pem", "*.key"),
     )
+
+    artifacts = report.get("artifacts") or {}
+
+    def relative_artifact(key: str) -> str:
+        value = artifacts.get(key)
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"accepted run is missing required phase artifact: {key}")
+        path = Path(value)
+        resolved = path.resolve() if path.is_absolute() else (run_dir / path).resolve()
+        try:
+            return resolved.relative_to(run_dir).as_posix()
+        except ValueError as exc:
+            raise ValueError(f"phase artifact is outside the run directory: {key}") from exc
+
+    try:
+        stage_seeds = {
+            "ccec_contract": relative_artifact("ccec_candidates"),
+            "ccec_review": relative_artifact("ccec_llm_b_review"),
+            "ccec_evidence": relative_artifact("ccec_review_evidence"),
+            "ctpc_contract": relative_artifact("ctpc_file"),
+            "ctpc_review": relative_artifact("ctpc_llm_b_review"),
+            "ctpc_evidence": relative_artifact("ctpc_review_evidence"),
+        }
+    except ValueError as exc:
+        shutil.rmtree(archive)
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    for relative in stage_seeds.values():
+        if not (archive / relative).is_file():
+            shutil.rmtree(archive)
+            print(f"copied run is missing stage seed: {relative}", file=sys.stderr)
+            return 1
+    inference_case = report.get("inference_case")
+    if isinstance(inference_case, str):
+        inference_path = Path(inference_case)
+        if not inference_path.is_absolute():
+            inference_path = (run_dir / inference_path).resolve()
+        try:
+            inference_path.resolve().relative_to(run_dir)
+            inference_is_local = inference_path.is_file()
+        except ValueError:
+            inference_is_local = False
+        if not inference_is_local:
+            inference_path = run_dir / "inputs" / "case.inference.json"
+        inference_case = json.loads(inference_path.read_text(encoding="utf-8")) if inference_path.is_file() else {}
+    if not isinstance(inference_case, dict):
+        inference_case = {}
+    invocation = inference_case.get("runtime_probe_invocation") or {}
     record = {
         "run_id": run_id,
         "llm_provider": args.llm_provider,
@@ -112,6 +161,9 @@ def main() -> int:
         "proof_kind": "full_e2e",
         "accepted": True,
         "report_sha256": report_hash,
+        "stage_seeds": stage_seeds,
+        "runtime_probe": bool(invocation),
+        "runtime_probe_sink_argument_index": invocation.get("sink_argument_index"),
     }
     case.setdefault("successful_runs", []).append(record)
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

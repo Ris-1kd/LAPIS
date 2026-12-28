@@ -546,14 +546,16 @@ def validate_finding_trace(
                     source_matches_before_sink = [i for i in source_matches if i <= sink_index]
                     runtime_source_exception = bool(
                         not source_at_trace_origin
-                        and source_matches_before_sink
                         and needs_review
                         and route_evidence.get("accepted") is True
+                        and (route_evidence.get("checks") or {}).get("runtime_probe_source_binding_proven") is True
+                        and (route_evidence.get("checks") or {}).get("runtime_probe_observed_source_identity_at_sink") is True
                     )
                     source_ok = bool(source_at_trace_origin or runtime_source_exception) if expected_source else None
                     source_index = (
                         0 if source_at_trace_origin
-                        else source_matches_before_sink[0] if runtime_source_exception
+                        else source_matches_before_sink[0]
+                        if runtime_source_exception and source_matches_before_sink
                         else sources[0] if sources else 0
                     )
                     source = locations[source_index] if locations else {}
@@ -565,7 +567,7 @@ def validate_finding_trace(
                         failures.append("invalid_source_locations")
                     if not expected_source or not expected_sink:
                         failures.append("configured_endpoints_missing")
-                    if expected_source and not source_matches:
+                    if expected_source and not source_matches and not runtime_source_exception:
                         failures.append("configured_source_not_in_trace")
                     elif expected_source and not source_ok:
                         failures.append("configured_source_not_at_trace_origin_without_runtime_route_proof")

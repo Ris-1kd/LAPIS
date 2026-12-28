@@ -735,6 +735,87 @@ def _callsite_expression(edge: dict[str, Any]) -> str:
     return str(edge.get("callsite") or "").strip()
 
 
+def _imported_target_matches_file(
+    resolved_identity: str, target_file: Path, target_line: int, dataset_root: Path
+) -> bool:
+    """Accept an import-root alias only when it resolves uniquely to this file.
+
+    Monorepos often expose the same source tree through package roots such as
+    ``src/backend/base`` and ``src/lfx/src``.  The import identity can therefore
+    differ from the physical path identity while still naming the exact same
+    definition.  Resolve that alias against the target file instead of
+    accepting a suffix match by itself.
+    """
+    try:
+        target_ast = ast.parse(target_file.read_text(encoding="utf-8", errors="ignore"))
+        parents = {child: parent for parent in ast.walk(target_ast) for child in ast.iter_child_nodes(parent)}
+        enclosing = [
+            node for node in ast.walk(target_ast)
+            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and int(node.lineno) <= target_line <= int(getattr(node, "end_lineno", node.lineno) or node.lineno)
+        ]
+        containing = min(enclosing, key=lambda node: int(getattr(node, "end_lineno", node.lineno) or node.lineno) - int(node.lineno))
+        names = []
+        current: ast.AST | None = containing
+        while current is not None:
+            if isinstance(current, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                names.append(current.name)
+            current = parents.get(current)
+        callable_suffix = ".".join(reversed(names))
+        suffix = "." + callable_suffix
+        if not callable_suffix or not resolved_identity.endswith(suffix):
+            return False
+        imported_module = resolved_identity[: -len(suffix)]
+
+        def module_files(module_name: str) -> set[Path]:
+            module_path = Path(*module_name.split("."))
+            expected_files = {module_path.with_suffix(".py"), module_path / "__init__.py"}
+            matches: set[Path] = set()
+            for expected in expected_files:
+                for candidate in dataset_root.rglob(expected.name):
+                    try:
+                        relative = candidate.relative_to(dataset_root)
+                    except ValueError:
+                        continue
+                    if relative.parts[-len(expected.parts):] == expected.parts and candidate.is_file():
+                        matches.add(candidate.resolve())
+            return matches
+
+        if module_files(imported_module) == {target_file.resolve()}:
+            return True
+
+        # A package may re-export a function from its implementation module.
+        # Accept that alias only when the exact exported name and imported
+        # implementation file are present in the package initializer.
+        package_initializers = module_files(imported_module) & {
+            candidate.resolve()
+            for candidate in dataset_root.rglob("__init__.py")
+            if candidate.is_file()
+        }
+        exported_name = callable_suffix.split(".")[-1]
+        for initializer in package_initializers:
+            tree = ast.parse(initializer.read_text(encoding="utf-8", errors="ignore"))
+            package_parts = imported_module.split(".")
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ImportFrom):
+                    continue
+                if not any((alias.asname or alias.name) == exported_name for alias in node.names):
+                    continue
+                if node.level:
+                    base_parts = package_parts[: max(0, len(package_parts) - node.level + 1)]
+                    imported_parts = list(base_parts)
+                    if node.module:
+                        imported_parts.extend(node.module.split("."))
+                    source_module = ".".join(part for part in imported_parts if part)
+                else:
+                    source_module = str(node.module or "")
+                if module_files(source_module) == {target_file.resolve()}:
+                    return True
+        return False
+    except (OSError, SyntaxError, ValueError):
+        return False
+
+
 def _boundary_location_text(edge: dict[str, Any]) -> str:
     """Normalize string and structured boundary-callsite encodings."""
 
@@ -830,8 +911,13 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
     if call_file:
         try:
             call_ast = ast.parse(call_file.read_text(encoding="utf-8", errors="ignore"))
-            matched = matching_calls(call_ast, call_line, _callsite_expression(edge),
-                                     canonical.group(1) if canonical else "")
+            caller_hint = canonical.group(1) if canonical else ""
+            # Earlier prepared contracts used the literal ``call`` in the
+            # caller slot. The exact file, line and expression still select
+            # the callsite, so retain compatibility with that encoding.
+            if caller_hint == "call":
+                caller_hint = ""
+            matched = matching_calls(call_ast, call_line, _callsite_expression(edge), caller_hint)
             if len(matched) == 1:
                 observed_call = matched[0]
                 callsite_ok = True
@@ -942,7 +1028,12 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         try:
             resolved_call_identity = call_identity(call_ast, observed_call, str(call_file.resolve().relative_to(dataset_root.resolve())))
             if resolved_call_identity is not None:
-                import_target_ok = resolved_call_identity == target_identity
+                import_target_ok = (
+                    resolved_call_identity == target_identity
+                    or _imported_target_matches_file(
+                        resolved_call_identity, target_file, target_line, dataset_root
+                    )
+                )
         except (OSError, SyntaxError, ValueError):
             pass
     reason = "ok"

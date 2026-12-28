@@ -59,9 +59,21 @@ PYTHONPATH=LAPIS-Core/src python LAPIS-Core/tools/replay_mix_closed_loop_with_ll
   --out-root /tmp/lapis-mix-llm-replay
 ```
 
-脚本逐例重跑 YASA 阶段，优先使用归档中的 CCEC/CTPC 合同和 review；当前证据与 review 种子不匹配时，会调用配置的 LLM 重新审查。Skops runtime probe 使用当前虚拟环境的 Python，并依赖固定的 NumPy 版本。模型回复可能变化；脚本保留新报告并单独检查每例 closure gate，不会改写归档证据。没有 LLM 配置时，运行离线校验命令即可核验冻结结果，但不会产生新扫描。
+脚本逐例重跑 YASA 阶段，优先使用归档中的 CCEC/CTPC 合同和 review。默认新鲜模式下，当前 evidence 与 review 种子不匹配时会调用配置的 LLM 重新审查；只有 closure gate 全部通过的运行才会自动追加保存为新版本。`--frozen-review-replay` 模式只回放保存的 review/合同，不调用 LLM，但仍会真实重跑 YASA 和 trace/closure gate。Skops runtime probe 使用当前虚拟环境的 Python，并依赖固定的 runtime requirements。失败结果写在独立目录，不覆盖成功归档。
 
-只有新鲜 E2E 报告的 closure gate 全部通过时，才将该次实验追加保存为新版本：
+在已有相同 CVE/provider/model 的成功记录上，从冻结合同/review 真正重跑 YASA：
+
+```bash
+PYTHONPATH=LAPIS-Core/src python LAPIS-Core/tools/replay_mix_closed_loop_with_llm.py \
+  --frozen-review-replay \
+  --llm-provider deepseek --llm-model deepseek-chat \
+  --uast-sdk-path LAPIS-Tool/deps/uast4py/uast4py \
+  --out-root /tmp/lapis-mix-frozen-yasa-replay
+```
+
+这不是复制旧报告：脚本重新扫描 baseline/post-CCEC/final YASA，并重新检查 review、finding、runtime/static path 与 trace gate。`closure_accepted=true` 才算这一轮通过；失败的 E2E 报告会留在输出目录中，但不进入成功记录。
+
+若使用 E2E CLI 直接运行（而非上面的 replay 工具），只有 closure gate 全部通过时，才用此命令追加保存：
 
 ```bash
 python3 LAPIS-Core/tools/freeze_mix_closed_loop_run.py \

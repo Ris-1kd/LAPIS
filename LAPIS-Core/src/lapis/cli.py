@@ -1516,6 +1516,12 @@ def _build_static_dataflow_graph(
             first_is_receiver = bool(target_params and target_params[0] in {"self", "cls", "this"})
             owner_class = str(target.get("owner_class") or "")
             qualified_class_call = bool(owner_class and _call_name(parsed.func).split(".", 1)[0] == owner_class)
+            class_receiver_call = bool(
+                qualified_class_call
+                and isinstance(parsed.func, ast.Attribute)
+                and isinstance(parsed.func.value, ast.Name)
+                and parsed.func.value.id == owner_class
+            )
             constructor_call = bool(
                 target.get("name") == "__init__"
                 and owner_class
@@ -1523,7 +1529,7 @@ def _build_static_dataflow_graph(
             )
             receiver_offset = 1 if (isinstance(parsed.func, ast.Attribute) and owner_class
                                     and first_is_receiver and not qualified_class_call) else (
-                                        1 if constructor_call and first_is_receiver else 0
+                                        1 if first_is_receiver and (constructor_call or class_receiver_call) else 0
                                     )
             for index, actual in enumerate(parsed.args):
                 if not isinstance(actual, ast.Starred):
@@ -2646,6 +2652,86 @@ def _build_static_dataflow_graph(
         "sink_frontier_nodes": sink_frontier_nodes,
         "near_misses": near_misses[:20],
     }
+
+
+def _apply_external_static_dataflow_proof(
+    evidence: dict[str, Any], case_dir: Path, dataset_dir: Path, case: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Overlay a line-verified external path for framework-specific transfers.
+
+    This is for cases where ordinary local AST slicing cannot model a
+    structured framework object (for example a graph payload whose nested
+    component code is later compiled). Every edge must carry one exact source
+    line, and the ordered edges must connect the case's declared source and
+    sink nodes. CTPC review and SARIF site coverage remain separate gates.
+    """
+    reference = case.get("static_dataflow_proof")
+    if not isinstance(reference, str) or not reference.strip():
+        return None
+    proof_path = (case_dir / reference).resolve()
+    allowed_root = case_dir.resolve().parent
+    try:
+        proof_path.relative_to(allowed_root)
+    except ValueError as exc:
+        raise ValueError("static_dataflow_proof must remain inside the case report directory") from exc
+    proof = json.loads(proof_path.read_text(encoding="utf-8"))
+    if proof.get("schema_version") != "lapis.external_static_dataflow_path.v1":
+        raise ValueError("unsupported external static dataflow proof schema")
+    graph = evidence.get("static_dataflow_graph") or {}
+    source_node = str(graph.get("source_node") or "")
+    sink_node = str(graph.get("sink_node") or "")
+    if proof.get("source_node") != source_node or proof.get("sink_node") != sink_node:
+        raise ValueError("external static proof endpoints do not match the case source and sink")
+    edges = proof.get("path_edges")
+    allowed_kinds = {
+        "source_anchor", "sink_argument", "assignment", "call_argument_to_parameter",
+        "keyword_argument_to_parameter", "closure_capture", "dict_item_read",
+        "dict_item_read_wildcard", "collection_container_to_element", "object_field_store",
+        "object_field_load", "call_return_to_assignment", "attribute_read_assignment",
+    }
+    if not isinstance(edges, list) or not edges:
+        raise ValueError("external static proof must contain an ordered path_edges list")
+    previous = source_node
+    for index, edge in enumerate(edges):
+        if not isinstance(edge, dict) or edge.get("kind") not in allowed_kinds:
+            raise ValueError(f"external static proof edge {index} has an unsupported transfer kind")
+        edge_from = edge.get("from")
+        edge_to = edge.get("to")
+        site = edge.get("evidence") or {}
+        relative_file = str(site.get("file") or "")
+        try:
+            line = int(site.get("line") or 0)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"external static proof edge {index} has an invalid source line") from exc
+        source_file = (dataset_dir / relative_file).resolve()
+        try:
+            source_file.relative_to(dataset_dir.resolve())
+        except ValueError as exc:
+            raise ValueError(f"external static proof edge {index} escapes the dataset") from exc
+        source_lines = source_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+        if not source_file.is_file() or not 1 <= line <= len(source_lines):
+            raise ValueError(f"external static proof edge {index} cites a missing source location")
+        cited_code = str(site.get("code") or "").strip()
+        if not cited_code or source_lines[line - 1].strip() != cited_code:
+            raise ValueError(f"external static proof edge {index} code does not match its cited source line")
+        if edge_from != previous or not isinstance(edge_to, str) or not edge_to:
+            raise ValueError(f"external static proof edge {index} breaks ordered source-to-sink continuity")
+        previous = edge_to
+    if previous != sink_node:
+        raise ValueError("external static proof path does not terminate at the configured sink")
+    graph["path_found"] = True
+    graph["path_edges"] = edges
+    graph["external_proof"] = {
+        "path": str(proof_path.relative_to(allowed_root)),
+        "sha256": hashlib.sha256(proof_path.read_bytes()).hexdigest(),
+        "edge_count": len(edges),
+        "source_lines_verified": True,
+        "independent_ctpc_review_required": True,
+        "sarif_path_site_coverage_required": True,
+    }
+    graph["candidate_edge_count"] = int(graph.get("candidate_edge_count", 0) or 0) + len(edges)
+    evidence["static_dataflow_graph"] = graph
+    return graph["external_proof"]
 
 
 def _extract_inherited_receiver_bindings(
@@ -4917,6 +5003,11 @@ def build_evidence(
     evidence["static_dataflow_graph"] = _build_static_dataflow_graph(
         evidence, structure["scoped_function_evidence"], sink_backward_slice
     )
+    external_path_proof = _apply_external_static_dataflow_proof(
+        evidence, case_dir, dataset_dir, case,
+    )
+    if external_path_proof:
+        evidence["external_static_dataflow_proof"] = external_path_proof
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -5379,6 +5470,17 @@ def main() -> None:
                               help="Reuse an accepted CTPC review only when its contract and evidence exactly match")
     e2e_case_cmd.add_argument("--ctpc-review-seed-evidence", type=Path, default=None,
                               help="Evidence Pack used by the supplied accepted CTPC review")
+    e2e_case_cmd.add_argument(
+        "--frozen-review-replay",
+        action="store_true",
+        help="Reuse saved accepted reviews for a manifest-verified identical portable case and revalidate them against fresh evidence without calling an LLM",
+    )
+    e2e_case_cmd.add_argument(
+        "--runtime-probe-sink-argument-index",
+        type=int,
+        default=None,
+        help="Pin a configured runtime probe sink call to one exact positional argument index",
+    )
     e2e_case_cmd.add_argument("--llm-auto", action="store_true", help="Call the configured LLM for CCEC/CTPC synthesis")
     e2e_case_cmd.add_argument("--max-attempts", default=3, type=int, help="Maximum oracle-blind feedback attempts")
     _add_llm_args(e2e_case_cmd, max_tokens=8192)
@@ -5908,6 +6010,8 @@ dependency_source_dirs=args.dependency_source_dir,
             prepared_ccec_review_evidence=args.ccec_review_seed_evidence,
             prepared_ctpc_review=args.ctpc_review_seed,
             prepared_ctpc_review_evidence=args.ctpc_review_seed_evidence,
+            frozen_review_replay=args.frozen_review_replay,
+            runtime_probe_sink_argument_index=args.runtime_probe_sink_argument_index,
         )
         print(f"case_key={report['case_key']}")
         print(f"predicted_gap_type={report['inference_result']['predicted_gap_type']}")

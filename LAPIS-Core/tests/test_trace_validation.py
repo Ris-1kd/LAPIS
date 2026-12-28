@@ -251,3 +251,76 @@ class TraceValidationTests(TestCase):
         self.assertTrue(report["accepted"])
         self.assertTrue(report["findings"][0]["expected_source_present"])
         self.assertTrue(report["findings"][0]["expected_sink_present"])
+
+    def test_runtime_identity_route_can_supply_source_anchor_missing_from_sarif(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "case.py").write_text(
+                "def target(value):\n"
+                "    sink(value)\n"
+                "value = source()\n"
+                "target(value)\n",
+                encoding="utf-8",
+            )
+            locations = [
+                {"location": {"physicalLocation": {"artifactLocation": {"uri": "file:///case.py"}, "region": {"startLine": 2, "snippet": {"affectedNodeName": "LAPIS CTPC transfer"}}}}},
+                {"location": {"physicalLocation": {"artifactLocation": {"uri": "file:///case.py"}, "region": {"startLine": 2}}, "message": {"text": "SINK"}, "kinds": ["sink"]}},
+            ]
+            sarif = root / "report.sarif"
+            sarif.write_text(json.dumps({"runs": [{"results": [{"codeFlows": [{"threadFlows": [{"locations": locations}]}]}]}]}), encoding="utf-8")
+            evidence = {
+                "runtime_probe": {
+                    "schema_version": "lapis.runtime_identity_probe.v1",
+                    "status": "accepted",
+                    "accepted": True,
+                    "source": {
+                        "kind": "assignment_call", "file": "case.py", "line": 3,
+                        "assignment_observed": True,
+                        "call_return_identity_matches_assignment": True,
+                        "selected_identity_observed": True,
+                    },
+                    "sink": {
+                        "file": "case.py", "line": 2, "callee": "sink", "argument": "value",
+                        "source_identity_at_argument": True, "invocation_count": 1,
+                        "observations": [{"execution_stack": [
+                            {"file": "case.py", "line": 2, "function": "target"},
+                            {"file": "case.py", "line": 4, "function": ""},
+                        ]}],
+                    },
+                    "identity_path_observations": [
+                        {"file": "case.py", "line": 3, "function": ""},
+                        {"file": "case.py", "line": 2, "function": "target"},
+                        {"file": "case.py", "line": 4, "function": ""},
+                    ],
+                },
+                "static_dataflow_path_proven": False,
+                "ctpc_static_path_covered": False,
+                "static_path_edges": [],
+                "ccec_review_accepted": True,
+                "ccec_application_reliable": True,
+                "ccec_verified_materialized_edge_count": 1,
+                "reviewed_ccec_path_joined": True,
+                "ccec_dispatches": [{
+                    "edge_id": "ccec-1", "callsite_file": "case.py", "callsite_line": 4,
+                    "runtime_match_count": 1, "target_file": "case.py", "target_line": 1,
+                    "target_function": "target",
+                }],
+                "yasa_source_count": 1,
+                "yasa_sink_count": 1,
+                "yasa_post_ccec_sink_reached": True,
+                "ctpc_review_accepted": True,
+                "ctpc_forced_findings": 1,
+                "ctpc_final_run_finding": True,
+            }
+            report = validate_finding_trace(
+                sarif,
+                root,
+                expected_source={"file": "case.py", "line": 3, "symbol": "value", "expr": "value = source()"},
+                expected_sink={"file": "case.py", "line": 2, "callee": "sink", "argument": "value"},
+                runtime_path_evidence=evidence,
+            )
+
+        self.assertTrue(report["accepted"])
+        self.assertEqual(report["acceptance_basis"], "runtime_identity_probe_plus_reviewed_ctpc_path")
+        self.assertFalse(report["findings"][0]["expected_source_present"])
+        self.assertTrue(report["runtime_path_evidence"]["accepted"])

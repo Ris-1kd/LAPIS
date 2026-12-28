@@ -247,6 +247,15 @@ def main() -> int:
                 failures.append(f"{case.get('case_id', '<unknown>')}: successful run proof kind is unknown")
             if record.get("llm_model") is None:
                 failures.append(f"{case.get('case_id', '<unknown>')}: successful run has no model identity")
+            seeds = record.get("stage_seeds") or {}
+            expected_seed_keys = {
+                "ccec_contract", "ccec_review", "ccec_evidence",
+                "ctpc_contract", "ctpc_review", "ctpc_evidence",
+            }
+            if set(seeds) != expected_seed_keys or any(
+                not (record_root / str(relative)).is_file() for relative in seeds.values()
+            ):
+                failures.append(f"{case.get('case_id', '<unknown>')}: successful run stage seeds are incomplete")
 
     if failures:
         for failure in failures:

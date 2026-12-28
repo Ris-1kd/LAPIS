@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .cases import discover_cases
-from .contract_review import _matching_runtime_source_assignment, review_contract
+from .contract_review import _matching_runtime_source_assignment, _parse_reviews, review_contract
 from .ccec_execution import runtime_callback_binding_from_probe
 from .ccec import (
     _import_alias_map,
@@ -642,6 +642,11 @@ def _write_inference_case(case_path: Path, out_path: Path) -> Path:
         value = clean.get(key)
         if value and not Path(value).is_absolute():
             clean[key] = str((case_dir / value).resolve())
+    runtime_invocation = clean.get("runtime_probe_invocation")
+    if isinstance(runtime_invocation, dict):
+        probe_dataset = runtime_invocation.get("dataset_dir")
+        if probe_dataset and not Path(str(probe_dataset)).is_absolute():
+            runtime_invocation["dataset_dir"] = str((case_dir / str(probe_dataset)).resolve())
     clean["inference_policy"] = {
         "answer_labels_removed": True,
         "forbidden_keys": sorted(INFERENCE_FORBIDDEN_CASE_KEYS),
@@ -2652,6 +2657,24 @@ def _normalize_materialized_ccec_targets(
             if match:
                 boundary_file, boundary_line = match.group("file"), int(match.group("line"))
                 candidates = structure.get("connectivity_candidates") or (structure.get("items") or {}).get("connectivity_candidates") or []
+                explicit_target = edge.get("target") if isinstance(edge.get("target"), dict) else {}
+                explicit_boundary = re.match(r"^[^:]+\.py:\d+:[^:]+:.+", str(edge.get("boundary_callsite") or ""), re.DOTALL)
+                # A seed may already carry an exact AST callsite and concrete
+                # target. Preserve that claim for the structural validator;
+                # receiver-candidate heuristics must not replace it with an
+                # ambiguous same-name suggestion whose stale signature omits
+                # keyword-only parameters. The downstream CCEC validator
+                # independently checks file, line, expression, import binding,
+                # and target signature before the edge can be executed.
+                if (
+                    explicit_boundary
+                    and explicit_target.get("file")
+                    and int(explicit_target.get("line") or 0) > 0
+                    and explicit_target.get("function")
+                    and isinstance(explicit_target.get("args"), list)
+                    and "#line_" in str(edge.get("callee") or "")
+                ):
+                    candidates = []
                 for candidate in candidates:
                     observed = candidate.get("boundary_callsite") or {}
                     if str(observed.get("file") or "") != boundary_file or int(observed.get("line") or 0) != boundary_line:
@@ -2904,7 +2927,7 @@ def _load_or_generate_ctpc(
     *,
     evidence_path: Path,
     out_path: Path,
-    config: LLMConfig,
+    config: LLMConfig | None,
     prepared_contract: Path | None = None,
 ) -> dict[str, Any]:
     """Load an explicit CTPC seed or generate the first candidate with the LLM."""
@@ -2933,8 +2956,16 @@ def _reuse_review_if_inputs_match(
     seed_evidence_path: Path | None,
     contract: dict[str, Any],
     evidence: dict[str, Any],
+    allow_frozen_source_match: bool = False,
 ) -> dict[str, Any] | None:
-    """Reuse an accepted LLM-B result only for identical contract/evidence inputs."""
+    """Reuse an accepted review for exact inputs or a verified frozen source replay.
+
+    Frozen replay is enabled only by the manifest-driven MIX replay command,
+    which first verifies the portable case fingerprint. In that mode the
+    current engine revalidates every cited CCEC/CTPC edge and target against
+    the fresh evidence; it does not call an LLM merely because evidence gained
+    path-local or diagnostic metadata.
+    """
     if review_path is None or seed_contract_path is None or seed_evidence_path is None:
         return None
     if not all(path.is_file() for path in (review_path, seed_contract_path, seed_evidence_path)):
@@ -2958,16 +2989,121 @@ def _reuse_review_if_inputs_match(
     if not isinstance(review_rows, list) or any(not isinstance(item, dict) for item in review_rows):
         return None
     reviewed_ids = [str(item.get("edge_id") or "") for item in review_rows]
+    dataset_root_value = contract.get("dataset_dir")
+    dataset_root = Path(str(dataset_root_value)).resolve() if dataset_root_value else None
+
+    def canonical_callsite(edge: dict[str, Any]) -> str:
+        raw = str(edge.get("callsite") or "").strip()
+        try:
+            node = ast.parse(raw, mode="eval").body
+            if isinstance(node, ast.Call):
+                return ast.dump(node)
+        except (SyntaxError, ValueError, TypeError):
+            pass
+        location = re.match(r"^(.*\.py):(\d+)", raw)
+        if not location or dataset_root is None:
+            return raw
+        file_name, line = location.group(1), int(location.group(2))
+        boundary = edge.get("boundary_callsite")
+        boundary_expr = ""
+        if isinstance(boundary, dict):
+            if str(boundary.get("file") or "") != file_name or int(boundary.get("line") or 0) != line:
+                return raw
+            boundary_expr = str(boundary.get("expr") or "").strip()
+        elif isinstance(boundary, str):
+            parsed_boundary = re.match(r"^(.*\.py):(\d+):[^:]+:(.+)$", boundary, re.DOTALL)
+            if parsed_boundary and parsed_boundary.group(1) == file_name and int(parsed_boundary.group(2)) == line:
+                boundary_expr = parsed_boundary.group(3).strip()
+        source_path = (dataset_root / file_name).resolve()
+        try:
+            source_path.relative_to(dataset_root)
+            tree = ast.parse(source_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, SyntaxError, ValueError):
+            return raw
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and node.lineno == line]
+        if boundary_expr:
+            try:
+                expected = ast.dump(ast.parse(boundary_expr, mode="eval").body)
+                matches = [node for node in calls if ast.dump(node) == expected]
+            except (SyntaxError, ValueError, TypeError):
+                matches = []
+            return ast.dump(matches[0]) if len(matches) == 1 else raw
+        return ast.dump(calls[0]) if len(calls) == 1 else raw
+
+    def contract_for_review(value: dict[str, Any]) -> dict[str, Any]:
+        normalized = json.loads(json.dumps(value))
+        normalized.pop("dataset_dir", None)
+        for edge in normalized.get(edge_key) or []:
+            if isinstance(edge, dict):
+                edge.pop("ccec_location_source", None)
+                edge["callsite"] = canonical_callsite(edge)
+        return normalized
+
+    same_contract = (
+        digest(contract) == digest(seed_contract)
+        or (allow_frozen_source_match
+            and digest(contract_for_review(contract)) == digest(contract_for_review(seed_contract)))
+    )
     if (
         review.get("kind") != kind
         or review.get("status") != "accepted"
-        or digest(contract) != digest(seed_contract)
-        or digest(evidence) != digest(seed_evidence)
+        or not same_contract
+        or (not allow_frozen_source_match and digest(evidence) != digest(seed_evidence))
         or not edge_ids
         or reviewed_ids != edge_ids
         or any(item.get("verdict") != "supported" for item in review_rows)
     ):
         return None
+
+    if allow_frozen_source_match:
+        # Older accepted CCEC reviews cite the exact target in evidence_refs
+        # but predate the reviewed_target echo field. Upgrade only that old
+        # response shape, and only when its own citation matches the exact
+        # file/line/function in the frozen contract.
+        if kind == "ccec":
+            edge_by_id = {str(edge.get("edge_id") or ""): edge for edge in contract.get(edge_key) or []}
+            migrated_rows = []
+            for item in review_rows:
+                row = dict(item)
+                edge = edge_by_id.get(str(row.get("edge_id") or "")) or {}
+                target = edge.get("target") if isinstance(edge.get("target"), dict) else {}
+                if row.get("reviewed_target") is None:
+                    target_file = str(target.get("file") or "").replace("\\", "/").lstrip("./")
+                    target_line = target.get("line")
+                    target_function = target.get("function")
+                    cited = False
+                    for reference in row.get("evidence_refs") or []:
+                        match = re.match(r"^(.*\.py):(\d+)(?:-(\d+))?(?:\s|$)", str(reference).replace("\\", "/"))
+                        if not match or not isinstance(target_line, int):
+                            continue
+                        cited_file = match.group(1).lstrip("./")
+                        start = int(match.group(2))
+                        end = int(match.group(3) or start)
+                        if (start <= target_line <= end
+                                and (cited_file == target_file or cited_file.endswith("/" + target_file)
+                                     or target_file.endswith("/" + cited_file))):
+                            cited = True
+                            break
+                    if not (cited and target_file and isinstance(target_line, int)
+                            and isinstance(target_function, str) and target_function):
+                        return None
+                    row["reviewed_target"] = {
+                        "file": target["file"], "line": target_line, "function": target_function,
+                    }
+                migrated_rows.append(row)
+            review = {**review, "reviews": migrated_rows}
+        try:
+            checked_reviews, missing = _parse_reviews(
+                review, contract.get(edge_key) or [], kind=kind,
+                evidence=evidence, dataset_root=dataset_root,
+            )
+        except (ValueError, TypeError, OSError, json.JSONDecodeError):
+            return None
+        if missing or len(checked_reviews) != len(edge_ids) or any(
+            item.get("verdict") != "supported" for item in checked_reviews
+        ):
+            return None
+        review = {**review, "reviews": checked_reviews}
     return review
 
 
@@ -4028,7 +4164,14 @@ def _run_runtime_probe_for_case(
     source = dict(inference_case.get("source") or {})
     sink = dict(inference_case.get("sink") or {})
     invocation = dict(inference_case.get("runtime_probe_invocation") or {})
-    probe_dataset_dir = Path(str(invocation.get("dataset_dir") or dataset_dir)).resolve()
+    if invocation.get("sink_argument_index") is not None:
+        sink["argument_index"] = int(invocation["sink_argument_index"])
+    configured_probe_dataset = Path(str(invocation.get("dataset_dir") or dataset_dir))
+    probe_dataset_dir = (
+        (case_path.parent / configured_probe_dataset).resolve()
+        if not configured_probe_dataset.is_absolute()
+        else configured_probe_dataset.resolve()
+    )
     summary = load_json(summary_path) if summary_path and summary_path.is_file() else {}
     configured_entrypoints = [
         entry
@@ -4580,6 +4723,11 @@ def _refresh_ccec_evidence(case_path: Path, run: dict[str, Any], directory: Path
     dispatch_evidence = _apply_verified_ccec_dispatches(
         evidence, ccec_contract, ccec_validation, ccec_review, run,
     )
+    if evidence.get("external_static_dataflow_proof"):
+        from .cli import _apply_external_static_dataflow_proof
+        case = load_json(case_path)
+        dataset_dir = (case_path.parent / str(case.get("dataset_dir") or ".")).resolve()
+        _apply_external_static_dataflow_proof(evidence, case_path.parent, dataset_dir, case)
     if dispatch_evidence.get("applied"):
         evidence_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     gate_path = directory / "evidence_gate.json"
@@ -4641,6 +4789,8 @@ dependency_source_dirs: list[Path] | None = None,
     prepared_ccec_review_evidence: Path | None = None,
     prepared_ctpc_review: Path | None = None,
     prepared_ctpc_review_evidence: Path | None = None,
+    frozen_review_replay: bool = False,
+    runtime_probe_sink_argument_index: int | None = None,
 ) -> dict[str, Any]:
     """Run evidence-only inference. Hidden oracles are forbidden in this stage."""
 
@@ -4650,6 +4800,10 @@ dependency_source_dirs: list[Path] | None = None,
     out_dir = out_dir.resolve()
     inference_case_path = _write_inference_case(case_path, out_dir / "inputs" / "case.inference.json")
     inference_case = load_json(inference_case_path)
+    if runtime_probe_sink_argument_index is not None:
+        invocation = inference_case.setdefault("runtime_probe_invocation", {})
+        invocation["sink_argument_index"] = int(runtime_probe_sink_argument_index)
+        inference_case_path.write_text(json.dumps(inference_case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if dependency_source_dirs:
         inference_case["dependency_source_dirs"] = [str(p.resolve()) for p in dependency_source_dirs]
         inference_case_path.write_text(json.dumps(inference_case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -4903,7 +5057,7 @@ dependency_source_dirs: list[Path] | None = None,
                 "status": "skipped",
                 "reason": "ccec_validation_rejected",
             }
-        elif llm_config:
+        elif llm_config or frozen_review_replay:
             current_ccec_evidence = load_json(current_evidence_path)
             ccec_review = _reuse_review_if_inputs_match(
                 kind="ccec",
@@ -4912,16 +5066,17 @@ dependency_source_dirs: list[Path] | None = None,
                 seed_evidence_path=prepared_ccec_review_evidence,
                 contract=ccec_report,
                 evidence=current_ccec_evidence,
+                allow_frozen_source_match=frozen_review_replay,
             )
             if ccec_review is not None:
                 write_llm_artifacts(ccec_dir / "llm_b_review.json", ccec_review)
                 stages.append({
                     "name": "ccec_review_seed_reuse",
-                    "status": "reused_exact_inputs",
+                    "status": "reused_frozen_source_review" if frozen_review_replay else "reused_exact_inputs",
                     "review": str(prepared_ccec_review.resolve()) if prepared_ccec_review else None,
                     "evidence": str(prepared_ccec_review_evidence.resolve()) if prepared_ccec_review_evidence else None,
                 })
-            else:
+            elif llm_config and not frozen_review_replay:
                 try:
                     ccec_review = review_contract(
                         kind="ccec",
@@ -4932,6 +5087,11 @@ dependency_source_dirs: list[Path] | None = None,
                     )
                 except Exception as exc:
                     ccec_review = {"status": "error", "error": str(exc)}
+            else:
+                ccec_review = {
+                    "status": "unknown",
+                    "reason": "frozen_review_seed_did_not_match_or_failed_current_evidence_validation",
+                }
         else:
             ccec_review = {"status": "unknown", "reason": "llm_b_not_configured"}
         if ccec_validation.get("status") == "accepted" and llm_config and ccec_review.get("status") != "accepted":
@@ -4973,6 +5133,7 @@ dependency_source_dirs: list[Path] | None = None,
             "status": ccec_review.get("status"),
         })
         artifacts["ccec_llm_b_review"] = str(ccec_dir / "llm_b_review.json")
+        artifacts["ccec_review_evidence"] = str(current_evidence_path)
         artifacts["ccec_candidates"] = str(ccec_path)
         artifacts["ccec_validation"] = str(ccec_validation_path)
 
@@ -5315,6 +5476,8 @@ dependency_source_dirs: list[Path] | None = None,
             source = dict(inference_case.get("source") or {})
             sink = dict(inference_case.get("sink") or {})
             probe_invocation = dict(inference_case.get("runtime_probe_invocation") or {})
+            if probe_invocation.get("sink_argument_index") is not None:
+                sink["argument_index"] = int(probe_invocation["sink_argument_index"])
             probe_dataset_dir = Path(str(probe_invocation.get("dataset_dir") or dataset_dir)).resolve()
             post_summary_path = _summary_from_run(post_ccec_run)
             post_summary = load_json(post_summary_path) if post_summary_path else {}
@@ -5610,7 +5773,7 @@ dependency_source_dirs: list[Path] | None = None,
         })
 
     if should_try_ctpc:
-        if llm_config and current_evidence_path.exists():
+        if (llm_config or (frozen_review_replay and prepared_ctpc_contract is not None)) and current_evidence_path.exists():
             ctpc_dir = out_dir / "ctpc"
             ctpc_path = ctpc_dir / (
                 "ctpc.prepared.json" if prepared_ctpc_contract is not None else "ctpc.llm.json"
@@ -5621,13 +5784,17 @@ dependency_source_dirs: list[Path] | None = None,
                 config=llm_config,
                 prepared_contract=prepared_ctpc_contract,
             )
-            ctpc_response = _ensure_ctpc_from_static_candidates(
-                ctpc_response,
-                load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
-                case_dir=case_path.parent,
-            )
-            ctpc_response = _normalize_ctpc_sink_contract(ctpc_response, load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path))
-            if runtime_path_proven and not ctpc_response.get("source_origin"):
+            if not frozen_review_replay:
+                ctpc_response = _ensure_ctpc_from_static_candidates(
+                    ctpc_response,
+                    load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
+                    case_dir=case_path.parent,
+                )
+                ctpc_response = _normalize_ctpc_sink_contract(
+                    ctpc_response,
+                    load_json(post_ccec_evidence_path if post_ccec_run else current_evidence_path),
+                )
+            if runtime_path_proven and not frozen_review_replay and not ctpc_response.get("source_origin"):
                 source_anchor = inference_case.get("source") or {}
                 source_file = str(source_anchor.get("file") or "")
                 source_line = int(source_anchor.get("line") or 0)
@@ -5646,38 +5813,40 @@ dependency_source_dirs: list[Path] | None = None,
             ctpc_response["dataset_dir"] = str(
                 (case_path.parent / str(inference_case["dataset_dir"])).resolve()
             )
-            source_assignment_edge = _runtime_source_assignment_ctpc_edge(
-                runtime_probe_report,
-                (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
-            )
-            source_dataset_dir = (case_path.parent / str(inference_case["dataset_dir"])).resolve()
-            existing_source_edges = [
-                edge for edge in ctpc_response.get("propagation_edges") or []
-                if isinstance(edge, dict)
-                and _matching_runtime_source_assignment(
-                    edge, {"runtime_probe": runtime_probe_report or {}}, source_dataset_dir,
-                ) is not None
-            ]
-            if source_assignment_edge is not None and not existing_source_edges:
-                ctpc_response.setdefault("propagation_edges", []).append(source_assignment_edge)
-                stages.append({
-                    "name": "runtime_source_assignment_ctpc_edge",
-                    "status": "attached",
-                    "edge_id": source_assignment_edge["edge_id"],
-                    "file": source_assignment_edge["evidence"]["file"],
-                    "line": source_assignment_edge["evidence"]["line"],
-                })
-            elif source_assignment_edge is not None:
-                stages.append({
-                    "name": "runtime_source_assignment_ctpc_edge",
-                    "status": "matched_existing",
-                    "edge_ids": [edge.get("edge_id") for edge in existing_source_edges],
-                    "file": source_assignment_edge["evidence"]["file"],
-                    "line": source_assignment_edge["evidence"]["line"],
-                })
-            ctpc_response = _enforce_strict_contract(ctpc_response, ctpc_path)
+            if not frozen_review_replay:
+                source_assignment_edge = _runtime_source_assignment_ctpc_edge(
+                    runtime_probe_report,
+                    (case_path.parent / str(inference_case["dataset_dir"])).resolve(),
+                )
+                source_dataset_dir = (case_path.parent / str(inference_case["dataset_dir"])).resolve()
+                existing_source_edges = [
+                    edge for edge in ctpc_response.get("propagation_edges") or []
+                    if isinstance(edge, dict)
+                    and _matching_runtime_source_assignment(
+                        edge, {"runtime_probe": runtime_probe_report or {}}, source_dataset_dir,
+                    ) is not None
+                ]
+                if source_assignment_edge is not None and not existing_source_edges:
+                    ctpc_response.setdefault("propagation_edges", []).append(source_assignment_edge)
+                    stages.append({
+                        "name": "runtime_source_assignment_ctpc_edge",
+                        "status": "attached",
+                        "edge_id": source_assignment_edge["edge_id"],
+                        "file": source_assignment_edge["evidence"]["file"],
+                        "line": source_assignment_edge["evidence"]["line"],
+                    })
+                elif source_assignment_edge is not None:
+                    stages.append({
+                        "name": "runtime_source_assignment_ctpc_edge",
+                        "status": "matched_existing",
+                        "edge_ids": [edge.get("edge_id") for edge in existing_source_edges],
+                        "file": source_assignment_edge["evidence"]["file"],
+                        "line": source_assignment_edge["evidence"]["line"],
+                    })
+                ctpc_response = _enforce_strict_contract(ctpc_response, ctpc_path)
             active_ctpc_evidence_path = post_ccec_evidence_path if post_ccec_run else current_evidence_path
             active_ctpc_evidence = load_json(active_ctpc_evidence_path)
+            artifacts["ctpc_review_evidence"] = str(active_ctpc_evidence_path)
             ctpc_review = _reuse_review_if_inputs_match(
                 kind="ctpc",
                 review_path=prepared_ctpc_review,
@@ -5685,16 +5854,17 @@ dependency_source_dirs: list[Path] | None = None,
                 seed_evidence_path=prepared_ctpc_review_evidence,
                 contract=ctpc_response,
                 evidence=active_ctpc_evidence,
+                allow_frozen_source_match=frozen_review_replay,
             )
             if ctpc_review is not None:
                 write_llm_artifacts(ctpc_dir / "llm_b_review.json", ctpc_review)
                 stages.append({
                     "name": "ctpc_review_seed_reuse",
-                    "status": "reused_exact_inputs",
+                    "status": "reused_frozen_source_review" if frozen_review_replay else "reused_exact_inputs",
                     "review": str(prepared_ctpc_review.resolve()) if prepared_ctpc_review else None,
                     "evidence": str(prepared_ctpc_review_evidence.resolve()) if prepared_ctpc_review_evidence else None,
                 })
-            else:
+            elif llm_config and not frozen_review_replay:
                 try:
                     ctpc_review = review_contract(
                         kind="ctpc",
@@ -5705,6 +5875,11 @@ dependency_source_dirs: list[Path] | None = None,
                     )
                 except Exception as exc:
                     ctpc_review = {"status": "error", "error": str(exc)}
+            else:
+                ctpc_review = {
+                    "status": "unknown",
+                    "reason": "frozen_review_seed_did_not_match_or_failed_current_evidence_validation",
+                }
             stages.append({"name": "ctpc_llm_b_review", "status": ctpc_review.get("status")})
             artifacts["ctpc_llm_b_review"] = str(ctpc_dir / "llm_b_review.json")
             if prepared_ctpc_contract is not None:
@@ -5763,6 +5938,14 @@ dependency_source_dirs: list[Path] | None = None,
             artifacts["ctpc_file"] = str(ctpc_path)
             for attempt in range(2, max_attempts + 1):
                 if (ctpc_review or {}).get("status") == "accepted" and has_validated_finding(final_run):
+                    break
+                if frozen_review_replay:
+                    stages.append({
+                        "name": "ctpc_attempt",
+                        "attempt": attempt,
+                        "status": "skipped_frozen_review_replay",
+                        "reason": "frozen replay never regenerates a CTPC contract with an LLM",
+                    })
                     break
                 feedback = build_runtime_feedback(
                     final_run,

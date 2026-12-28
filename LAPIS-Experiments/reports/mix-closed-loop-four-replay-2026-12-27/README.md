@@ -21,9 +21,9 @@ python3 LAPIS-Core/tools/replay_mix_closed_loop_record.py \
 
 The tool verifies the bundle and case input fingerprint, then points to the frozen accepted report/proof. Add `--out-dir /path/to/replay-copy` to copy the archived phase artifacts into a new directory. If a CVE/model pair has no accepted record for the current input fingerprint, replay is refused instead of calling an LLM.
 
-The fresh LLM replay command is `LAPIS-Core/tools/replay_mix_closed_loop_with_llm.py`. It uses each case's saved CCEC/CTPC seed contracts and reviews, reruns the analysis stages, and asks the configured LLM to review a seed again when current evidence differs. It needs LAPIS-Tool dependencies, the UAST SDK, the Skops runtime dependency, and a local LLM configuration. Fresh model responses can differ, so each run is independent and must pass its own closure gate.
+The fresh replay command is `LAPIS-Core/tools/replay_mix_closed_loop_with_llm.py`. In `--frozen-review-replay` mode it reuses stored accepted reviews and contracts, reruns YASA, and makes no LLM call. In normal mode it asks the configured LLM to review a seed again when current evidence differs. It needs LAPIS-Tool dependencies, the UAST SDK, the pinned runtime dependencies, and a local LLM configuration for normal mode. Every run gets a new output directory.
 
-Store a newly accepted run as an append-only version:
+In normal mode, a newly accepted run is appended automatically as an immutable version. A direct E2E CLI run can be stored with:
 
 ```bash
 python3 LAPIS-Core/tools/freeze_mix_closed_loop_run.py \
