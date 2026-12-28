@@ -1,6 +1,6 @@
 {
   "schema_version": "lapis.closed_loop_replay_bundle.v1",
-  "title": "Four accepted mixed-category closed-loop results",
+  "title": "Six accepted mixed-category closed-loop cases",
   "replay_mode": "verify_frozen_evidence",
   "cases": [
     {
@@ -129,6 +129,28 @@
           },
           "runtime_probe": true,
           "runtime_probe_sink_argument_index": 0
+        },
+        {
+          "run_id": "20261228T085606Z-d82fdc92d10c",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "d2f4dea2c618926ca960677cf0171f2c171aa4529b893c99d1861a5403006558",
+          "archive": "archives/records/cve-2025-55156-pyload/20261228T085606Z-d82fdc92d10c",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "d82fdc92d10c188804d1ebec4d17f11a78ab2aef3876bc8c5cb1b9701b9e868a",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.prepared.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.prepared.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": 0
         }
       ]
     },
@@ -198,6 +220,28 @@
           },
           "runtime_probe": true,
           "runtime_probe_sink_argument_index": null
+        },
+        {
+          "run_id": "20261228T095524Z-e50526736193",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "96a8be2ef9b38c1a2f9ad21a0a4dbe281a5e35db1ae95bc6573be369f58f8773",
+          "archive": "archives/records/cve-2026-24486-python-multipart/20261228T095524Z-e50526736193",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "e5052673619320ef1cf8e2bcc6439387996f60b3d905af7ef902591fb07cbcda",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.prepared.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.prepared.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": null
         }
       ]
     },
@@ -257,6 +301,28 @@
           },
           "runtime_probe": true,
           "runtime_probe_sink_argument_index": null
+        },
+        {
+          "run_id": "20261228T095017Z-1ab83d52336c",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "db9506dc07bfa028fc0d471ee3b7f171fb6b29cb9764e689ae1f59a653566b1c",
+          "archive": "archives/records/cve-2025-54412-skops/20261228T095017Z-1ab83d52336c",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "1ab83d52336c5fbc8edb1d35862a230365249dff6cc51f42592fe9fc7cd3289b",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.prepared.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.prepared.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": null
         }
       ]
     },
@@ -310,6 +376,160 @@
           },
           "runtime_probe": true,
           "runtime_probe_sink_argument_index": null
+        },
+        {
+          "run_id": "20261228T093915Z-457a8e72a5a0",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "65c348baec6eda887b7f66ee9372ad66486616d2e7bab6a5a8727597ac72bfbd",
+          "archive": "archives/records/cve-2024-9774-python-sql/20261228T093915Z-457a8e72a5a0",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "457a8e72a5a0b9506df4f439176c4f73275ebc2c96306a3a2156113c59dc6b8b",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.prepared.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.prepared.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": null
+        }
+      ]
+    },
+    {
+      "case_id": "cve-2024-32982-litestar",
+      "cve": "CVE-2024-32982",
+      "source_run": "LAPIS-12.28 frozen-review migration replay 2026-12-28",
+      "source_commit": "36bb3e5913dfe593722364b5fcba7e1d642eb883 plus the included LAPIS-12.28 working-tree logic changes",
+      "source_summary": "provenance/mix-five-migration-retest-2026-12-28.json",
+      "accepted": true,
+      "portable_case": "cases/litestar/inputs/case.inference.json",
+      "archive_root": "archives/records/cve-2024-32982-litestar/20261228T093352Z-3b050c0bd6f5",
+      "full_loop_archive": "archives/records/cve-2024-32982-litestar/20261228T093352Z-3b050c0bd6f5",
+      "final_scan": "archives/records/cve-2024-32982-litestar/20261228T093352Z-3b050c0bd6f5/runs/post-ccec-ctpc/scan_summary.json",
+      "archive_required_files": [
+        "end_to_end_report.json",
+        "trace_validation.json",
+        "ccec/candidate_edges.prepared.json",
+        "ccec/llm_b_review.json",
+        "ctpc/ctpc.prepared.json",
+        "ctpc/llm_b_review.json",
+        "evidence/evidence_pack.json",
+        "evidence/post_ccec_evidence_pack.json",
+        "runs/post-ccec-ctpc/scan_summary.json",
+        "runs/post-ccec-ctpc/report.sarif",
+        "runs/post-ccec-ctpc_full_cve_report.json"
+      ],
+      "full_loop_required_files": [
+        "end_to_end_report.json",
+        "inputs/case.inference.json",
+        "ccec/candidate_edges.prepared.json",
+        "ccec/llm_b_review.json",
+        "ctpc/ctpc.prepared.json",
+        "ctpc/llm_b_review.json",
+        "trace_validation.json",
+        "runs/post-ccec-ctpc/scan_summary.json",
+        "runs/post-ccec-ctpc/report.sarif",
+        "runs/post-ccec-ctpc_full_cve_report.json"
+      ],
+      "proof": "archives/records/cve-2024-32982-litestar/20261228T093352Z-3b050c0bd6f5/end_to_end_report.json",
+      "proof_kind": "full_e2e",
+      "llm_provider": "deepseek",
+      "llm_model": "deepseek-chat",
+      "input_fingerprint": "b7608a96bb97338a7d9d70b14fee45f00796be071d6046c2e3b063412aab5efb",
+      "successful_runs": [
+        {
+          "run_id": "20261228T093352Z-3b050c0bd6f5",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "b7608a96bb97338a7d9d70b14fee45f00796be071d6046c2e3b063412aab5efb",
+          "archive": "archives/records/cve-2024-32982-litestar/20261228T093352Z-3b050c0bd6f5",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "3b050c0bd6f546d9d9cd0d515bc1d73d96c1281734115674eab0b11a61d04d9c",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.prepared.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.prepared.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": false,
+          "runtime_probe_sink_argument_index": null
+        }
+      ]
+    },
+    {
+      "case_id": "cve-2026-42352-pygeoapi",
+      "cve": "CVE-2026-42352",
+      "source_run": "LAPIS-12.28 frozen-review migration replay 2026-12-28",
+      "source_commit": "36bb3e5913dfe593722364b5fcba7e1d642eb883 plus the included LAPIS-12.28 working-tree logic changes",
+      "source_summary": "provenance/mix-five-migration-retest-2026-12-28.json",
+      "accepted": true,
+      "portable_case": "cases/pygeoapi/inputs/case.inference.json",
+      "archive_root": "archives/records/cve-2026-42352-pygeoapi/20261228T100358Z-2e4475b004e1",
+      "full_loop_archive": "archives/records/cve-2026-42352-pygeoapi/20261228T100358Z-2e4475b004e1",
+      "final_scan": "archives/records/cve-2026-42352-pygeoapi/20261228T100358Z-2e4475b004e1/runs/post-ccec-ctpc/scan_summary.json",
+      "archive_required_files": [
+        "end_to_end_report.json",
+        "trace_validation.json",
+        "ccec/candidate_edges.prepared.json",
+        "ccec/llm_b_review.json",
+        "ctpc/ctpc.prepared.json",
+        "ctpc/llm_b_review.json",
+        "evidence/evidence_pack.json",
+        "evidence/post_ccec_evidence_pack.json",
+        "runs/post-ccec-ctpc/scan_summary.json",
+        "runs/post-ccec-ctpc/report.sarif",
+        "runs/post-ccec-ctpc_full_cve_report.json"
+      ],
+      "full_loop_required_files": [
+        "end_to_end_report.json",
+        "inputs/case.inference.json",
+        "ccec/candidate_edges.prepared.json",
+        "ccec/llm_b_review.json",
+        "ctpc/ctpc.prepared.json",
+        "ctpc/llm_b_review.json",
+        "trace_validation.json",
+        "runs/post-ccec-ctpc/scan_summary.json",
+        "runs/post-ccec-ctpc/report.sarif",
+        "runs/post-ccec-ctpc_full_cve_report.json"
+      ],
+      "proof": "archives/records/cve-2026-42352-pygeoapi/20261228T100358Z-2e4475b004e1/end_to_end_report.json",
+      "proof_kind": "full_e2e",
+      "llm_provider": "deepseek",
+      "llm_model": "deepseek-chat",
+      "input_fingerprint": "833ea6162aa94bb5d6043a1ecc2e0070992a4e1d40a9dc749fcd4d97a69d3beb",
+      "successful_runs": [
+        {
+          "run_id": "20261228T100358Z-2e4475b004e1",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "833ea6162aa94bb5d6043a1ecc2e0070992a4e1d40a9dc749fcd4d97a69d3beb",
+          "archive": "archives/records/cve-2026-42352-pygeoapi/20261228T100358Z-2e4475b004e1",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "2e4475b004e1b4692f148eb99191c79165ca7ccde601423bc4a859e79ac75650",
+          "stage_seeds": {
+            "ccec_contract": "ccec/candidate_edges.prepared.json",
+            "ccec_review": "ccec/llm_b_review.json",
+            "ccec_evidence": "evidence/evidence_pack.json",
+            "ctpc_contract": "ctpc/ctpc.prepared.json",
+            "ctpc_review": "ctpc/llm_b_review.json",
+            "ctpc_evidence": "evidence/post_ccec_evidence_pack.json"
+          },
+          "runtime_probe": true,
+          "runtime_probe_sink_argument_index": null
         }
       ]
     }
@@ -317,5 +537,13 @@
   "limitations": [
     "This bundle verifies the archived accepted outcomes and artifact integrity without calling an LLM.",
     "Re-running analysis from scratch still depends on the YASA toolchain, case dependencies, and the configured model service; it is not guaranteed to reproduce stochastic LLM output byte for byte."
+  ],
+  "case_count": 6,
+  "migration_additions": [
+    "cve-2024-32982-litestar",
+    "cve-2024-9774-python-sql",
+    "cve-2025-54412-skops",
+    "cve-2026-24486-python-multipart",
+    "cve-2026-42352-pygeoapi"
   ]
 }
