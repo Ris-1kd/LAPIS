@@ -73,16 +73,19 @@ python3 LAPIS-Core/tools/verify_closed_loop_replay.py
 ```
 
 This offline check verifies each packaged case input and dataset snapshot,
-archived end-to-end report, closure proof, final finding, and all tracked
-evidence SHA-256 hashes. It ignores local Python bytecode caches. It needs only
-Python's standard library; it does not need
+saved contracts and review evidence, archived scan results, accepted closure
+proof, and all tracked evidence SHA-256 hashes. It ignores local Python
+bytecode caches. It needs only Python's standard library; it does not need
 Node.js packages, the UAST SDK, an LLM endpoint, or an API key. The bundle and
 its case list are documented in
 [`HOW_TO_REPLAY_ZH.md`](LAPIS-Experiments/reports/mix-closed-loop-four-replay-2026-12-27/HOW_TO_REPLAY_ZH.md).
 
 This command replays the frozen closure evidence. To perform fresh YASA scans,
-use the separate setup and commands below; those scans require the LAPIS-Tool
-dependencies and an external UAST SDK.
+with the saved contracts and LLM reviews, prepare the local Python, Node, UAST,
+and LLM environment described in that guide, then run
+`LAPIS-Core/tools/replay_mix_closed_loop_with_llm.py`. Fresh LLM review may
+produce a different decision; each new run is written to a separate output
+directory and must pass its own closure gate.
 
 ## Reproduce One Experiment Case
 

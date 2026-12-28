@@ -51,6 +51,9 @@ def _verify_checksums() -> list[str]:
         for path in (BUNDLE / area).rglob("*")
         if path.is_file() and path.suffix != ".pyc" and "__pycache__" not in path.parts
     }
+    runtime_requirements = BUNDLE / "runtime-requirements.txt"
+    if runtime_requirements.is_file():
+        packaged.add(runtime_requirements.relative_to(BUNDLE).as_posix())
     for relative in sorted(packaged - listed):
         failures.append(f"artifact missing from SHA256SUMS: {relative}")
     return failures

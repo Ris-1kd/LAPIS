@@ -43,6 +43,7 @@
       "case_id": "cve-2026-24486-python-multipart",
       "cve": "CVE-2026-24486",
       "source_run": "mix-six-saved-contract-retest-main-d034-2026-12-26",
+      "full_loop_source_run": "mixed-single-cve-2026-24486-python-multipart-final-2026-12-24/single-retry7",
       "source_commit": "971f4a52",
       "source_summary": "provenance/saved-six-retest-summary.json",
       "accepted": true,
@@ -61,8 +62,41 @@
         "runs/ccec-plus-ctpc-exact-uast-v3/report.sarif",
         "runs/ccec-plus-ctpc-exact-uast-v3_full_cve_report.json"
       ],
+      "full_loop_archive": "archives/full-loop/cve-2026-24486-python-multipart",
+      "full_loop_required_files": [
+        "end_to_end_report.json",
+        "inputs/case.inference.json",
+        "ccec/candidate_edges.attempt-2.json",
+        "ccec/llm_b_review.attempt-2.json",
+        "ccec/validation.attempt-2.json",
+        "ccec/validation_report.json",
+        "ctpc/ctpc.llm.json",
+        "ctpc/llm_b_review.json",
+        "evidence/evidence_pack.json",
+        "evidence/post_ccec_evidence_pack.json",
+        "trace_validation.json",
+        "runs/post-ccec-ctpc/scan_summary.json",
+        "runs/post-ccec-ctpc/report.sarif",
+        "runs/post-ccec-ctpc_full_cve_report.json"
+      ],
       "proof": "evidence/python-multipart/full-gate.json",
-      "proof_kind": "full_gate"
+      "proof_kind": "full_gate",
+      "full_loop_archive": "archives/full-loop/cve-2026-24486-python-multipart",
+      "full_loop_required_files": [
+        "end_to_end_report.json",
+        "inputs/case.inference.json",
+        "ccec/candidate_edges.llm.json",
+        "ccec/llm_b_review.json",
+        "ccec/validation_report.json",
+        "ctpc/ctpc.llm.json",
+        "ctpc/llm_b_review.json",
+        "evidence/evidence_pack.json",
+        "evidence/post_ccec_evidence_pack.json",
+        "trace_validation.json",
+        "runs/post-ccec-ctpc/scan_summary.json",
+        "runs/post-ccec-ctpc/report.sarif",
+        "runs/post-ccec-ctpc_full_cve_report.json"
+      ]
     },
     {
       "case_id": "cve-2025-54412-skops",

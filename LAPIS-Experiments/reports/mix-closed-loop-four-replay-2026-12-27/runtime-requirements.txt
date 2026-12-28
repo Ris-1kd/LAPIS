@@ -1,0 +1,3 @@
+# Required only for fresh runtime-probe replays of the Skops case.
+# NumPy 1.24.4 supports Python 3.8 and is the last NumPy line for Python 3.8.
+numpy==1.24.4

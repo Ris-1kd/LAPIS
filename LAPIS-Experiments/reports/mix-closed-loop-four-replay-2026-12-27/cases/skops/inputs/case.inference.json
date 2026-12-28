@@ -46,7 +46,6 @@
       "kind": "unique_string",
       "value": "\"safe-token\""
     },
-    "python_executable": "/usr/bin/python3",
     "stop_at_sink": true
   },
   "inference_policy": {
