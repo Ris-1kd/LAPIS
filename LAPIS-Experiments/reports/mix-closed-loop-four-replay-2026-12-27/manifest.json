@@ -37,7 +37,24 @@
         "runs/post-ccec-ctpc_full_cve_report.json"
       ],
       "proof": "evidence/pyload/full-gate.json",
-      "proof_kind": "full_gate"
+      "proof_kind": "full_gate",
+      "llm_provider": "deepseek",
+      "llm_model": "deepseek-chat",
+      "input_fingerprint": "d2f4dea2c618926ca960677cf0171f2c171aa4529b893c99d1861a5403006558",
+      "successful_runs": [
+        {
+          "run_id": "frozen-full-loop",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "d2f4dea2c618926ca960677cf0171f2c171aa4529b893c99d1861a5403006558",
+          "archive": "archives/full-loop/cve-2025-55156-pyload",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "ac74fe89b129a569821eef317cd552468da2d5383222444b6d234c6fa5bd22f2"
+        }
+      ]
     },
     {
       "case_id": "cve-2026-24486-python-multipart",
@@ -66,9 +83,8 @@
       "full_loop_required_files": [
         "end_to_end_report.json",
         "inputs/case.inference.json",
-        "ccec/candidate_edges.attempt-2.json",
-        "ccec/llm_b_review.attempt-2.json",
-        "ccec/validation.attempt-2.json",
+        "ccec/candidate_edges.llm.json",
+        "ccec/llm_b_review.json",
         "ccec/validation_report.json",
         "ctpc/ctpc.llm.json",
         "ctpc/llm_b_review.json",
@@ -81,21 +97,22 @@
       ],
       "proof": "evidence/python-multipart/full-gate.json",
       "proof_kind": "full_gate",
-      "full_loop_archive": "archives/full-loop/cve-2026-24486-python-multipart",
-      "full_loop_required_files": [
-        "end_to_end_report.json",
-        "inputs/case.inference.json",
-        "ccec/candidate_edges.llm.json",
-        "ccec/llm_b_review.json",
-        "ccec/validation_report.json",
-        "ctpc/ctpc.llm.json",
-        "ctpc/llm_b_review.json",
-        "evidence/evidence_pack.json",
-        "evidence/post_ccec_evidence_pack.json",
-        "trace_validation.json",
-        "runs/post-ccec-ctpc/scan_summary.json",
-        "runs/post-ccec-ctpc/report.sarif",
-        "runs/post-ccec-ctpc_full_cve_report.json"
+      "llm_provider": "deepseek",
+      "llm_model": "deepseek-chat",
+      "input_fingerprint": "96a8be2ef9b38c1a2f9ad21a0a4dbe281a5e35db1ae95bc6573be369f58f8773",
+      "successful_runs": [
+        {
+          "run_id": "frozen-single-retry7",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "96a8be2ef9b38c1a2f9ad21a0a4dbe281a5e35db1ae95bc6573be369f58f8773",
+          "archive": "archives/full-loop/cve-2026-24486-python-multipart",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "42eca260f1c62502d2aa2c17c70a0502b28641c39994a75342e02bceec77c9ee"
+        }
       ]
     },
     {
@@ -128,7 +145,24 @@
         "runs/post-ccec-ctpc_full_cve_report.json"
       ],
       "proof": "evidence/skops/closure.json",
-      "proof_kind": "closure"
+      "proof_kind": "closure",
+      "llm_provider": "deepseek",
+      "llm_model": "deepseek-chat",
+      "input_fingerprint": "db9506dc07bfa028fc0d471ee3b7f171fb6b29cb9764e689ae1f59a653566b1c",
+      "successful_runs": [
+        {
+          "run_id": "frozen-full-loop",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "db9506dc07bfa028fc0d471ee3b7f171fb6b29cb9764e689ae1f59a653566b1c",
+          "archive": "archives/skops-full-loop",
+          "report": "end_to_end_report.json",
+          "proof": "end_to_end_report.json",
+          "proof_kind": "full_e2e",
+          "accepted": true,
+          "report_sha256": "548347fe1360c921e60f40969e716aa45d29d7777423315a31999c910006ef5d"
+        }
+      ]
     },
     {
       "case_id": "cve-2024-9774-python-sql",
@@ -154,7 +188,24 @@
         "runs/post-ccec-ctpc-attempt-7_full_cve_report.json"
       ],
       "proof": "evidence/python-sql/closure.json",
-      "proof_kind": "closure"
+      "proof_kind": "closure",
+      "llm_provider": "deepseek",
+      "llm_model": "deepseek-chat",
+      "input_fingerprint": "65c348baec6eda887b7f66ee9372ad66486616d2e7bab6a5a8727597ac72bfbd",
+      "successful_runs": [
+        {
+          "run_id": "frozen-attempt-7",
+          "llm_provider": "deepseek",
+          "llm_model": "deepseek-chat",
+          "input_fingerprint": "65c348baec6eda887b7f66ee9372ad66486616d2e7bab6a5a8727597ac72bfbd",
+          "archive": "archives/mix-pr12-27/cve-2024-9774-python-sql",
+          "report": "closure-attempt-7.json",
+          "proof": "closure-attempt-7.json",
+          "proof_kind": "closure",
+          "accepted": true,
+          "report_sha256": "f3221f7c76a316a28be8c8556db52501fdc96305ee03566c43ee0ea2f2088bb2"
+        }
+      ]
     }
   ],
   "limitations": [

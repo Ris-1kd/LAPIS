@@ -30,6 +30,24 @@ def _safe_bundle_path(relative: str) -> Path:
     return candidate
 
 
+def _case_input_fingerprint(case: dict[str, Any]) -> str:
+    """Hash every portable input so a cached success cannot cross source changes."""
+    case_path = _safe_bundle_path(str(case["portable_case"]))
+    case_root = case_path.parent.parent
+    digest = hashlib.sha256()
+    for path in sorted(
+        item for item in case_root.rglob("*")
+        if item.is_file() and item.suffix != ".pyc" and "__pycache__" not in item.parts
+    ):
+        relative = path.relative_to(case_root).as_posix().encode("utf-8")
+        content = path.read_bytes()
+        digest.update(len(relative).to_bytes(8, "big"))
+        digest.update(relative)
+        digest.update(len(content).to_bytes(8, "big"))
+        digest.update(content)
+    return digest.hexdigest()
+
+
 def _verify_checksums() -> list[str]:
     failures: list[str] = []
     listed: set[str] = set()
@@ -54,6 +72,9 @@ def _verify_checksums() -> list[str]:
     runtime_requirements = BUNDLE / "runtime-requirements.txt"
     if runtime_requirements.is_file():
         packaged.add(runtime_requirements.relative_to(BUNDLE).as_posix())
+    manifest_path = BUNDLE / "manifest.json"
+    if manifest_path.is_file():
+        packaged.add(manifest_path.relative_to(BUNDLE).as_posix())
     for relative in sorted(packaged - listed):
         failures.append(f"artifact missing from SHA256SUMS: {relative}")
     return failures
@@ -80,6 +101,14 @@ def _verify_proof(case: dict[str, Any]) -> str | None:
         scan = _read_json(scan_path)
         if not isinstance(scan.get("findingCount"), int) or scan["findingCount"] < 1:
             return f"{case['case_id']}: archived final scan is not a finding"
+    elif kind == "full_e2e":
+        report = _read_json(path)
+        closure = report.get("closure_validation") or {}
+        if closure.get("accepted") is not True or closure.get("failures") != []:
+            return f"{case['case_id']}: archived full E2E closure is not accepted"
+        result = (report.get("inference_result") or {}).get("final_result")
+        if result != "finding":
+            return f"{case['case_id']}: archived full E2E report is not a finding"
     else:
         return f"{case['case_id']}: unknown proof kind {kind!r}"
     return None
@@ -176,12 +205,48 @@ def main() -> int:
         error = _verify_portable_case(case)
         if error:
             failures.append(error)
+        expected_fingerprint = case.get("input_fingerprint")
+        if expected_fingerprint and expected_fingerprint != _case_input_fingerprint(case):
+            failures.append(f"{case.get('case_id', '<unknown>')}: portable input fingerprint changed")
         error = _verify_archive(case)
         if error:
             failures.append(error)
         error = _verify_proof(case)
         if error:
             failures.append(error)
+        for record in case.get("successful_runs", []) or []:
+            record_archive = str(record.get("archive") or "")
+            if not record_archive:
+                failures.append(f"{case.get('case_id', '<unknown>')}: successful run has no archive")
+                continue
+            record_root = _safe_bundle_path(record_archive)
+            record_report = record_root / str(record.get("report") or "")
+            record_proof = record_root / str(record.get("proof") or "")
+            if not record_report.is_file() or not record_proof.is_file():
+                failures.append(f"{case.get('case_id', '<unknown>')}: successful run artifacts are incomplete")
+                continue
+            expected_report_hash = record.get("report_sha256")
+            if expected_report_hash and hashlib.sha256(record_report.read_bytes()).hexdigest() != expected_report_hash:
+                failures.append(f"{case.get('case_id', '<unknown>')}: successful run report hash changed")
+                continue
+            if record.get("input_fingerprint") != _case_input_fingerprint(case):
+                failures.append(f"{case.get('case_id', '<unknown>')}: successful run input fingerprint differs")
+                continue
+            if record.get("proof_kind") == "full_e2e":
+                proof_report = _read_json(record_proof)
+                closure = proof_report.get("closure_validation") or {}
+                if closure.get("accepted") is not True or closure.get("failures") != []:
+                    failures.append(f"{case.get('case_id', '<unknown>')}: successful run proof is not accepted")
+            elif record.get("proof_kind") in {"full_gate", "closure"}:
+                proof_report = _read_json(record_proof)
+                checks = proof_report.get("checks")
+                if (proof_report.get("accepted") is not True or proof_report.get("failures") != []
+                        or not isinstance(checks, dict) or not checks or not all(value is True for value in checks.values())):
+                    failures.append(f"{case.get('case_id', '<unknown>')}: successful run proof is not accepted")
+            else:
+                failures.append(f"{case.get('case_id', '<unknown>')}: successful run proof kind is unknown")
+            if record.get("llm_model") is None:
+                failures.append(f"{case.get('case_id', '<unknown>')}: successful run has no model identity")
 
     if failures:
         for failure in failures:

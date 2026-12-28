@@ -87,6 +87,13 @@ and LLM environment described in that guide, then run
 produce a different decision; each new run is written to a separate output
 directory and must pass its own closure gate.
 
+To select a cached successful result by CVE and model, use
+`LAPIS-Core/tools/replay_mix_closed_loop_record.py --case-id <case-id>
+--llm-model <model>`. It verifies the portable input fingerprint and copies or
+reports the archived successful run without calling the model. After a new E2E
+run passes every closure check, append it as a new immutable record with
+`LAPIS-Core/tools/freeze_mix_closed_loop_run.py`; failed runs cannot be frozen.
+
 ## Reproduce One Experiment Case
 
 The repository contains the LAPIS automation code, the LAPIS-modified YASA tool

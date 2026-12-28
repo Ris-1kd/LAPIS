@@ -12,6 +12,26 @@ The check confirms each source summary, portable case snapshot, saved CCEC/CTPC 
 
 The Python-SQL acceptance is backed by `closure-attempt-7.json` and its matching final scan, contracts, reviews, runtime probe, and trace proof. Its earlier `end_to_end_report.json` is retained as history and records a failed attempt; it is not the accepted proof.
 
+Select an accepted record by CVE and LLM model without generating a new response:
+
+```bash
+python3 LAPIS-Core/tools/replay_mix_closed_loop_record.py \
+  --case-id cve-2025-55156-pyload --llm-model deepseek-chat
+```
+
+The tool verifies the bundle and case input fingerprint, then points to the frozen accepted report/proof. Add `--out-dir /path/to/replay-copy` to copy the archived phase artifacts into a new directory. If a CVE/model pair has no accepted record for the current input fingerprint, replay is refused instead of calling an LLM.
+
 The fresh LLM replay command is `LAPIS-Core/tools/replay_mix_closed_loop_with_llm.py`. It uses each case's saved CCEC/CTPC seed contracts and reviews, reruns the analysis stages, and asks the configured LLM to review a seed again when current evidence differs. It needs LAPIS-Tool dependencies, the UAST SDK, the Skops runtime dependency, and a local LLM configuration. Fresh model responses can differ, so each run is independent and must pass its own closure gate.
+
+Store a newly accepted run as an append-only version:
+
+```bash
+python3 LAPIS-Core/tools/freeze_mix_closed_loop_run.py \
+  --case-id cve-2025-55156-pyload \
+  --llm-provider deepseek --llm-model deepseek-chat \
+  --run-dir /tmp/lapis-mix-llm-replay/cve-2025-55156-pyload
+```
+
+The freezer accepts only an oracle-blind E2E report with an accepted closure gate. It copies the complete phase outputs, records the model identity and portable input fingerprint, and updates evidence checksums. Existing success records stay in place. A changed case/dataset/rule fingerprint does not reuse old records.
 
 See [HOW_TO_REPLAY_ZH.md](HOW_TO_REPLAY_ZH.md) for the exact distinction and steps.

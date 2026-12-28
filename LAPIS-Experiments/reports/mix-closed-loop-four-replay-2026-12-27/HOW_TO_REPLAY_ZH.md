@@ -27,6 +27,15 @@ No LLM or external analysis service was called.
 
 Python-SQL 的通过依据是 `archives/mix-pr12-27/cve-2024-9774-python-sql/closure-attempt-7.json` 及其对应最终扫描、合同、review、runtime probe 和 trace。包内较早的 `end_to_end_report.json` 记录了一次失败尝试，不作为通过证明。
 
+按 CVE 和模型选择冻结成功版本：
+
+```bash
+python3 LAPIS-Core/tools/replay_mix_closed_loop_record.py \
+  --case-id cve-2025-55156-pyload --llm-model deepseek-chat
+```
+
+该命令先核对全包和 case 输入指纹，再指向归档成功报告/证明；不调用 LLM 或 YASA。可加 `--out-dir /tmp/pyload-frozen-replay` 将归档阶段文件复制到新目录。模型或输入指纹没有匹配的成功记录时会拒绝回放，不会重新生成。
+
 ## 从输入重新执行分析流程
 
 当前包可离线核验四例保存的闭环证据；离线检查不会重新启动 YASA。包内 case 输入、数据集、规则和 runtime probe fixture 使用相对路径，原始报告保留作证据档案。校验器逐例确认闭环证明、独立 review 状态、最终 YASA finding 和所有证据文件哈希。
@@ -51,5 +60,16 @@ PYTHONPATH=LAPIS-Core/src python LAPIS-Core/tools/replay_mix_closed_loop_with_ll
 ```
 
 脚本逐例重跑 YASA 阶段，优先使用归档中的 CCEC/CTPC 合同和 review；当前证据与 review 种子不匹配时，会调用配置的 LLM 重新审查。Skops runtime probe 使用当前虚拟环境的 Python，并依赖固定的 NumPy 版本。模型回复可能变化；脚本保留新报告并单独检查每例 closure gate，不会改写归档证据。没有 LLM 配置时，运行离线校验命令即可核验冻结结果，但不会产生新扫描。
+
+只有新鲜 E2E 报告的 closure gate 全部通过时，才将该次实验追加保存为新版本：
+
+```bash
+python3 LAPIS-Core/tools/freeze_mix_closed_loop_run.py \
+  --case-id cve-2025-55156-pyload \
+  --llm-provider deepseek --llm-model deepseek-chat \
+  --run-dir /tmp/lapis-mix-llm-replay/cve-2025-55156-pyload
+```
+
+它会保存该次完整阶段文件、模型/provider 标识和 portable case 输入指纹，更新哈希清单；不会覆盖旧成功版本。输入快照变化后，旧记录不会被复用。
 
 因此，其他人拉取后可以用同一命令稳定复测四例归档闭环。它验证完整报告、规则/合约证据和最终 finding；它不声称重新调用分析器产生相同输出。
