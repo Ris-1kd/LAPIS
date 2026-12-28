@@ -16,7 +16,7 @@ Verified 4 frozen closed-loop results; evidence hashes and closure proofs match.
 No LLM or external analysis service was called.
 ```
 
-这一步核对四例的可移植 case 输入、数据集和规则快照、归档的完整 E2E 报告、闭环门禁、最终 finding，以及包内全部 1,488 个证据文件的 SHA-256。它会离线重放闭环判定，不调用 LLM，也不重新运行 YASA。
+这一步核对四例的可移植 case 输入、数据集和规则快照、归档的完整 E2E 报告、闭环门禁、最终 finding，以及包内所有受 Git 跟踪证据文件的 SHA-256。本机生成的 Python 字节码缓存不属于归档证据，会被忽略。它会离线重放闭环判定，不调用 LLM，也不重新运行 YASA。
 
 四例完整运行材料保存在 `archives/`，便携输入、数据集、规则和 runtime probe fixture 在 `cases/`：
 

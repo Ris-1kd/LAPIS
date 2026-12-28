@@ -8,7 +8,7 @@ Run the offline evidence check from the repository root:
 python3 LAPIS-Core/tools/verify_closed_loop_replay.py
 ```
 
-The check confirms each source summary, portable case snapshot, archived full-loop report, closure proof, final finding, and all 1,488 evidence-file hashes. It does not call an LLM or YASA; it deterministically replays the archived closure evidence.
+The check confirms each source summary, portable case snapshot, archived full-loop report, closure proof, final finding, and every tracked evidence-file hash. It ignores local Python bytecode caches, which are not repository evidence. It does not call an LLM or YASA; it deterministically replays the archived closure evidence.
 
 The offline replay validates the complete archived closed-loop evidence. A fresh analysis run is separate and still depends on the YASA toolchain and case dependencies. If the workflow regenerates contracts with an LLM, output can vary between runs.
 

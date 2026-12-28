@@ -49,7 +49,7 @@ def _verify_checksums() -> list[str]:
         path.relative_to(BUNDLE).as_posix()
         for area in ("archives", "cases", "evidence", "provenance")
         for path in (BUNDLE / area).rglob("*")
-        if path.is_file()
+        if path.is_file() and path.suffix != ".pyc" and "__pycache__" not in path.parts
     }
     for relative in sorted(packaged - listed):
         failures.append(f"artifact missing from SHA256SUMS: {relative}")

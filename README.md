@@ -63,6 +63,27 @@ appropriate contract consumption, accepted three-way validation, and an
 accepted trace. Correctness is evaluated only after the inference report is
 hashed and frozen.
 
+## Reproduce Four Frozen Closed-Loop Results
+
+The repository includes a portable evidence bundle for four accepted closed-
+loop cases. From a clean checkout, run:
+
+```bash
+python3 LAPIS-Core/tools/verify_closed_loop_replay.py
+```
+
+This offline check verifies each packaged case input and dataset snapshot,
+archived end-to-end report, closure proof, final finding, and all tracked
+evidence SHA-256 hashes. It ignores local Python bytecode caches. It needs only
+Python's standard library; it does not need
+Node.js packages, the UAST SDK, an LLM endpoint, or an API key. The bundle and
+its case list are documented in
+[`HOW_TO_REPLAY_ZH.md`](LAPIS-Experiments/reports/mix-closed-loop-four-replay-2026-12-27/HOW_TO_REPLAY_ZH.md).
+
+This command replays the frozen closure evidence. To perform fresh YASA scans,
+use the separate setup and commands below; those scans require the LAPIS-Tool
+dependencies and an external UAST SDK.
+
 ## Reproduce One Experiment Case
 
 The repository contains the LAPIS automation code, the LAPIS-modified YASA tool
