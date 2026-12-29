@@ -1,0 +1,1879 @@
+{
+  "schema_version": "lapis.blind_inference.v1",
+  "case_key": "8df074c65d9c7a1a",
+  "inference_case": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/inputs/case.inference.json",
+  "out_dir": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e",
+  "tool_dir": "/home/unszzz/q/LAPIS-12.28/LAPIS-Tool",
+  "uast_sdk_path": "/home/unszzz/q/LAPIS-12.28/LAPIS-Tool/deps/uast4py/uast4py",
+  "stages": [
+    {
+      "name": "baseline_rerun",
+      "status": "not_reported",
+      "result": "no_finding"
+    },
+    {
+      "name": "initial_diagnosis",
+      "gate_status": "candidate_fn",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec"
+    },
+    {
+      "name": "ccec_generation",
+      "mode": "easy",
+      "candidate_count": 1,
+      "validation_status": "accepted"
+    },
+    {
+      "name": "ccec_llm_b_review",
+      "status": "accepted"
+    },
+    {
+      "name": "post_ccec_rerun",
+      "status": "not_reported",
+      "result": "no_finding"
+    },
+    {
+      "name": "ccec_attempt",
+      "attempt": 2,
+      "status": "structure_rejected"
+    },
+    {
+      "name": "ccec_attempt",
+      "attempt": 3,
+      "status": "structure_rejected"
+    },
+    {
+      "name": "ccec_feedback_chain",
+      "attempts_generated": 3,
+      "attempts_executed": 1,
+      "success": false,
+      "pass_at": null,
+      "termination_reason": "max_attempts_exhausted"
+    },
+    {
+      "name": "post_ccec_rediagnosis",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec"
+    },
+    {
+      "name": "ctpc_gate",
+      "status": "admitted",
+      "reason": "ccec_materialized_and_yasa_reached_configured_sink"
+    },
+    {
+      "name": "ctpc_llm_b_review",
+      "status": "accepted"
+    },
+    {
+      "name": "llm_ctpc_generation",
+      "model": "deepseek-chat",
+      "schema_version": "ctpc.v2",
+      "propagation_edges": 6
+    },
+    {
+      "name": "ctpc_rerun",
+      "ctpc_file": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ctpc/ctpc.llm.json",
+      "status": "reported",
+      "result": "finding"
+    },
+    {
+      "name": "ctpc_attempt",
+      "attempt": 2,
+      "feedback": "finding_trace_unverified",
+      "status": "skipped_llm_b_review_rejected",
+      "result": null
+    },
+    {
+      "name": "ctpc_attempt",
+      "attempt": 3,
+      "feedback": "llm_b_review_error",
+      "status": "reported",
+      "result": "finding"
+    }
+  ],
+  "artifacts": {
+    "baseline_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/runs/baseline_full_cve_report.json",
+    "inference_evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/evidence/evidence_pack.json",
+    "ccec_synthesis_prompt": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ccec/synthesis_prompt.txt",
+    "ccec_llm_b_review": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ccec/llm_b_review.json",
+    "ccec_review_evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/evidence/evidence_pack.json",
+    "ccec_candidates": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ccec/candidate_edges.json",
+    "ccec_validation": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ccec/validation_report.json",
+    "post_ccec_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/runs/post-ccec_full_cve_report.json",
+    "ccec_feedback_chain": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ccec/feedback_chain.json",
+    "post_ccec_diagnosis": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/evidence/post_ccec_gap_diagnosis.json",
+    "ctpc_review_evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/evidence/post_ccec_evidence_pack.json",
+    "ctpc_llm_b_review": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ctpc/llm_b_review.json",
+    "ctpc_file": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ctpc/ctpc.llm.json",
+    "ctpc_llm_b_review_attempt_2": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ctpc/llm_b_review.attempt-2.json",
+    "ctpc_llm_b_review_attempt_3": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ctpc/llm_b_review.attempt-3.json",
+    "ctpc_attempt_3": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ctpc/ctpc.attempt-3.json",
+    "closure_validation": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/trace_validation.json",
+    "final_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/runs/post-ctpc-attempt-3_full_cve_report.json"
+  },
+  "inference_result": {
+    "predicted_gap_type": "connectivity_gap",
+    "selected_repair_order": [
+      "ccec"
+    ],
+    "attempted_repair_order": [
+      "ccec",
+      "ctpc"
+    ],
+    "executed_repair_order": [
+      "ccec",
+      "ctpc"
+    ],
+    "final_diagnosis": "connectivity_gap",
+    "diagnostic_actions": [
+      {
+        "kind": "verify_decorator_or_callback_semantics",
+        "automatic_edge_allowed": false,
+        "definitions": [
+          {
+            "file": "alerts/service_backends/base.py",
+            "line": 8,
+            "function": "alerts.service_backends.base.BaseWebhookBackend.safe_post",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/service_backends/discord.py",
+            "line": 106,
+            "function": "alerts.service_backends.discord.discord_backend_send_test_message",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/service_backends/discord.py",
+            "line": 145,
+            "function": "alerts.service_backends.discord.discord_backend_send_alert",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/service_backends/discord.py",
+            "line": 217,
+            "function": "alerts.service_backends.discord.DiscordBackend.get_form_class",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/service_backends/mattermost.py",
+            "line": 102,
+            "function": "alerts.service_backends.mattermost.mattermost_backend_send_test_message",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/service_backends/mattermost.py",
+            "line": 145,
+            "function": "alerts.service_backends.mattermost.mattermost_backend_send_alert",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/service_backends/mattermost.py",
+            "line": 208,
+            "function": "alerts.service_backends.mattermost.MattermostBackend.get_form_class",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/service_backends/slack.py",
+            "line": 102,
+            "function": "alerts.service_backends.slack.slack_backend_send_test_message",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/service_backends/slack.py",
+            "line": 155,
+            "function": "alerts.service_backends.slack.slack_backend_send_alert",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/service_backends/slack.py",
+            "line": 245,
+            "function": "alerts.service_backends.slack.SlackBackend.get_form_class",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/tasks.py",
+            "line": 51,
+            "function": "alerts.tasks.send_new_issue_alert",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/tasks.py",
+            "line": 56,
+            "function": "alerts.tasks.send_regression_alert",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "alerts/tasks.py",
+            "line": 61,
+            "function": "alerts.tasks.send_unmute_alert",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "bsmain/__init__.py",
+            "line": 13,
+            "function": "bsmain.check_no_nested_settings_in_unnested_form",
+            "decorators": [
+              "register(\"bsmain\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "bsmain/__init__.py",
+            "line": 26,
+            "function": "bsmain.check_event_storage_properly_configured",
+            "decorators": [
+              "register(\"bsmain\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "bsmain/__init__.py",
+            "line": 41,
+            "function": "bsmain.check_object_storage_properly_configured",
+            "decorators": [
+              "register(\"bsmain\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "bsmain/__init__.py",
+            "line": 55,
+            "function": "bsmain.check_base_url_is_url",
+            "decorators": [
+              "register(\"bsmain\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "bsmain/__init__.py",
+            "line": 80,
+            "function": "bsmain.check_proxy_env_vars_consistency",
+            "decorators": [
+              "register(\"bsmain\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "bugsink/app_settings.py",
+            "line": 155,
+            "function": "bugsink.app_settings.override_settings",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "bugsink/volume_based_condition.py",
+            "line": 9,
+            "function": "bugsink.volume_based_condition.VolumeBasedCondition.from_dict",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "events/models.py",
+            "line": 206,
+            "function": "events.models.Event.from_ingested",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "events/models.py",
+            "line": 277,
+            "function": "events.models.Event.get_tags",
+            "decorators": [
+              "cached_property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "events/storage_registry.py",
+            "line": 55,
+            "function": "events.storage_registry.override_event_storages",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "events/tasks.py",
+            "line": 11,
+            "function": "events.tasks.delete_event_deps",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "events/tasks.py",
+            "line": 61,
+            "function": "events.tasks.delete_by_age_until_under_retention_max",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "files/models.py",
+            "line": 92,
+            "function": "files.models.File.open_for_read",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "files/storage_registry.py",
+            "line": 72,
+            "function": "files.storage_registry.override_object_storages",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "files/tasks.py",
+            "line": 230,
+            "function": "files.tasks.record_file_accesses",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "files/tasks.py",
+            "line": 251,
+            "function": "files.tasks.vacuum_files",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "files/views.py",
+            "line": 140,
+            "function": "files.views.chunk_upload",
+            "decorators": [
+              "csrf_exempt",
+              "requires_auth_token"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "files/views.py",
+            "line": 241,
+            "function": "files.views.difs_assemble",
+            "decorators": [
+              "csrf_exempt",
+              "requires_auth_token"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "files/views.py",
+            "line": 321,
+            "function": "files.views.download_file",
+            "decorators": [
+              "user_passes_test(lambda u: u.is_superuser)",
+              "durable_atomic"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "files/views.py",
+            "line": 332,
+            "function": "files.views.api_catch_all",
+            "decorators": [
+              "csrf_exempt"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "files/views.py",
+            "line": 396,
+            "function": "files.views.api_root",
+            "decorators": [
+              "csrf_exempt",
+              "requires_auth_token"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/models.py",
+            "line": 34,
+            "function": "ingest.models.StoreEnvelope.store",
+            "decorators": [
+              "immediate_atomic()"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/tasks.py",
+            "line": 15,
+            "function": "ingest.tasks.digest",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 901,
+            "function": "ingest.views.download_envelope",
+            "decorators": [
+              "user_passes_test(lambda u: u.is_superuser)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 95,
+            "function": "ingest.views.BaseIngestAPIView._set_cors_headers",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 140,
+            "function": "ingest.views.BaseIngestAPIView.get_sentry_key_for_request",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 157,
+            "function": "ingest.views.BaseIngestAPIView.get_project",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 172,
+            "function": "ingest.views.BaseIngestAPIView.get_project_for_request",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 177,
+            "function": "ingest.views.BaseIngestAPIView._minidump_post_data",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 205,
+            "function": "ingest.views.BaseIngestAPIView.process_minidump",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 234,
+            "function": "ingest.views.BaseIngestAPIView.get_event_meta",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 248,
+            "function": "ingest.views.BaseIngestAPIView.validate_event_data",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 303,
+            "function": "ingest.views.BaseIngestAPIView.digest_event",
+            "decorators": [
+              "classmethod",
+              "immediate_atomic()"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 514,
+            "function": "ingest.views.BaseIngestAPIView.count_installation_periods_and_act_on_it",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 548,
+            "function": "ingest.views.BaseIngestAPIView.is_quota_still_exceeded",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 566,
+            "function": "ingest.views.BaseIngestAPIView.count_project_periods_and_act_on_it",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "ingest/views.py",
+            "line": 617,
+            "function": "ingest.views.BaseIngestAPIView.count_issue_periods_and_act_on_it",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 144,
+            "function": "issues.models.Issue.tags_summary",
+            "decorators": [
+              "cached_property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 148,
+            "function": "issues.models.Issue.tags_all",
+            "decorators": [
+              "cached_property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 265,
+            "function": "issues.models.IssueStateManager.resolve",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 277,
+            "function": "issues.models.IssueStateManager.resolve_by_latest",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 284,
+            "function": "issues.models.IssueStateManager.resolve_by_release",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 291,
+            "function": "issues.models.IssueStateManager.resolve_by_next",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 297,
+            "function": "issues.models.IssueStateManager.reopen",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 317,
+            "function": "issues.models.IssueStateManager.mute",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 332,
+            "function": "issues.models.IssueStateManager.unmute",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 366,
+            "function": "issues.models.IssueStateManager.delete",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 370,
+            "function": "issues.models.IssueStateManager.get_unmute_thresholds",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 412,
+            "function": "issues.models.IssueQuerysetStateManager.resolve",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 423,
+            "function": "issues.models.IssueQuerysetStateManager.resolve_by_latest",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 435,
+            "function": "issues.models.IssueQuerysetStateManager.resolve_by_release",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 441,
+            "function": "issues.models.IssueQuerysetStateManager.resolve_by_next",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 450,
+            "function": "issues.models.IssueQuerysetStateManager.reopen",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 456,
+            "function": "issues.models.IssueQuerysetStateManager.mute",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 473,
+            "function": "issues.models.IssueQuerysetStateManager.unmute",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/models.py",
+            "line": 488,
+            "function": "issues.models.IssueQuerysetStateManager.delete",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "issues/tasks.py",
+            "line": 47,
+            "function": "issues.tasks.delete_issue_deps",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "performance/context_managers.py",
+            "line": 9,
+            "function": "performance.context_managers.time_to_logger",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "performance/context_managers.py",
+            "line": 25,
+            "function": "performance.context_managers.time_and_query_count",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "performance/context_managers.py",
+            "line": 42,
+            "function": "performance.context_managers.time_it",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "phonehome/models.py",
+            "line": 27,
+            "function": "phonehome.models.Installation.check_and_inc_email_quota",
+            "decorators": [
+              "classmethod",
+              "immediate_atomic(only_if_needed=True)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "projects/models.py",
+            "line": 135,
+            "function": "projects.models.Project.dsn",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "projects/tasks.py",
+            "line": 12,
+            "function": "projects.tasks.send_project_invite_email_new_user",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "projects/tasks.py",
+            "line": 33,
+            "function": "projects.tasks.send_project_invite_email",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "projects/tasks.py",
+            "line": 106,
+            "function": "projects.tasks.delete_project_deps",
+            "decorators": [
+              "shared_task"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "snappea/__init__.py",
+            "line": 60,
+            "function": "snappea.check_no_nested_settings_in_unnested_form",
+            "decorators": [
+              "register(\"snappea\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "snappea/__init__.py",
+            "line": 73,
+            "function": "snappea.check_using_sqlite",
+            "decorators": [
+              "register(\"snappea\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "snappea/utils.py",
+            "line": 39,
+            "function": "snappea.utils.no_context",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          }
+        ]
+      },
+      {
+        "kind": "review_registered_task_queue_dispatch",
+        "automatic_edge_allowed": false,
+        "source_dispatch_verified": true,
+        "count": 1
+      }
+    ],
+    "call_boundary_summary": {
+      "available": true,
+      "counts": {
+        "symbolic_target": 71,
+        "graph_target_observed": 20,
+        "missing_graph_edge": 14,
+        "ambiguous_graph_location": 12,
+        "enclosing_definition_absent": 106
+      },
+      "graph_location_anomalies": 0,
+      "local_ccec_review_count": 0,
+      "proves_taint_propagation": false
+    },
+    "effective_gap_type": "mixed_case",
+    "raw_final_result": "finding",
+    "final_result": "finding",
+    "closure_accepted": true,
+    "closure_failures": [],
+    "deferred_ccec_probe_admitted": false,
+    "runtime_path_proven_after_ccec": true,
+    "attempt_count": 5,
+    "pass_at": 5
+  },
+  "oracle_accessed": false,
+  "closure_validation": {
+    "accepted": true,
+    "checks": {
+      "oracle_accessed_false": true,
+      "analysis_process_completed": true,
+      "final_finding": true,
+      "ccec_materialized_when_required": true,
+      "ccec_application_reliable_when_required": true,
+      "ctpc_forced_when_required": true,
+      "ccec_llm_b_review_when_required": true,
+      "ctpc_llm_b_review_when_required": true,
+      "ctpc_path_proven_by_static_or_runtime_when_required": true,
+      "trace_validation_accepted": true
+    },
+    "failures": [],
+    "raw_result": "finding",
+    "ccec_required": true,
+    "ctpc_required": true,
+    "static_dataflow_graph_coverage": {
+      "available": true,
+      "path_found": true,
+      "covered": true,
+      "missing": [],
+      "source_node": "files/views.py::artifact_bundle_assemble::source:checksum",
+      "sink_node": "files/tasks.py::assemble_file::sink:local_path.open",
+      "path_edge_count": 5
+    },
+    "ccec_checkerMatched": 0,
+    "ctpc_path_proof_basis": "static_dataflow_graph",
+    "ccec_materializedMatched": 1,
+    "ccec_verifiedMaterializedEdgeCount": 1,
+    "ctpc_forcedFindings": 2,
+    "runtime_path_probe": null,
+    "trace_validation": {
+      "schema_version": "lapis.finding_trace_validation.v2",
+      "finding_count": 1,
+      "accepted_finding_count": 1,
+      "rejected_finding_count": 0,
+      "accepted": true,
+      "expected_source": {
+        "file": "files/views.py",
+        "line": 215,
+        "symbol": "checksum",
+        "expr": "checksum = data[\"checksum\"]"
+      },
+      "expected_sink": {
+        "file": "files/tasks.py",
+        "line": 206,
+        "callee": "local_path.open",
+        "argument": "local_path",
+        "expr": "with local_path.open(\"wb\") as output_stream:"
+      },
+      "findings": [
+        {
+          "run_index": 0,
+          "index": 0,
+          "location_count": 7,
+          "all_locations_valid": true,
+          "source_endpoint_present": true,
+          "sink_endpoint_present": true,
+          "expected_source_present": true,
+          "source_at_trace_origin": false,
+          "expected_sink_present": true,
+          "accepted": true,
+          "thread_flows": [
+            {
+              "code_flow_index": 0,
+              "thread_flow_index": 0,
+              "location_count": 7,
+              "locations": [
+                {
+                  "uri": "file:///files/views.py",
+                  "line": 222,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC source-origin fact local_path reached the validated sink argument",
+                  "source_label": true,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///files/tasks.py",
+                  "line": 121,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge_assemble_file_bundle_checksum_to_checksum: The bundle_checksum value is passed as argument 0 to assemble_file, binding to its checksum formal.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///files/tasks.py",
+                  "line": 200,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge_local_path_assignment: The source-derived checksum is used as a path component when constructing local_path, transferring the taint to the filesystem path object.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///files/views.py",
+                  "line": 215,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC static-source-anchor-215-checksum: Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///files/views.py",
+                  "line": 233,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC edge_delay_checksum_to_bundle_checksum: The source-derived checksum is passed as argument 0 to the delayed assemble_artifact_bundle task, binding to the bundle_checksum formal.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///files/tasks.py",
+                  "line": 206,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC static-obligation-receiver-sink-206-local_path: The source-reached receiver is the configured final sink value at this exact callsite.",
+                  "source_label": false,
+                  "sink_label": true,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///files/tasks.py",
+                  "line": 206,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "local_path.open",
+                  "source_label": false,
+                  "sink_label": true,
+                  "contract_evidence": false,
+                  "trace_gap": false
+                }
+              ],
+              "all_locations_valid": true,
+              "source_endpoint_present": true,
+              "sink_endpoint_present": true,
+              "source_at_trace_origin": false,
+              "expected_source_present": true,
+              "expected_sink_present": true,
+              "structurally_valid": true,
+              "requires_propagation_review": false,
+              "strict_actual_trace_accepted": false,
+              "runtime_path_evidence": {
+                "accepted": true,
+                "checks": {
+                  "runtime_probe_accepted": false,
+                  "runtime_probe_source_assignment_observed": false,
+                  "runtime_probe_source_return_identity_matches": false,
+                  "runtime_probe_source_parameter_binding_observed": false,
+                  "runtime_probe_source_binding_proven": false,
+                  "runtime_probe_endpoints_match_configuration": false,
+                  "runtime_probe_observed_source_identity_at_sink": false,
+                  "runtime_identity_path_proven": false,
+                  "static_dataflow_path_proven": true,
+                  "ctpc_static_path_covered": true,
+                  "path_evidence_sites_present_in_sarif": true,
+                  "static_ccec_bridge_sites_verified": true,
+                  "path_evidence_sites_accounted_for": true,
+                  "configured_source_present_before_sink": true,
+                  "configured_sink_present_in_trace": true,
+                  "ccec_review_accepted": true,
+                  "ccec_application_reliable": true,
+                  "ccec_dispatches_exactly_observed": true,
+                  "ccec_dispatches_join_static_path": true,
+                  "ccec_dispatch_target_reaches_static_sink_path": true,
+                  "ccec_dispatches_join_runtime_path": false,
+                  "ccec_dispatch_sites_present_in_sarif": true,
+                  "ccec_dispatch_target_sink_path_present_in_sarif": true,
+                  "yasa_source_observed_after_ccec": true,
+                  "yasa_sink_observed_after_ccec": true,
+                  "yasa_configured_sink_reached_after_ccec": true,
+                  "ctpc_review_accepted": true,
+                  "ctpc_finding_observed": true,
+                  "static_route_proven": true,
+                  "runtime_route_proven": false,
+                  "route_proof_available": true
+                },
+                "static_path_site_count": 5,
+                "sarif_path_site_count": 5,
+                "reviewed_dispatch_count": 1,
+                "runtime_path_site_count": 0,
+                "proof_kind": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
+              },
+              "acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+              "accepted": true,
+              "failures": []
+            }
+          ],
+          "locations": [
+            {
+              "uri": "file:///files/views.py",
+              "line": 222,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC source-origin fact local_path reached the validated sink argument",
+              "source_label": true,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/tasks.py",
+              "line": 121,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge_assemble_file_bundle_checksum_to_checksum: The bundle_checksum value is passed as argument 0 to assemble_file, binding to its checksum formal.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/tasks.py",
+              "line": 200,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge_local_path_assignment: The source-derived checksum is used as a path component when constructing local_path, transferring the taint to the filesystem path object.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/views.py",
+              "line": 215,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC static-source-anchor-215-checksum: Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/views.py",
+              "line": 233,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge_delay_checksum_to_bundle_checksum: The source-derived checksum is passed as argument 0 to the delayed assemble_artifact_bundle task, binding to the bundle_checksum formal.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/tasks.py",
+              "line": 206,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC static-obligation-receiver-sink-206-local_path: The source-reached receiver is the configured final sink value at this exact callsite.",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/tasks.py",
+              "line": 206,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "local_path.open",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": false,
+              "trace_gap": false
+            }
+          ]
+        }
+      ],
+      "strict_actual_trace_accepted": false,
+      "acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+      "runtime_path_evidence": {
+        "accepted": true,
+        "flows": [
+          {
+            "accepted": true,
+            "checks": {
+              "runtime_probe_accepted": false,
+              "runtime_probe_source_assignment_observed": false,
+              "runtime_probe_source_return_identity_matches": false,
+              "runtime_probe_source_parameter_binding_observed": false,
+              "runtime_probe_source_binding_proven": false,
+              "runtime_probe_endpoints_match_configuration": false,
+              "runtime_probe_observed_source_identity_at_sink": false,
+              "runtime_identity_path_proven": false,
+              "static_dataflow_path_proven": true,
+              "ctpc_static_path_covered": true,
+              "path_evidence_sites_present_in_sarif": true,
+              "static_ccec_bridge_sites_verified": true,
+              "path_evidence_sites_accounted_for": true,
+              "configured_source_present_before_sink": true,
+              "configured_sink_present_in_trace": true,
+              "ccec_review_accepted": true,
+              "ccec_application_reliable": true,
+              "ccec_dispatches_exactly_observed": true,
+              "ccec_dispatches_join_static_path": true,
+              "ccec_dispatch_target_reaches_static_sink_path": true,
+              "ccec_dispatches_join_runtime_path": false,
+              "ccec_dispatch_sites_present_in_sarif": true,
+              "ccec_dispatch_target_sink_path_present_in_sarif": true,
+              "yasa_source_observed_after_ccec": true,
+              "yasa_sink_observed_after_ccec": true,
+              "yasa_configured_sink_reached_after_ccec": true,
+              "ctpc_review_accepted": true,
+              "ctpc_finding_observed": true,
+              "static_route_proven": true,
+              "runtime_route_proven": false,
+              "route_proof_available": true
+            },
+            "static_path_site_count": 5,
+            "sarif_path_site_count": 5,
+            "reviewed_dispatch_count": 1,
+            "runtime_path_site_count": 0,
+            "proof_kind": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
+          }
+        ]
+      },
+      "validation_scope": "configured endpoints and per-thread source locations; contract labels alone do not prove propagation"
+    },
+    "ccec_llm_b_review": {
+      "schema_version": "lapis.independent_contract_review.v1",
+      "kind": "ccec",
+      "status": "accepted",
+      "model": "deepseek-chat",
+      "review_mode": "batch",
+      "reviews": [
+        {
+          "edge_id": "registered_task_dispatch_0",
+          "reviewed_target": {
+            "file": "files/tasks.py",
+            "line": 112,
+            "function": "assemble_artifact_bundle"
+          },
+          "positive_example": {
+            "scenario": "A request to artifact_bundle_assemble supplies checksum='abc' and chunk_checksums=['c1','c2']; line 233 calls assemble_artifact_bundle.delay('abc', ['c1','c2']). The shared_task wrapper serializes args in order into Task(task_name='files.tasks.assemble_artifact_bundle', args='[\"abc\", [\"c1\",\"c2\"]]'), the worker loads that record, resolves registry['files.tasks.assemble_artifact_bundle'] to the decorated function, and invokes function(*args) so bundle_checksum='abc' and chunk_checksums=['c1','c2'], which then reaches assemble_file at files/tasks.py:121.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A request where the worker instead resolves a different registry key (e.g. a task_name not equal to function.__module__ + '.' + function.__name__), or where the stored args are not forwarded to the resolved function (e.g. function() called with no arguments), or where the resolved function is a different same-named definition than files/tasks.py:112.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "files/views.py:233",
+            "files/tasks.py:112",
+            "files/tasks.py:121",
+            "snappea/decorators.py:14",
+            "snappea/decorators.py:32",
+            "snappea/decorators.py:39",
+            "snappea/decorators.py:40",
+            "snappea/decorators.py:41",
+            "snappea/foreman.py:348",
+            "snappea/foreman.py:351",
+            "snappea/foreman.py:360",
+            "snappea/foreman.py:361",
+            "snappea/foreman.py:362",
+            "snappea/foreman.py:381",
+            "snappea/foreman.py:200",
+            "snappea/foreman.py:258"
+          ],
+          "verdict": "supported",
+          "reason": "The supplied source chain ties the exact delay call at files/views.py:233 to the imported decorated function files.tasks.assemble_artifact_bundle (files/tasks.py:112): shared_task assigns function.delay=delayed_function and registers registry[name]=function with name=module+'.'+name (decorators.py:39-41); delayed_function serializes positional args in order into Task.objects.create(task_name=name, args=json.dumps(args), kwargs=json.dumps(kwargs)) (decorators.py:32); the worker queries Task rows (foreman.py:348), looks up registry[task.task_name] (foreman.py:360), loads args/kwargs (361-362), forwards them via run_in_thread (381) and invokes function(*inner_args, **inner_kwargs) (200); and the target calls assemble_file(bundle_checksum, chunk_checksums, ...) at files/tasks.py:121 toward the configured sink anchor at files/tasks.py:206. This is a source-level dispatch proof for the snapshot, not a runtime worker observation.",
+          "core_static_task_dispatch_proof": {
+            "status": "passed",
+            "reason": "registered_task_name_and_argument_dispatch_verified_from_source",
+            "proof": {
+              "schema_version": "lapis.registered_task_dispatch.v1",
+              "kind": "registered_task_queue_dispatch",
+              "source_dispatch_verified": true,
+              "proves_runtime_dispatch": false,
+              "caller": "files.views.artifact_bundle_assemble",
+              "callsite": {
+                "file": "files/views.py",
+                "line": 233,
+                "function": "artifact_bundle_assemble",
+                "expr": "assemble_artifact_bundle.delay(checksum, chunk_checksums)",
+                "task_symbol": "assemble_artifact_bundle",
+                "import": {
+                  "file": "files/views.py",
+                  "line": 20,
+                  "symbol": "files.tasks.assemble_artifact_bundle"
+                }
+              },
+              "target": {
+                "file": "files/tasks.py",
+                "line": 112,
+                "function": "assemble_artifact_bundle",
+                "args": [
+                  "bundle_checksum",
+                  "chunk_checksums"
+                ]
+              },
+              "target_identity": "files.tasks.assemble_artifact_bundle",
+              "sink_anchor": {
+                "file": "files/tasks.py",
+                "line": 206,
+                "callee": "local_path.open",
+                "argument": "local_path",
+                "expr": "with local_path.open(\"wb\") as output_stream:"
+              },
+              "task_registration": {
+                "decorator": {
+                  "file": "snappea/decorators.py",
+                  "line": 14,
+                  "function": "shared_task",
+                  "delay_assignment": {
+                    "file": "snappea/decorators.py",
+                    "line": 40,
+                    "code": "function.delay = delayed_function"
+                  },
+                  "task_name": {
+                    "file": "snappea/decorators.py",
+                    "line": 39,
+                    "code": "name = function.__module__ + \".\" + function.__name__"
+                  },
+                  "registry_registration": {
+                    "file": "snappea/decorators.py",
+                    "line": 41,
+                    "code": "registry[name] = function"
+                  },
+                  "task_record_create": {
+                    "file": "snappea/decorators.py",
+                    "line": 32,
+                    "code": "Task.objects.create(task_name=name, args=json.dumps(args), kwargs=json.dumps(kwargs))"
+                  },
+                  "eager_invocation": null
+                },
+                "registry": {
+                  "local": "registry",
+                  "module": "snappea",
+                  "symbol": "snappea.registry",
+                  "semantics": {
+                    "registry_module": "snappea",
+                    "registry_class": "Registry",
+                    "mapping_attribute": "registry",
+                    "setitem": {
+                      "file": "snappea/__init__.py",
+                      "line": 20,
+                      "code": "self.registry[key] = value"
+                    },
+                    "getitem": {
+                      "file": "snappea/__init__.py",
+                      "line": 34,
+                      "code": "return self.registry[key]"
+                    }
+                  }
+                },
+                "task_model_symbol": "snappea.models.Task",
+                "task_record_args_roundtrip": {
+                  "written": {
+                    "file": "snappea/decorators.py",
+                    "line": 32,
+                    "code": "Task.objects.create(task_name=name, args=json.dumps(args), kwargs=json.dumps(kwargs))"
+                  },
+                  "serialized_positional": true,
+                  "serialized_keywords": true,
+                  "model_task_name": "name"
+                },
+                "wrapper_name": "delayed_function"
+              },
+              "worker": {
+                "file": "snappea/foreman.py",
+                "function": "snappea.foreman.Foreman.create_workers",
+                "references": {
+                  "task_query": {
+                    "file": "snappea/foreman.py",
+                    "line": 348,
+                    "code": "tasks = list(Task.objects.all()[:self.settings.TASK_QS_LIMIT])"
+                  },
+                  "task_loop": {
+                    "file": "snappea/foreman.py",
+                    "line": 351,
+                    "code": "for task_i, task in enumerate(tasks):\n            logger.debug(\"Create workers: Creating worker for with task %s\", short_id(task.id))\n            logger.debug(\"Create workers: Checking (maybe waiting) for available worker slots\")\n            self.worker_semaphore.acquire()\n            logger.debug(\"Create workers: Worker slot available\")\n            self.check_for_stopping()  # check after .acquire() - it may have unblocked via handle_signal()\n\n            task_id = task.id\n            try:\n                function = registry[task.task_name]\n                args = json.loads(task.args)\n                kwargs = json.loads(task.kwargs)\n            except Exception as e:\n                logger.error('Create workers: can\\'t execute \"%s\": %s', task.task_name, e)\n                with time_to_logger(performance_logger, \"Snappea delete Task\"):\n                    task.delete()  # we delete the task because we can't do anything with it, and we don't want to hang\n                capture_or_log_exception(e, logger)\n                self.worker_semaphore.release()\n                continue\n\n            self.check_for_stopping()  # check_for_stopping() right before taking on the work\n\n            # notes on task.delete()  (mostly apply to task.delete in the except-statement above too)\n            # * no explicit transaction needed, autocommit is fine: we're the only ones touching this row in the DB\n            #       (see 'counterpoint' in decorators.py for a counterpoint)\n            # * delete-before-run is the implementation of our at-most-once guarantee\n            with time_to_logger(performance_logger, \"Snappea Task.delete()\"):\n                # observed timings: ~1.5ms, see also: https://www.bugsink.com/blog/snappea-design/#throughput\n                task.delete()\n\n            self.run_in_thread(task_id, function, *args, **kwargs)"
+                  },
+                  "registry_lookup": {
+                    "file": "snappea/foreman.py",
+                    "line": 360,
+                    "code": "function = registry[task.task_name]"
+                  },
+                  "args_load": {
+                    "file": "snappea/foreman.py",
+                    "line": 361,
+                    "code": "args = json.loads(task.args)"
+                  },
+                  "kwargs_load": {
+                    "file": "snappea/foreman.py",
+                    "line": 362,
+                    "code": "kwargs = json.loads(task.kwargs)"
+                  },
+                  "worker_dispatch": {
+                    "file": "snappea/foreman.py",
+                    "line": 381,
+                    "code": "self.run_in_thread(task_id, function, *args, **kwargs)"
+                  },
+                  "worker_invocation": {
+                    "file": "snappea/foreman.py",
+                    "line": 200,
+                    "code": "function(*inner_args, **inner_kwargs)"
+                  },
+                  "thread_forwarding": {
+                    "file": "snappea/foreman.py",
+                    "line": 226,
+                    "code": "threading.Thread(\n            target=non_failing_function, args=args, kwargs=kwargs, name=f\"{short_id(task_id)}\")"
+                  },
+                  "worker_loop": [
+                    {
+                      "file": "snappea/foreman.py",
+                      "line": 258,
+                      "code": "self._run_forever()"
+                    },
+                    {
+                      "file": "snappea/foreman.py",
+                      "line": 284,
+                      "code": "self.create_workers()"
+                    }
+                  ]
+                }
+              },
+              "sink_reachability": {
+                "file": "files/tasks.py",
+                "line": 121,
+                "code": "assemble_file(bundle_checksum, chunk_checksums, filename=f\"{bundle_checksum}.zip\")",
+                "target_function": "assemble_artifact_bundle",
+                "sink_function": "files.tasks.assemble_file",
+                "sink_anchor": {
+                  "file": "files/tasks.py",
+                  "line": 206
+                }
+              },
+              "argument_mapping": {
+                "call_arguments": [
+                  "checksum",
+                  "chunk_checksums"
+                ],
+                "target_parameters": [
+                  "bundle_checksum",
+                  "chunk_checksums"
+                ],
+                "positional_args_serialized_and_deserialized_in_order": true,
+                "keyword_args_serialized_and_deserialized_by_name": true,
+                "worker_unpacks_args_and_kwargs": true
+              },
+              "references": [
+                {
+                  "role": "enqueue_callsite",
+                  "file": "files/views.py",
+                  "line": 233,
+                  "function": "artifact_bundle_assemble",
+                  "expr": "assemble_artifact_bundle.delay(checksum, chunk_checksums)",
+                  "task_symbol": "assemble_artifact_bundle",
+                  "import": {
+                    "file": "files/views.py",
+                    "line": 20,
+                    "symbol": "files.tasks.assemble_artifact_bundle"
+                  }
+                },
+                {
+                  "role": "task_definition",
+                  "file": "files/tasks.py",
+                  "line": 112,
+                  "code": "def assemble_artifact_bundle(bundle_checksum, chunk_checksums):\n    # arguably, you could just wrap-around each operation, \"around everything\" guarantees a fully consistent update on\n    # the data and we don't do this that often that it's assumed to matter.\n    with immediate_atomic():\n        # NOTE: as it stands we don't store the (optional) extra info of release/dist.\n\n        # NOTE: there's also the concept of an artifact bundle as _tied_ to a release, i.e. without debug_ids. We don't\n        # support that, but if we ever were to support it we'd need a separate method/param to distinguish it.\n\n        bundle_file, _ = assemble_file(bundle_checksum, chunk_checksums, filename=f\"{bundle_checksum}.zip\")\n        max_file_size = get_settings().MAX_FILE_SIZE\n        with tempfile.TemporaryDirectory() as tempdir:\n            with bundle_file.open_for_read() as f:\n                with ZipFile(f) as bundle_zip:\n                    with bundle_zip.open(\"manifest.json\") as manifest_stream:\n                        manifest_bytes, _ = read_limited_bytes(manifest_stream, max_file_size)\n                    manifest = json.loads(manifest_bytes.decode(\"utf-8\"))\n\n                    for zip_entry_name, manifest_entry in manifest[\"files\"].items():\n                        # We intentionally do not use the zip entry name directly for path construction here. A stable\n                        # digest gives us a local temp filename without having to reason about \"..\" or similar path\n                        # components in untrusted archive entries.\n                        local_path = Path(\n                            tempdir,\n                            sha1(zip_entry_name.encode(\"utf-8\"), usedforsecurity=False).hexdigest(),\n                        )\n                        checksum, size = extract_zip_entry_to_path(\n                            bundle_zip, zip_entry_name, local_path, max_file_size,\n                        )\n\n                        filename = basename(manifest_entry.get(\"url\", zip_entry_name))[:255]\n                        file, _ = create_file_from_local_path(checksum, filename, size, local_path)\n\n                        debug_id = manifest_entry.get(\"headers\", {}).get(\"debug-id\", None)\n                        file_type = manifest_entry.get(\"type\", None)\n                        if debug_id is None or file_type is None:\n                            because = (\n                                \"it has neither Debug ID nor file-type\" if debug_id is None and file_type is None else\n                                \"it has no Debug ID\" if debug_id is None else \"it has no file-type\")\n\n                            logger.warning(\n                                \"Uploaded file %s will be ignored by Bugsink because %s.\",\n                                filename,\n                                because,\n                            )\n\n                            continue\n\n                        FileMetadata.objects.get_or_create(\n                            debug_id=debug_id,\n                            file_type=file_type,\n                            defaults={\n                                \"file\": file,\n                                \"data\": json.dumps(manifest_entry),\n                            }\n                        )\n\n                        # the in-code regexes show up in the _minified_ source only (the sourcemap's original source\n                        # code will not have been \"polluted\" with it yet, since it's the original).\n                        if file_type == \"minified_source\":\n                            mismatches = find_in_code_debug_ids(local_path) - {debug_id}\n                            if mismatches:\n                                logger.warning(\n                                    \"Uploaded file %s contains multiple Debug IDs. Uploaded as %s, but also found: %s.\",\n                                    filename,\n                                    debug_id,\n                                    \", \".join(sorted(mismatches)),\n                                )\n\n        if not get_settings().KEEP_ARTIFACT_BUNDLES:\n            # delete the bundle file after processing, since we don't need it anymore.\n            bundle_file.delete()",
+                  "function": "files.tasks.assemble_artifact_bundle"
+                },
+                {
+                  "role": "task_decorator",
+                  "file": "snappea/decorators.py",
+                  "line": 14,
+                  "function": "shared_task",
+                  "delay_assignment": {
+                    "file": "snappea/decorators.py",
+                    "line": 40,
+                    "code": "function.delay = delayed_function"
+                  },
+                  "task_name": {
+                    "file": "snappea/decorators.py",
+                    "line": 39,
+                    "code": "name = function.__module__ + \".\" + function.__name__"
+                  },
+                  "registry_registration": {
+                    "file": "snappea/decorators.py",
+                    "line": 41,
+                    "code": "registry[name] = function"
+                  },
+                  "task_record_create": {
+                    "file": "snappea/decorators.py",
+                    "line": 32,
+                    "code": "Task.objects.create(task_name=name, args=json.dumps(args), kwargs=json.dumps(kwargs))"
+                  },
+                  "eager_invocation": null
+                },
+                {
+                  "role": "registry_registration",
+                  "file": "snappea/decorators.py",
+                  "line": 41,
+                  "code": "registry[name] = function"
+                },
+                {
+                  "role": "task_record_create",
+                  "file": "snappea/decorators.py",
+                  "line": 32,
+                  "code": "Task.objects.create(task_name=name, args=json.dumps(args), kwargs=json.dumps(kwargs))"
+                },
+                {
+                  "role": "registry_lookup",
+                  "file": "snappea/foreman.py",
+                  "line": 360,
+                  "code": "function = registry[task.task_name]"
+                },
+                {
+                  "role": "task_query",
+                  "file": "snappea/foreman.py",
+                  "line": 348,
+                  "code": "tasks = list(Task.objects.all()[:self.settings.TASK_QS_LIMIT])"
+                },
+                {
+                  "role": "task_iteration",
+                  "file": "snappea/foreman.py",
+                  "line": 351,
+                  "code": "for task_i, task in enumerate(tasks):\n            logger.debug(\"Create workers: Creating worker for with task %s\", short_id(task.id))\n            logger.debug(\"Create workers: Checking (maybe waiting) for available worker slots\")\n            self.worker_semaphore.acquire()\n            logger.debug(\"Create workers: Worker slot available\")\n            self.check_for_stopping()  # check after .acquire() - it may have unblocked via handle_signal()\n\n            task_id = task.id\n            try:\n                function = registry[task.task_name]\n                args = json.loads(task.args)\n                kwargs = json.loads(task.kwargs)\n            except Exception as e:\n                logger.error('Create workers: can\\'t execute \"%s\": %s', task.task_name, e)\n                with time_to_logger(performance_logger, \"Snappea delete Task\"):\n                    task.delete()  # we delete the task because we can't do anything with it, and we don't want to hang\n                capture_or_log_exception(e, logger)\n                self.worker_semaphore.release()\n                continue\n\n            self.check_for_stopping()  # check_for_stopping() right before taking on the work\n\n            # notes on task.delete()  (mostly apply to task.delete in the except-statement above too)\n            # * no explicit transaction needed, autocommit is fine: we're the only ones touching this row in the DB\n            #       (see 'counterpoint' in decorators.py for a counterpoint)\n            # * delete-before-run is the implementation of our at-most-once guarantee\n            with time_to_logger(performance_logger, \"Snappea Task.delete()\"):\n                # observed timings: ~1.5ms, see also: https://www.bugsink.com/blog/snappea-design/#throughput\n                task.delete()\n\n            self.run_in_thread(task_id, function, *args, **kwargs)"
+                },
+                {
+                  "role": "task_args_load",
+                  "file": "snappea/foreman.py",
+                  "line": 361,
+                  "code": "args = json.loads(task.args)"
+                },
+                {
+                  "role": "task_kwargs_load",
+                  "file": "snappea/foreman.py",
+                  "line": 362,
+                  "code": "kwargs = json.loads(task.kwargs)"
+                },
+                {
+                  "role": "worker_dispatch",
+                  "file": "snappea/foreman.py",
+                  "line": 381,
+                  "code": "self.run_in_thread(task_id, function, *args, **kwargs)"
+                },
+                {
+                  "role": "worker_invocation",
+                  "file": "snappea/foreman.py",
+                  "line": 200,
+                  "code": "function(*inner_args, **inner_kwargs)"
+                },
+                {
+                  "role": "worker_loop",
+                  "file": "snappea/foreman.py",
+                  "line": 258,
+                  "code": "self._run_forever()"
+                },
+                {
+                  "role": "task_to_sink_call",
+                  "file": "files/tasks.py",
+                  "line": 121,
+                  "code": "assemble_file(bundle_checksum, chunk_checksums, filename=f\"{bundle_checksum}.zip\")",
+                  "target_function": "assemble_artifact_bundle",
+                  "sink_function": "files.tasks.assemble_file",
+                  "sink_anchor": {
+                    "file": "files/tasks.py",
+                    "line": 206
+                  }
+                }
+              ],
+              "source_file_hashes": {
+                "files/views.py": "78d8352ae06aa7c9bf5c0fd4ffa926d37c80882494dde9718a47cbe19b23fe24",
+                "files/tasks.py": "3f4125a4a7310a41e5efb0456acb6911fe53846e9e7b6301f4fe9ea31ffdff66",
+                "snappea/decorators.py": "4d2848d5bd02b73928e4e5cd78d818770f1f8a816d3aefd504efdad6921d746d",
+                "snappea/foreman.py": "252525e2b8064e33b76ba1b2753a691352e0cf71f639fbbc62f3bbe9a4613599"
+              }
+            }
+          }
+        }
+      ],
+      "missing_edge_ids": [],
+      "summary": "Single registered_task_queue_dispatch CCEC edge is supported by a complete source-level chain from the exact delay callsite through decorator registration, task-record write, worker registry lookup, argument load/forwarding, and target invocation to the configured sink call; no runtime dispatch is claimed.",
+      "feedback": []
+    },
+    "ctpc_llm_b_review": {
+      "schema_version": "lapis.independent_contract_review.v1",
+      "kind": "ctpc",
+      "status": "accepted",
+      "model": "deepseek-chat",
+      "review_mode": "batch",
+      "reviews": [
+        {
+          "edge_id": "edge_delay_checksum_to_bundle_checksum",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "artifact_bundle_assemble receives data with checksum 'abc123' and calls assemble_artifact_bundle.delay(checksum, chunk_checksums); the registered task's first positional argument is deserialized into bundle_checksum.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A different view calls assemble_artifact_bundle.delay(other_value, chunk_checksums), or the task is invoked with checksum only as a keyword argument not matching bundle_checksum.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "files/views.py:233",
+            "files/tasks.py:112",
+            "registered_task_dispatches[0].argument_mapping",
+            "static_dataflow_graph.path_edges[dfg-0465-call_argument_to_parameter]"
+          ],
+          "verdict": "supported",
+          "reason": "The exact callsite passes checksum as positional argument 0 to the registered task, and the supplied dispatch evidence maps positional arguments in order to bundle_checksum; the static dataflow graph contains the matching call_argument_to_parameter edge."
+        },
+        {
+          "edge_id": "edge_assemble_file_bundle_checksum_to_checksum",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "assemble_artifact_bundle receives bundle_checksum 'abc123' and calls assemble_file(bundle_checksum, chunk_checksums, filename=...), binding 'abc123' to assemble_file's checksum formal.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "assemble_file is called with a different first argument, or bundle_checksum is used only in the filename keyword while argument 0 is another value.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "files/tasks.py:121",
+            "files/tasks.py:186",
+            "static_dataflow_graph.path_edges[dfg-0525-call_argument_to_parameter]"
+          ],
+          "verdict": "supported",
+          "reason": "The cited callsite passes bundle_checksum as positional argument 0 to assemble_file, whose first formal is checksum; the static dataflow graph contains the exact matching call_argument_to_parameter edge."
+        },
+        {
+          "edge_id": "edge_local_path_assignment",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "In assemble_file, checksum is 'abc123'; local_path = Path(tempdir, checksum) constructs a path whose final component is 'abc123'.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "local_path is assigned from Path(tempdir, 'constant') or from a different variable, so checksum does not contribute to the path.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "files/tasks.py:200",
+            "static_dataflow_graph.path_edges[dfg-0207-assignment]"
+          ],
+          "verdict": "supported",
+          "reason": "The cited assignment directly uses checksum as an argument to Path and assigns the result to local_path; the static dataflow graph contains the exact assignment edge from checksum to local_path."
+        },
+        {
+          "edge_id": "edge_local_path_open_sink",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "local_path is the Path constructed from checksum, and assemble_file executes with local_path.open('wb') as output_stream.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A different Path object is opened, or local_path.open is called on a path not derived from checksum.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "files/tasks.py:206",
+            "static_dataflow_graph.path_edges[dfg-0889-sink-receiver]"
+          ],
+          "verdict": "supported",
+          "reason": "The cited sink callsite invokes open on the exact local_path receiver, and the static dataflow graph contains the matching sink_receiver_argument edge from local_path to local_path.open."
+        },
+        {
+          "edge_id": "static-source-anchor-215-checksum",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "artifact_bundle_assemble parses request data containing a checksum field and assigns checksum = data['checksum'].",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "The request data lacks a checksum field or the assignment reads a different key, so checksum is not sourced from data['checksum'].",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "files/views.py:215",
+            "static_dataflow_graph.path_edges[dfg-0888-source-anchor]"
+          ],
+          "verdict": "supported",
+          "reason": "The cited source anchor exactly matches the assignment checksum = data['checksum'], and the static dataflow graph contains the corresponding source_anchor edge."
+        },
+        {
+          "edge_id": "static-obligation-receiver-sink-206-local_path",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "assemble_file reaches the configured sink with local_path derived from checksum and executes local_path.open('wb').",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "local_path is not derived from the source checksum, or the open call is on a different receiver.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "files/tasks.py:206",
+            "static_dataflow_graph.path_edges[dfg-0889-sink-receiver]",
+            "sink_backward_slice"
+          ],
+          "verdict": "supported",
+          "reason": "The configured sink anchor is the exact local_path.open callsite, and the supplied static dataflow graph and backward slice connect local_path to that receiver sink."
+        }
+      ],
+      "missing_edge_ids": [],
+      "summary": "All six proposed CTPC edges are supported by the supplied source-located static dataflow graph and registered-task dispatch evidence. The chain from checksum through the delayed task, assemble_file, local_path construction, and local_path.open is exact and source-matched; no runtime invocation or broader propagation beyond these edges is claimed.",
+      "feedback": []
+    }
+  }
+}

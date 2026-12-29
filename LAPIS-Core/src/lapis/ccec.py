@@ -13,6 +13,7 @@ from .prompt import _static_ccec_evidence
 from .python_binding import call_identity, definition_identity, matching_calls, module_identity
 from .path_compat import ast_unparse
 from .ccec_execution import source_call_index, check_engine_boundary, check_callback_arguments
+from .task_queue_dispatch import TASK_QUEUE_DISPATCH_ROLE, verify_registered_task_dispatch_edge
 
 
 CCEC_REQUIRED_SAMPLES = {
@@ -340,6 +341,61 @@ def _evidence_pack_candidates(evidence: dict[str, Any]) -> list[dict[str, Any]]:
                     "must_not_apply_when": ["receiver/method signature or sink reachability does not match"],
                 },
             })
+    boundary_diagnostics = evidence.get("call_boundary_diagnostics") or {}
+    for index, proof in enumerate(boundary_diagnostics.get("registered_task_dispatches") or []):
+        if proof.get("source_dispatch_verified") is not True or not proof.get("sink_reachability"):
+            continue
+        callsite = proof.get("callsite") or {}
+        target = proof.get("target") or {}
+        caller = str(proof.get("caller") or "")
+        callee = str(proof.get("target_identity") or "")
+        expression = str(callsite.get("expr") or "")
+        if not (caller and callee and expression and callsite.get("file") and callsite.get("line")
+                and target.get("file") and target.get("line") and target.get("function")):
+            continue
+        condition = (
+            "the exact delay call is registered under the task function name, its positional arguments are stored and "
+            "loaded by the same task record, and the worker resolves that registry entry and invokes the task"
+        )
+        boundary_location = (
+            f"{callsite['file']}:{int(callsite['line'])}:{callsite.get('function')}:{expression}"
+        )
+        references = [item for item in proof.get("references") or [] if item.get("file") and item.get("line")]
+        guard_evidence = [{
+            "condition": condition,
+            "derived_from": "registered_task_queue_dispatch_source_proof",
+            "evidence": {"file": item["file"], "line": int(item["line"]), "code": item.get("code") or ""},
+            "evidence_role": item.get("role"),
+        } for item in references]
+        candidates.append({
+            "edge_id": f"registered_task_dispatch_{index}",
+            "caller": caller,
+            "callsite": expression,
+            "boundary_callsite": boundary_location,
+            "callee": f"{callee}#line_{int(target['line'])}",
+            "callee_kind": "real_function",
+            "semantic_role": TASK_QUEUE_DISPATCH_ROLE,
+            "target": target,
+            "framework_dispatch": proof,
+            "confidence": 0.9,
+            "guards": [condition],
+            "guard_evidence": guard_evidence,
+            "evidence": [
+                f"{item['file']}:{int(item['line'])} {item.get('role')}: {item.get('code') or ''}"
+                for item in references
+            ],
+            "contract": {
+                "preconditions": [condition],
+                "effects": [{"kind": "add_call_edge", "from": caller, "to": f"{callee}#line_{int(target['line'])}",
+                             "at": expression}],
+                "must_not_apply_when": [
+                    "the decorated function is not the imported delay target",
+                    "the worker reads a different registry or task name",
+                    "the worker does not forward the stored arguments to the resolved task",
+                    "the source task does not reach the configured sink function",
+                ],
+            },
+        })
     return candidates
 
 
@@ -1055,6 +1111,14 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
     )
     if constructor_call_target:
         import_target_ok = True
+    registered_task_dispatch = None
+    if edge.get("semantic_role") == TASK_QUEUE_DISPATCH_ROLE:
+        registered_task_dispatch = verify_registered_task_dispatch_edge(edge, dataset_root)
+        if registered_task_dispatch.get("status") == "passed" and import_target_ok is False:
+            # The source call invokes the queue's .delay wrapper, while the
+            # verified worker later invokes the exact registered function.
+            # This is a source-backed deferred dispatch, not a direct import.
+            import_target_ok = True
     reason = "ok"
     if not callsite_ok or not target_ok:
         reason = "definition_or_callsite_not_found"
@@ -1068,6 +1132,10 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         reason = "imported_callee_target_mismatch"
     elif not target_args_ok:
         reason = "target_signature_mismatch"
+    elif edge.get("semantic_role") == TASK_QUEUE_DISPATCH_ROLE and (
+        not registered_task_dispatch or registered_task_dispatch.get("status") != "passed"
+    ):
+        reason = "registered_task_dispatch_source_proof_failed"
     return {
         "available": True,
         "callsite": callsite_ok,
@@ -1081,6 +1149,7 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         "target_signature_consistent": target_args_ok,
         "callee_symbol": callee_symbol,
         "reason": reason,
+        "registered_task_dispatch": registered_task_dispatch,
     }
 
 
@@ -1190,6 +1259,9 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
             missing.append("imported_callee_target_consistency")
         if concrete_required and concrete["available"] and concrete.get("target_signature_consistent") is False:
             missing.append("target_signature_consistency")
+        if (edge.get("semantic_role") == TASK_QUEUE_DISPATCH_ROLE
+                and (concrete.get("registered_task_dispatch") or {}).get("status") != "passed"):
+            missing.append("registered_task_dispatch_source_proof_unverified")
         execution_scope = check_engine_boundary(edge, call_index, dataset_root)
         if execution_scope["status"] != "passed":
             missing.append(execution_scope["reason"])
@@ -1222,6 +1294,7 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
                     "imported_callee_target_consistent": concrete.get("imported_callee_target_consistent"),
                     "resolved_call_identity": concrete.get("resolved_call_identity"),
                     "target_signature_consistent": concrete.get("target_signature_consistent"),
+                    "registered_task_dispatch_source_proof": concrete.get("registered_task_dispatch"),
                     "callee_symbol": concrete.get("callee_symbol"),
                     "concrete_reason": concrete["reason"],
                     "engine_callsite_scope": execution_scope,

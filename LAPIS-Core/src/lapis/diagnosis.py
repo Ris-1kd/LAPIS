@@ -418,7 +418,8 @@ def _reviewed_ccec_path_joined(static_graph: dict[str, Any]) -> bool:
     CCEC application proves a call target was materialized; it does not prove
     that a tainted value reaches the sink.  This check only contributes when
     the independent static graph already has a complete source-to-sink path,
-    and every applied dispatch is represented by a call transfer on that path.
+    and every applied dispatch is either a call transfer on that path or
+    dispatches directly into the method that owns the statically reached sink.
     """
     if static_graph.get("path_found") is not True:
         return False
@@ -431,11 +432,37 @@ def _reviewed_ccec_path_joined(static_graph: dict[str, Any]) -> bool:
         "mapping_key_argument_to_parameter", "mapping_key_keyword_to_parameter",
         "receiver_argument_to_parameter", "callback_argument_to_parameter",
         "iterable_argument_to_parameter", "call_result_to_assignment",
-        "nested_call_return",
+        "nested_call_return", "object_field_receiver_alias",
     }
 
     def normalized(value: Any) -> str:
         return str(value or "").replace("\\", "/").lstrip("/")
+
+    node_by_id = {
+        str(item.get("id")): item for item in (static_graph.get("nodes") or [])
+        if isinstance(item, dict)
+    }
+    sink_node_id = str(static_graph.get("sink_node") or "")
+    sink_node = node_by_id.get(sink_node_id, {})
+    sink_file = normalized(sink_node.get("file") or sink_node_id.split("::", 1)[0])
+    sink_identity = sink_node_id.split("::", 2)[1] if "::" in sink_node_id else ""
+    if not sink_identity:
+        sink_identity = str(sink_node.get("function") or "")
+    sink_owner = str(sink_node.get("owner_class") or "")
+    sink_function = str(sink_node.get("function") or "")
+    if not sink_function and sink_identity:
+        if "." in sink_identity:
+            sink_owner, sink_function = sink_identity.rsplit(".", 1)
+        else:
+            sink_function = sink_identity
+    sink_identity_suffix = f"{sink_owner}.{sink_function}" if sink_owner else sink_function
+    sink_argument_reached = any(
+        isinstance(edge, dict)
+        and edge.get("kind") == "sink_argument"
+        and normalized((edge.get("evidence") or {}).get("file")) == sink_file
+        and str(edge.get("to") or "") == sink_node_id
+        for edge in path_edges
+    )
 
     for dispatch in dispatches:
         if not isinstance(dispatch, dict) or int(dispatch.get("runtime_match_count", 0) or 0) < 1:
@@ -460,6 +487,13 @@ def _reviewed_ccec_path_joined(static_graph: dict[str, Any]) -> bool:
             if edge_line == dispatch_line and (edge_file == dispatch_file or edge_file.endswith("/" + dispatch_file)):
                 on_static_path = True
                 break
+        if not on_static_path and sink_identity_suffix and sink_argument_reached:
+            # A CCEC edge is a control-flow bridge, not necessarily a taint
+            # transfer. It is joined when its reviewed target is exactly the
+            # sink-owning method whose local source-to-sink value path is
+            # already proven by the independent static graph.
+            target_identity = str(dispatch.get("target_identity") or "")
+            on_static_path = target_identity.endswith(sink_identity_suffix)
         if not on_static_path:
             return False
     return True
@@ -490,7 +524,7 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     corridor_path = corridor.get("path_exists") if corridor_anchored else None
     reviewed_ccec_path_joined = bool(
         baseline.get("source_hit") and baseline.get("sink_hit")
-        and corridor_anchored and corridor_path is True
+        and corridor_anchored
         and _reviewed_ccec_path_joined(static_graph)
     )
     source_rooted_connectivity = any(
@@ -742,7 +776,25 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
         )
 
     scores, reasons = _score_evidence(features)
-    local_reviews = (gate.get("call_boundary_diagnostics") or {}).get("local_ccec_review_requests") or []
+    boundary_diagnostics = gate.get("call_boundary_diagnostics") or {}
+    local_reviews = boundary_diagnostics.get("local_ccec_review_requests") or []
+    registered_task_dispatches = [
+        item for item in boundary_diagnostics.get("registered_task_dispatches") or []
+        if item.get("source_dispatch_verified") is True and item.get("sink_reachability")
+    ]
+    if features["source_hit"] and registered_task_dispatches:
+        features["registered_task_dispatch_count"] = len(registered_task_dispatches)
+        features["callgraph_complete_for_taint_path"] = False
+        return _result(
+            "connectivity_gap", scores=scores, features=features,
+            confidence="low", confirmed_gap_type=None,
+            primary_gap="connectivity_gap", secondary_gap=None,
+            next_step="run_ccec", needs_post_ccec_rediagnosis=True,
+            rediagnosis_after="post_ccec_rerun",
+            reason=reasons + [
+                "source code verifies a registered deferred-task path from the source callsite to a task that directly reaches the configured sink function; CCEC must validate the synthesized edge before use",
+            ],
+        )
     if features["source_hit"] and local_reviews:
         # Review a source-reachable local discontinuity without demanding
         # proof of the still-broken downstream corridor. This authorizes

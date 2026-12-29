@@ -1,0 +1,147 @@
+{
+  "schema_version": "lapis.saved_evidence_stability_replay.v1",
+  "date": "2026-12-29",
+  "tool": "LAPIS-12.28",
+  "python": "3.8.10",
+  "replay_mode": "frozen_review_replay_with_prepared_ctpc",
+  "external_model_api_called": false,
+  "oracle_accessed": false,
+  "saved_evidence_manifest": "saved-evidence-replay-2026-12-29/manifest.json",
+  "post_fix_rounds": {
+    "post_fix": {
+      "intake": {
+        "accepted": true,
+        "trace_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 6,
+        "ccec_verified": 6,
+        "ctpc_forced": 4,
+        "end_to_end_report_sha256": "b7b31c9e069946a355cfbd80c77fb5720800529cb1942e17ef6d2b1623a1dec3",
+        "trace_validation_sha256": "1e765160b5ca6803da549b37ac05a14ec927e2d9ec461096a98a55bb503590d5"
+      },
+      "pyload": {
+        "accepted": true,
+        "trace_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 4,
+        "ccec_verified": 1,
+        "ctpc_forced": 4,
+        "end_to_end_report_sha256": "d39d9812ffbb9410e897d1a25851dda321a0112d12631bf905030e5ea96d835a",
+        "trace_validation_sha256": "f681b910df6598a1462a0f75978c8ecd1b9ada02c5e64e8fbdc3ca97116068b1"
+      },
+      "bugsink": {
+        "accepted": true,
+        "trace_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 2,
+        "ccec_verified": 1,
+        "ctpc_forced": 8,
+        "end_to_end_report_sha256": "3d10026ba0474f7ec2c7a7b32cf4d8297ecb22ea085fd9e7dda6268e0fa081c6",
+        "trace_validation_sha256": "ff0ee2f74379a08f2e1b406f7c86c131f3403fee65b27ec1c5809a0dbcfb605f"
+      }
+    },
+    "post_fix_repeat2": {
+      "intake": {
+        "accepted": true,
+        "trace_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 6,
+        "ccec_verified": 6,
+        "ctpc_forced": 4,
+        "end_to_end_report_sha256": "7cae5e1326e2225ff34ebf09e022e606223610416560ecc94a8a911e43fbbe41",
+        "trace_validation_sha256": "1e765160b5ca6803da549b37ac05a14ec927e2d9ec461096a98a55bb503590d5"
+      },
+      "pyload": {
+        "accepted": true,
+        "trace_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 4,
+        "ccec_verified": 1,
+        "ctpc_forced": 4,
+        "end_to_end_report_sha256": "d29b5f23c590ce2be7f41eb0d13ff87a10246f003c8fb544503d2f5268b558c0",
+        "trace_validation_sha256": "f681b910df6598a1462a0f75978c8ecd1b9ada02c5e64e8fbdc3ca97116068b1"
+      },
+      "bugsink": {
+        "accepted": true,
+        "trace_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 2,
+        "ccec_verified": 1,
+        "ctpc_forced": 8,
+        "end_to_end_report_sha256": "1edee5f82d0456b5d9870ab0caf9a7ad105d5475bd7b5dcbacd41650541c5306",
+        "trace_validation_sha256": "ff0ee2f74379a08f2e1b406f7c86c131f3403fee65b27ec1c5809a0dbcfb605f"
+      }
+    },
+    "post_fix_repeat3": {
+      "intake": {
+        "accepted": true,
+        "trace_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 6,
+        "ccec_verified": 6,
+        "ctpc_forced": 4,
+        "end_to_end_report_sha256": "30c0de80df0a00a1200b5033648751d548043e0a7d0708408fb3750ef41a61c1",
+        "trace_validation_sha256": "1e765160b5ca6803da549b37ac05a14ec927e2d9ec461096a98a55bb503590d5"
+      },
+      "pyload": {
+        "accepted": true,
+        "trace_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 4,
+        "ccec_verified": 1,
+        "ctpc_forced": 4,
+        "end_to_end_report_sha256": "627245c42dc6a31d877e13bcebf5ffefd4249244215fc8f6f813c75b73191164",
+        "trace_validation_sha256": "f681b910df6598a1462a0f75978c8ecd1b9ada02c5e64e8fbdc3ca97116068b1"
+      },
+      "bugsink": {
+        "accepted": true,
+        "trace_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 2,
+        "ccec_verified": 1,
+        "ctpc_forced": 8,
+        "end_to_end_report_sha256": "e9a628a22fef568ee0b6a5eb4734b824693133a90cf645244c70b602f57c2d87",
+        "trace_validation_sha256": "ff0ee2f74379a08f2e1b406f7c86c131f3403fee65b27ec1c5809a0dbcfb605f"
+      }
+    }
+  },
+  "pre_fix_frozen_replay": {
+    "intake": {
+      "accepted": true,
+      "trace_accepted": true
+    },
+    "pyload": {
+      "accepted": false,
+      "closure_failures": [
+        "trace_validation_accepted"
+      ],
+      "ccec_materialized": 4,
+      "ccec_verified": 1,
+      "ctpc_forced": 4
+    },
+    "bugsink": {
+      "accepted": true,
+      "trace_accepted": true
+    }
+  },
+  "fix": {
+    "file": "LAPIS-Core/src/lapis/trace_validation.py",
+    "trace_validation_sha256": "93add512a53b672cf0291e9fc8b0a154ea1c51cca6e7b494af3c87ea15c05a57",
+    "source_tree_sha256_path_nul_content_nul": "c2c1a71e5ca39c2a67af60fbbd10f253eed9748c34f162bbe2cf9df806bcbdd5",
+    "description": "Accepts a CCEC bridge when the exact unique target method owns the configured sink site on the independently proven static source-to-sink path."
+  },
+  "trace_acceptance": {
+    "basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+    "strict_actual_trace_accepted": false,
+    "runtime_identity_probe_used": false
+  },
+  "reports": {
+    "post_fix_round": "post-fix/",
+    "post_fix_repeat2": "post-fix-repeat2/",
+    "post_fix_repeat3": "post-fix-repeat3/"
+  },
+  "excluded_attempt": "One post-fix repeat attempt with a mistyped CTPC review-seed path was interrupted before completion; it is excluded from results. The correct two replay rounds are recorded separately.",
+  "saved_evidence_manifest_sha256": "ccdeb4e4c1cfa228df4196a6e6c7f3d3f766dfc2ee4edbaf90262c6228ecc4b8",
+  "stable_replay_rounds": 3,
+  "stable_case_replays": 9
+}

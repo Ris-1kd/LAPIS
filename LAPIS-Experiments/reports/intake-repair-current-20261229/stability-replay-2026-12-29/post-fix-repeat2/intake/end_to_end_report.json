@@ -1,0 +1,3050 @@
+{
+  "schema_version": "lapis.blind_inference.v1",
+  "case_key": "25e8eb2593a16613",
+  "inference_case": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/inputs/case.inference.json",
+  "out_dir": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake",
+  "tool_dir": "/home/unszzz/q/LAPIS-12.28/LAPIS-Tool",
+  "uast_sdk_path": "/home/unszzz/q/LAPIS-12.28/LAPIS-Tool/deps/uast4py/uast4py",
+  "stages": [
+    {
+      "name": "baseline_rerun",
+      "status": "not_reported",
+      "result": "no_finding"
+    },
+    {
+      "name": "initial_diagnosis",
+      "gate_status": "candidate_fn",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "defer"
+    },
+    {
+      "name": "prepared_ccec_routing",
+      "status": "admitted",
+      "reason": "explicitly supplied previously reviewed CCEC contract",
+      "contract": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ccec/contract.json"
+    },
+    {
+      "name": "ccec_generation",
+      "mode": "hard",
+      "candidate_count": 6,
+      "validation_status": "accepted"
+    },
+    {
+      "name": "ccec_review_seed_reuse",
+      "status": "reused_frozen_source_review",
+      "review": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ccec/review.json",
+      "evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ccec/review_evidence.json"
+    },
+    {
+      "name": "ccec_llm_b_review",
+      "status": "accepted"
+    },
+    {
+      "name": "post_ccec_rerun",
+      "status": "not_reported",
+      "result": "no_finding"
+    },
+    {
+      "name": "ccec_feedback_chain",
+      "attempts_generated": 1,
+      "attempts_executed": 1,
+      "success": false,
+      "pass_at": null,
+      "termination_reason": "prepared_contract_executed"
+    },
+    {
+      "name": "post_ccec_rediagnosis",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc"
+    },
+    {
+      "name": "ctpc_gate",
+      "status": "admitted",
+      "reason": "ccec_materialized_and_yasa_reached_configured_sink"
+    },
+    {
+      "name": "prepared_ctpc_replay_admission",
+      "status": "admitted",
+      "reason": "explicit_replay_after_reliable_consumed_ccec",
+      "review_required": true
+    },
+    {
+      "name": "ctpc_review_seed_reuse",
+      "status": "reused_frozen_source_review",
+      "review": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ctpc/review.json",
+      "evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ctpc/review_evidence.json"
+    },
+    {
+      "name": "ctpc_llm_b_review",
+      "status": "accepted"
+    },
+    {
+      "name": "prepared_ctpc_routing",
+      "status": "admitted",
+      "reason": "explicitly supplied CTPC seed; normalized and independently reviewed before rerun",
+      "contract": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ctpc/contract.json",
+      "review_status": "accepted",
+      "schema_version": "ctpc.v2",
+      "propagation_edges": 18
+    },
+    {
+      "name": "ctpc_rerun",
+      "ctpc_file": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/ctpc/ctpc.prepared.json",
+      "status": "reported",
+      "result": "finding"
+    },
+    {
+      "name": "ctpc_attempt",
+      "attempt": 2,
+      "status": "skipped_frozen_review_replay",
+      "reason": "frozen replay never regenerates a CTPC contract with an LLM"
+    }
+  ],
+  "artifacts": {
+    "baseline_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/runs/baseline_full_cve_report.json",
+    "inference_evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/evidence/evidence_pack.json",
+    "ccec_synthesis_prompt": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/ccec/synthesis_prompt.txt",
+    "ccec_llm_b_review": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/ccec/llm_b_review.json",
+    "ccec_review_evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/evidence/evidence_pack.json",
+    "ccec_candidates": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/ccec/candidate_edges.prepared.json",
+    "ccec_validation": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/ccec/validation_report.json",
+    "post_ccec_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/runs/post-ccec_full_cve_report.json",
+    "ccec_feedback_chain": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/ccec/feedback_chain.json",
+    "post_ccec_diagnosis": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/evidence/post_ccec_gap_diagnosis.json",
+    "ctpc_review_evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/evidence/post_ccec_evidence_pack.json",
+    "ctpc_llm_b_review": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/ctpc/llm_b_review.json",
+    "ctpc_file": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/ctpc/ctpc.prepared.json",
+    "closure_validation": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/trace_validation.json",
+    "final_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/runs/post-ccec-ctpc_full_cve_report.json"
+  },
+  "inference_result": {
+    "predicted_gap_type": "connectivity_gap",
+    "selected_repair_order": [],
+    "attempted_repair_order": [
+      "ccec",
+      "ctpc"
+    ],
+    "executed_repair_order": [
+      "ccec",
+      "ctpc"
+    ],
+    "final_diagnosis": "propagation_gap",
+    "diagnostic_actions": [
+      {
+        "kind": "verify_callsite_provenance",
+        "automatic_edge_allowed": false,
+        "count": 1
+      },
+      {
+        "kind": "verify_decorator_or_callback_semantics",
+        "automatic_edge_allowed": false,
+        "definitions": [
+          {
+            "file": "intake/catalog/base.py",
+            "line": 131,
+            "function": "intake.catalog.base.Catalog.from_dict",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/base.py",
+            "line": 152,
+            "function": "intake.catalog.base.Catalog.kwargs",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/base.py",
+            "line": 194,
+            "function": "intake.catalog.base.Catalog.version",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/base.py",
+            "line": 199,
+            "function": "intake.catalog.base.Catalog.search",
+            "decorators": [
+              "reload_on_change"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/base.py",
+            "line": 257,
+            "function": "intake.catalog.base.Catalog.walk",
+            "decorators": [
+              "reload_on_change"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/base.py",
+            "line": 384,
+            "function": "intake.catalog.base.Catalog._get_entries",
+            "decorators": [
+              "reload_on_change"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/base.py",
+            "line": 515,
+            "function": "intake.catalog.base.Catalog.gui",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/entry.py",
+            "line": 66,
+            "function": "intake.catalog.entry.CatalogEntry.container",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/entry.py",
+            "line": 70,
+            "function": "intake.catalog.entry.CatalogEntry.container",
+            "decorators": [
+              "container.setter"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/entry.py",
+            "line": 76,
+            "function": "intake.catalog.entry.CatalogEntry.plots",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/entry.py",
+            "line": 123,
+            "function": "intake.catalog.entry.CatalogEntry.gui",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/local.py",
+            "line": 231,
+            "function": "intake.catalog.local.LocalCatalogEntry.name",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/local.py",
+            "line": 345,
+            "function": "intake.catalog.local.CatalogParser.ok",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/local.py",
+            "line": 349,
+            "function": "intake.catalog.local.CatalogParser.data",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/local.py",
+            "line": 353,
+            "function": "intake.catalog.local.CatalogParser.errors",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/local.py",
+            "line": 357,
+            "function": "intake.catalog.local.CatalogParser.warnings",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/local.py",
+            "line": 758,
+            "function": "intake.catalog.local.YAMLFileCatalog.name_from_path",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/local.py",
+            "line": 899,
+            "function": "intake.catalog.local.EntrypointEntry.name",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/conftest.py",
+            "line": 9,
+            "function": "intake.catalog.tests.conftest.catalog1",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_gui.py",
+            "line": 23,
+            "function": "intake.catalog.tests.test_gui.test_cat_no_panel_does_not_raise_errors",
+            "decorators": [
+              "pytest.mark.skipif(panel_importable(), reason=\"panel is importable, so skip\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_gui.py",
+            "line": 28,
+            "function": "intake.catalog.tests.test_gui.test_cat_no_panel_display_gui",
+            "decorators": [
+              "pytest.mark.skipif(panel_importable(), reason=\"panel is importable, so skip\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_gui.py",
+            "line": 39,
+            "function": "intake.catalog.tests.test_gui.test_entry_no_panel_does_not_raise_errors",
+            "decorators": [
+              "pytest.mark.skipif(panel_importable(), reason=\"panel is importable, so skip\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_gui.py",
+            "line": 44,
+            "function": "intake.catalog.tests.test_gui.test_entry_no_panel_display_gui",
+            "decorators": [
+              "pytest.mark.skipif(panel_importable(), reason=\"panel is importable, so skip\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_local.py",
+            "line": 170,
+            "function": "intake.catalog.tests.test_local.test_user_parameter_default_value",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"dtype,expected\",\n    [\n        (\"bool\", False),\n        (\"datetime\", pandas.Timestamp(1970, 1, 1, 0, 0, 0)),\n        (\"float\", 0.0),\n        (\"int\", 0),\n        (\"list\", []),\n        (\"str\", \"\"),\n        (\"unicode\", \"\"),\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_local.py",
+            "line": 200,
+            "function": "intake.catalog.tests.test_local.test_user_parameter_coerce_value",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"dtype,given,expected\",\n    [\n        (\"bool\", \"true\", True),\n        (\"bool\", 0, False),\n        (\n            \"datetime\",\n            datetime.datetime(2018, 1, 1, 0, 34, 0),\n            pandas.Timestamp(2018, 1, 1, 0, 34, 0),\n        ),\n        (\"datetime\", \"2018-01-01 12:34AM\", pandas.Timestamp(2018, 1, 1, 0, 34, 0)),\n        (\"datetime\", 1234567890000000000, pandas.Timestamp(2009, 2, 13, 23, 31, 30)),\n        (\"float\", \"3.14\", 3.14),\n        (\"int\", \"1\", 1),\n        (\"list\", (3, 4), [3, 4]),\n        (\"str\", 1, \"1\"),\n        (\"unicode\", \"foo\", \"foo\"),\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_local.py",
+            "line": 206,
+            "function": "intake.catalog.tests.test_local.test_user_parameter_coerce_special_datetime",
+            "decorators": [
+              "pytest.mark.parametrize(\"given\", [\"now\", \"today\"])"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_local.py",
+            "line": 219,
+            "function": "intake.catalog.tests.test_local.test_user_parameter_coerce_min",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"dtype,given,expected\",\n    [\n        (\"float\", \"100.0\", 100.0),\n        (\"int\", \"20\", 20),\n        (\"int\", 20.0, 20),\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_local.py",
+            "line": 232,
+            "function": "intake.catalog.tests.test_local.test_user_parameter_coerce_max",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"dtype,given,expected\",\n    [\n        (\"float\", \"100.0\", 100.0),\n        (\"int\", \"20\", 20),\n        (\"int\", 20.0, 20),\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_local.py",
+            "line": 244,
+            "function": "intake.catalog.tests.test_local.test_user_parameter_coerce_allowed",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"dtype,given,expected\",\n    [\n        (\"float\", [50, \"100.0\", 150.0], [50.0, 100.0, 150.0]),\n        (\"int\", [1, \"2\", 3.0], [1, 2, 3]),\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_local.py",
+            "line": 336,
+            "function": "intake.catalog.tests.test_local.test_parser_validation_error",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"filename\",\n    [\n        \"catalog_non_dict\",\n        \"data_source_missing\",\n        \"data_source_name_non_string\",\n        \"data_source_non_dict\",\n        \"data_source_value_non_dict\",\n        \"params_missing_required\",\n        \"params_name_non_string\",\n        \"params_non_dict\",\n        \"params_value_bad_choice\",\n        \"params_value_bad_type\",\n        \"params_value_non_dict\",\n        \"plugins_non_dict\",\n        \"plugins_source_missing\",\n        \"plugins_source_missing_key\",\n        \"plugins_source_non_dict\",\n        \"plugins_source_non_list\",\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_local.py",
+            "line": 348,
+            "function": "intake.catalog.tests.test_local.test_parser_obsolete_error",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"filename\",\n    [\n        \"obsolete_data_source_list\",\n        \"obsolete_params_list\",\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_local.py",
+            "line": 432,
+            "function": "intake.catalog.tests.test_local.temp_catalog_file",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_reload_integration.py",
+            "line": 35,
+            "function": "intake.catalog.tests.test_reload_integration.intake_server_with_config",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_utils.py",
+            "line": 44,
+            "function": "intake.catalog.tests.test_utils.test_coerce_datetime",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"test_input,expected\",\n    [\n        (None, pd.Timestamp(\"1970-01-01 00:00:00\")),\n        (1, pd.Timestamp(\"1970-01-01 00:00:00.000000001\")),\n        (\"1988-02-24T13:37+0100\", pd.Timestamp(\"1988-02-24 13:37+0100\")),\n        (\n            {\"__datetime__\": True, \"as_str\": \"1988-02-24T13:37+0100\"},\n            pd.Timestamp(\"1988-02-24T13:37+0100\"),\n        ),\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_utils.py",
+            "line": 71,
+            "function": "intake.catalog.tests.test_utils.test_coerce",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"value,dtype,expected\",\n    [\n        (1, \"int\", 1),\n        (\"1\", \"int\", 1),\n        (1, \"str\", \"1\"),\n        ((), \"list\", []),\n        ((1,), \"list\", [1]),\n        ((1,), \"list[str]\", [\"1\"]),\n        (\"{'a': 1}\", \"dict\", {\"a\": 1}),\n        (\"{'a': '1'}\", \"dict\", {\"a\": \"1\"}),\n        (\"[1, 2]\", \"list\", [1, 2]),\n        (\"['1', '2']\", \"list\", [\"1\", \"2\"]),\n        (\"[{'a': '1'}]\", \"list\", [{\"a\": \"1\"}]),\n        (\"{'a': [1, 2]}\", \"dict\", {\"a\": [1, 2]}),\n        (\"{'a': ['1', '2']}\", \"dict\", {\"a\": [\"1\", \"2\"]}),\n        (\"1988-02-24T13:37+0100\", \"datetime\", pd.Timestamp(\"1988-02-24 13:37+0100\")),\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_zarr.py",
+            "line": 17,
+            "function": "intake.catalog.tests.test_zarr.temp_zarr",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/tests/test_zarr.py",
+            "line": 71,
+            "function": "intake.catalog.tests.test_zarr.test_zarr_catalog",
+            "decorators": [
+              "pytest.mark.parametrize(\"consolidated\", [False, True])"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/catalog/utils.py",
+            "line": 41,
+            "function": "intake.catalog.utils.reload_on_change.wrapper",
+            "decorators": [
+              "functools.wraps(f)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/config.py",
+            "line": 87,
+            "function": "intake.config.Config._unset",
+            "decorators": [
+              "contextlib.contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/conftest.py",
+            "line": 37,
+            "function": "intake.conftest.tmp_config_path",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/conftest.py",
+            "line": 55,
+            "function": "intake.conftest.env",
+            "decorators": [
+              "pytest.fixture(scope=\"function\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/conftest.py",
+            "line": 65,
+            "function": "intake.conftest.inherit_params_cat",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/conftest.py",
+            "line": 73,
+            "function": "intake.conftest.inherit_params_multiple_cats",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/conftest.py",
+            "line": 82,
+            "function": "intake.conftest.inherit_params_subcat",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 75,
+            "function": "intake.interface.base.Base.panel",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 81,
+            "function": "intake.interface.base.Base.panel",
+            "decorators": [
+              "panel.setter"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 106,
+            "function": "intake.interface.base.Base.visible",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 111,
+            "function": "intake.interface.base.Base.visible",
+            "decorators": [
+              "visible.setter"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 145,
+            "function": "intake.interface.base.Base.from_state",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 171,
+            "function": "intake.interface.base.BaseSelector.labels",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 176,
+            "function": "intake.interface.base.BaseSelector.items",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 181,
+            "function": "intake.interface.base.BaseSelector.items",
+            "decorators": [
+              "items.setter"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 195,
+            "function": "intake.interface.base.BaseSelector.options",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 200,
+            "function": "intake.interface.base.BaseSelector.options",
+            "decorators": [
+              "options.setter"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 234,
+            "function": "intake.interface.base.BaseSelector.selected",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 244,
+            "function": "intake.interface.base.BaseSelector.selected",
+            "decorators": [
+              "selected.setter"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 281,
+            "function": "intake.interface.base.BaseView.source",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/base.py",
+            "line": 285,
+            "function": "intake.interface.base.BaseView.source",
+            "decorators": [
+              "source.setter"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/catalog/add.py",
+            "line": 100,
+            "function": "intake.interface.catalog.add.FileSelector.path",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/catalog/add.py",
+            "line": 104,
+            "function": "intake.interface.catalog.add.FileSelector.url",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/catalog/add.py",
+            "line": 190,
+            "function": "intake.interface.catalog.add.URLSelector.url",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/catalog/add.py",
+            "line": 253,
+            "function": "intake.interface.catalog.add.CatAdder.cat_url",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/catalog/add.py",
+            "line": 263,
+            "function": "intake.interface.catalog.add.CatAdder.cat",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/gui.py",
+            "line": 198,
+            "function": "intake.interface.gui.GUI.cats",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/gui.py",
+            "line": 203,
+            "function": "intake.interface.gui.GUI.sources",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/gui.py",
+            "line": 208,
+            "function": "intake.interface.gui.GUI.source_instance",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/source/defined_plots.py",
+            "line": 128,
+            "function": "intake.interface.source.defined_plots.Plots.source",
+            "decorators": [
+              "BaseView.source.setter"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/source/defined_plots.py",
+            "line": 146,
+            "function": "intake.interface.source.defined_plots.Plots.has_plots",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/source/defined_plots.py",
+            "line": 151,
+            "function": "intake.interface.source.defined_plots.Plots.options",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/source/defined_plots.py",
+            "line": 156,
+            "function": "intake.interface.source.defined_plots.Plots.selected",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/interface/source/defined_plots.py",
+            "line": 161,
+            "function": "intake.interface.source.defined_plots.Plots.selected",
+            "decorators": [
+              "selected.setter"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/catalogs.py",
+            "line": 185,
+            "function": "intake.readers.catalogs.StacCatalogReader._get_reader",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/convert.py",
+            "line": 785,
+            "function": "intake.readers.convert.path",
+            "decorators": [
+              "lru_cache()"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/convert.py",
+            "line": 341,
+            "function": "intake.readers.convert.GeoDataFrameToSTACCatalog._un_arr",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/convert.py",
+            "line": 564,
+            "function": "intake.readers.convert.Pipeline.steps",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/datatypes.py",
+            "line": 39,
+            "function": "intake.readers.datatypes.BaseData._filepattern",
+            "decorators": [
+              "classmethod",
+              "cache"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/datatypes.py",
+            "line": 44,
+            "function": "intake.readers.datatypes.BaseData._mimetypes",
+            "decorators": [
+              "classmethod",
+              "cache"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/datatypes.py",
+            "line": 48,
+            "function": "intake.readers.datatypes.BaseData.possible_readers",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/datatypes.py",
+            "line": 55,
+            "function": "intake.readers.datatypes.BaseData.possible_outputs",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/entry.py",
+            "line": 197,
+            "function": "intake.readers.entry.ReaderDescription.from_dict",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/entry.py",
+            "line": 423,
+            "function": "intake.readers.entry.Catalog.from_yaml_file",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/entry.py",
+            "line": 440,
+            "function": "intake.readers.entry.Catalog.from_entries",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/entry.py",
+            "line": 448,
+            "function": "intake.readers.entry.Catalog.from_dict",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/entry.py",
+            "line": 663,
+            "function": "intake.readers.entry.Catalog.name",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/mixins.py",
+            "line": 55,
+            "function": "intake.readers.mixins.PipelineMixin._namespaces",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/mixins.py",
+            "line": 61,
+            "function": "intake.readers.mixins.PipelineMixin.output_doc",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/mixins.py",
+            "line": 82,
+            "function": "intake.readers.mixins.PipelineMixin.transform",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/namespaces.py",
+            "line": 27,
+            "function": "intake.readers.namespaces.Namespace._funcs",
+            "decorators": [
+              "classmethod",
+              "cache"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/readers.py",
+            "line": 85,
+            "function": "intake.readers.readers.BaseReader.doc",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/readers.py",
+            "line": 104,
+            "function": "intake.readers.readers.BaseReader._func",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/readers.py",
+            "line": 143,
+            "function": "intake.readers.readers.BaseReader.data",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/readers.py",
+            "line": 399,
+            "function": "intake.readers.readers.DuckDB._duck",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/readers.py",
+            "line": 599,
+            "function": "intake.readers.readers.LlamaServerReader._find_executable",
+            "decorators": [
+              "classmethod",
+              "lru_cache()"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/readers.py",
+            "line": 610,
+            "function": "intake.readers.readers.LlamaServerReader.check_imports",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/readers.py",
+            "line": 933,
+            "function": "intake.readers.readers.HandleToUrlReader._extract",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/search.py",
+            "line": 115,
+            "function": "intake.readers.search.EnvironmentSatisfied._is_consistent",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/cats/test_sql.py",
+            "line": 13,
+            "function": "intake.readers.tests.cats.test_sql.postgres_with_data",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/cats/test_sql.py",
+            "line": 25,
+            "function": "intake.readers.tests.cats.test_sql.test_pg_pandas",
+            "decorators": [
+              "pytest.mark.skipif(os.name == \"nt\", reason=\"`postgresql` does not work on Windows\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/cats/test_sql.py",
+            "line": 41,
+            "function": "intake.readers.tests.cats.test_sql.test_pg_duck_with_pandas_input",
+            "decorators": [
+              "pytest.mark.skipif(os.name == \"nt\", reason=\"`postgresql` does not work on Windows\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/cats/test_sql.py",
+            "line": 54,
+            "function": "intake.readers.tests.cats.test_sql.sqlite_with_data",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/cats/test_tiled.py",
+            "line": 13,
+            "function": "intake.readers.tests.cats.test_tiled.tiled_server",
+            "decorators": [
+              "pytest.fixture()"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/test_consistency.py",
+            "line": 10,
+            "function": "intake.readers.tests.test_consistency.test_readers",
+            "decorators": [
+              "pytest.mark.parametrize(\"cls\", subclasses(intake.BaseReader))"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/test_consistency.py",
+            "line": 26,
+            "function": "intake.readers.tests.test_consistency.test_data",
+            "decorators": [
+              "pytest.mark.parametrize(\"cls\", subclasses(intake.BaseData))"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/test_consistency.py",
+            "line": 35,
+            "function": "intake.readers.tests.test_consistency.test_filereaders",
+            "decorators": [
+              "pytest.mark.parametrize(\"cls\", subclasses(FileReader))"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/test_consistency.py",
+            "line": 40,
+            "function": "intake.readers.tests.test_consistency.test_converters",
+            "decorators": [
+              "pytest.mark.parametrize(\"cls\", subclasses(BaseConverter))"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/test_reader.py",
+            "line": 28,
+            "function": "intake.readers.tests.test_reader.xarray_dataset",
+            "decorators": [
+              "pytest.fixture()"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/test_reader.py",
+            "line": 109,
+            "function": "intake.readers.tests.test_reader.icechunk_xr_repo",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/test_workflows.py",
+            "line": 14,
+            "function": "intake.readers.tests.test_workflows.dataframe_file",
+            "decorators": [
+              "pytest.fixture()"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/tests/test_workflows.py",
+            "line": 21,
+            "function": "intake.readers.tests.test_workflows.df",
+            "decorators": [
+              "pytest.fixture()"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/user_parameters.py",
+            "line": 199,
+            "function": "intake.readers.user_parameters.env",
+            "decorators": [
+              "register_template(r\"env\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/user_parameters.py",
+            "line": 205,
+            "function": "intake.readers.user_parameters.data",
+            "decorators": [
+              "register_template(r\"data\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/user_parameters.py",
+            "line": 230,
+            "function": "intake.readers.user_parameters.imp",
+            "decorators": [
+              "register_template(r\"import\")",
+              "register_template(r\"func\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/user_parameters.py",
+            "line": 243,
+            "function": "intake.readers.user_parameters.unpickle",
+            "decorators": [
+              "register_template(r\"pickle64\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/user_parameters.py",
+            "line": 88,
+            "function": "intake.readers.user_parameters.SimpleUserParameter._dtype",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/utils.py",
+            "line": 213,
+            "function": "intake.readers.utils.check_imports",
+            "decorators": [
+              "cache"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/utils.py",
+            "line": 423,
+            "function": "intake.readers.utils.camel_to_snake",
+            "decorators": [
+              "cache"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/utils.py",
+            "line": 430,
+            "function": "intake.readers.utils.snake_to_camel",
+            "decorators": [
+              "cache"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/utils.py",
+            "line": 231,
+            "function": "intake.readers.utils.Completable.check_imports",
+            "decorators": [
+              "classmethod",
+              "cache"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/utils.py",
+            "line": 235,
+            "function": "intake.readers.utils.Completable.tab_completion_fixer",
+            "decorators": [
+              "staticmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/utils.py",
+            "line": 275,
+            "function": "intake.readers.utils.Tokenizable.token",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/readers/utils.py",
+            "line": 310,
+            "function": "intake.readers.utils.Tokenizable.from_dict",
+            "decorators": [
+              "classmethod"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/base.py",
+            "line": 140,
+            "function": "intake.source.base.DataSourceBase.is_persisted",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/base.py",
+            "line": 145,
+            "function": "intake.source.base.DataSourceBase.has_been_persisted",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/base.py",
+            "line": 206,
+            "function": "intake.source.base.DataSourceBase.entry",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/discovery.py",
+            "line": 43,
+            "function": "intake.source.discovery.DriverSouces.package_scan",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/discovery.py",
+            "line": 47,
+            "function": "intake.source.discovery.DriverSouces.package_scan",
+            "decorators": [
+              "package_scan.setter"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/discovery.py",
+            "line": 73,
+            "function": "intake.source.discovery.DriverSouces.scanned",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/jsonfiles.py",
+            "line": 150,
+            "function": "intake.source.jsonfiles.JSONLinesFileSource._open",
+            "decorators": [
+              "contextlib.contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_base.py",
+            "line": 103,
+            "function": "intake.source.tests.test_base.source_dataframe",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_base.py",
+            "line": 249,
+            "function": "intake.source.tests.test_base.source_python",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_base.py",
+            "line": 333,
+            "function": "intake.source.tests.test_base.test_import_name",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"data\",\n    [\n        (\"intake.source.import_name\", intake.source.import_name),\n        (\"intake.source:import_name\", intake.source.import_name),\n        (\"intake.source.DataSource\", intake.source.DataSource),\n        (\"intake.source:DataSource\", intake.source.DataSource),\n        (\"intake.source:base.DataSource\", intake.source.DataSource),\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_csv.py",
+            "line": 22,
+            "function": "intake.source.tests.test_csv.data_filenames",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_csv.py",
+            "line": 34,
+            "function": "intake.source.tests.test_csv.sample1_datasource",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_csv.py",
+            "line": 39,
+            "function": "intake.source.tests.test_csv.sample2_datasource",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_csv.py",
+            "line": 44,
+            "function": "intake.source.tests.test_csv.sample_pattern_datasource",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_csv.py",
+            "line": 49,
+            "function": "intake.source.tests.test_csv.sample_list_datasource",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_csv.py",
+            "line": 54,
+            "function": "intake.source.tests.test_csv.sample_list_datasource_with_glob",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_csv.py",
+            "line": 59,
+            "function": "intake.source.tests.test_csv.sample_list_datasource_with_path_as_pattern_str",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_csv.py",
+            "line": 67,
+            "function": "intake.source.tests.test_csv.sample_pattern_datasource_with_cache",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_csv.py",
+            "line": 81,
+            "function": "intake.source.tests.test_csv.footer_csv_dir",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_csv.py",
+            "line": 86,
+            "function": "intake.source.tests.test_csv.sample_datasource_with_skipfooter",
+            "decorators": [
+              "pytest.fixture(params=[(\"sample_fewfooters.csv\", 2), (\"sample_manyfooters.csv\", 5)])"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_derived.py",
+            "line": 14,
+            "function": "intake.source.tests.test_derived.pipe_cat",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_discovery.py",
+            "line": 21,
+            "function": "intake.source.tests.test_discovery.extra_pythonpath",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_json.py",
+            "line": 23,
+            "function": "intake.source.tests.test_json.json_file",
+            "decorators": [
+              "pytest.fixture(params=[None, \"gzip\", \"bz2\"])"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_json.py",
+            "line": 33,
+            "function": "intake.source.tests.test_json.jsonl_file",
+            "decorators": [
+              "pytest.fixture(params=[None, \"gzip\", \"bz2\"])"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_npy.py",
+            "line": 22,
+            "function": "intake.source.tests.test_npy.test_one_file",
+            "decorators": [
+              "pytest.mark.parametrize(\"shape\", [(1,), (1, 1), (10,), (5, 2), (3, 3, 3)])"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_npy.py",
+            "line": 41,
+            "function": "intake.source.tests.test_npy.test_multi_file",
+            "decorators": [
+              "pytest.mark.parametrize(\"shape\", [(1,), (1, 1), (10,), (5, 2), (3, 3, 3)])"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_text.py",
+            "line": 34,
+            "function": "intake.source.tests.test_text.test_complex_text",
+            "decorators": [
+              "pytest.mark.parametrize(\"comp\", [None, \"gzip\", \"bz2\"])"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_text.py",
+            "line": 67,
+            "function": "intake.source.tests.test_text.test_complex_bytes",
+            "decorators": [
+              "pytest.mark.parametrize(\"comp\", [None, \"gzip\", \"bz2\"])",
+              "pytest.mark.parametrize(\n    \"pars\",\n    [\n        [\"msgpack.pack\", \"msgpack.unpack\", False],\n        [\"msgpack.packb\", \"msgpack.unpackb\", True],\n        [\"pickle.dump\", \"pickle.load\", False],\n        [\"pickle.dumps\", \"pickle.loads\", True],\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/source/tests/test_tiled.py",
+            "line": 15,
+            "function": "intake.source.tests.test_tiled.server",
+            "decorators": [
+              "pytest.fixture()"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/tests/test_config.py",
+            "line": 18,
+            "function": "intake.tests.test_config.test_load_conf",
+            "decorators": [
+              "pytest.mark.parametrize(\"conf\", [{}, {\"port\": 5000}, {\"other\": True}])"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/tests/test_config.py",
+            "line": 32,
+            "function": "intake.tests.test_config.test_pathdirs",
+            "decorators": [
+              "pytest.mark.skipif(os.name == \"nt\", reason=\"Paths are different on win\")"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/tests/test_config.py",
+            "line": 51,
+            "function": "intake.tests.test_config.test_load_env",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"conf\",\n    [\n        {\"environment_conf_parse\": \"error\"},\n        {\"environment_conf_parse\": \"warn\"},\n        {\"environment_conf_parse\": \"ignore\"},\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/tests/test_top_level.py",
+            "line": 24,
+            "function": "intake.tests.test_top_level.user_catalog",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/tests/test_top_level.py",
+            "line": 35,
+            "function": "intake.tests.test_top_level.tmp_path_catalog",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/tests/test_top_level.py",
+            "line": 142,
+            "function": "intake.tests.test_top_level.tmp_path_catalog_nested",
+            "decorators": [
+              "pytest.fixture"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/tests/test_utils.py",
+            "line": 38,
+            "function": "intake.tests.test_utils.test_noops",
+            "decorators": [
+              "pytest.mark.parametrize(\n    \"path\",\n    [\n        \"~/fake.file\",\n        \"https://example.com\",\n    ],\n)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/util_tests.py",
+            "line": 16,
+            "function": "intake.util_tests.tempdir",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/util_tests.py",
+            "line": 26,
+            "function": "intake.util_tests.temp_conf",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/utils.py",
+            "line": 79,
+            "function": "intake.utils.no_duplicate_yaml",
+            "decorators": [
+              "contextmanager"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "intake/utils.py",
+            "line": 121,
+            "function": "intake.utils.DictSerialiseMixin.classname",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          }
+        ]
+      }
+    ],
+    "call_boundary_summary": {
+      "available": true,
+      "counts": {
+        "ambiguous_graph_location": 11,
+        "symbolic_target": 70,
+        "graph_target_observed": 14,
+        "enclosing_definition_absent": 95,
+        "missing_graph_edge": 37
+      },
+      "graph_location_anomalies": 1,
+      "local_ccec_review_count": 0,
+      "proves_taint_propagation": false
+    },
+    "effective_gap_type": "mixed_case",
+    "raw_final_result": "finding",
+    "final_result": "finding",
+    "closure_accepted": true,
+    "closure_failures": [],
+    "deferred_ccec_probe_admitted": false,
+    "runtime_path_proven_after_ccec": true,
+    "attempt_count": 2,
+    "pass_at": 2,
+    "confidence": "low",
+    "alternative": "propagation_gap",
+    "classification_reason": "Sink was not observed. Endpoint configuration remains a possible cause.",
+    "next_step": "defer"
+  },
+  "oracle_accessed": false,
+  "closure_validation": {
+    "accepted": true,
+    "checks": {
+      "oracle_accessed_false": true,
+      "analysis_process_completed": true,
+      "final_finding": true,
+      "ccec_materialized_when_required": true,
+      "ccec_application_reliable_when_required": true,
+      "ctpc_forced_when_required": true,
+      "ccec_llm_b_review_when_required": true,
+      "ctpc_llm_b_review_when_required": true,
+      "ctpc_path_proven_by_static_or_runtime_when_required": true,
+      "trace_validation_accepted": true
+    },
+    "failures": [],
+    "raw_result": "finding",
+    "ccec_required": true,
+    "ctpc_required": true,
+    "static_dataflow_graph_coverage": {
+      "available": true,
+      "path_found": true,
+      "covered": true,
+      "missing": [],
+      "source_node": "intake/catalog/base.py::Catalog.__getitem__::source:self",
+      "sink_node": "intake/catalog/utils.py::expand_defaults::sink:subprocess.check_output",
+      "path_edge_count": 18
+    },
+    "ccec_checkerMatched": 0,
+    "ctpc_path_proof_basis": "static_dataflow_graph",
+    "ccec_materializedMatched": 6,
+    "ccec_verifiedMaterializedEdgeCount": 6,
+    "ctpc_forcedFindings": 4,
+    "runtime_path_probe": null,
+    "trace_validation": {
+      "schema_version": "lapis.finding_trace_validation.v2",
+      "finding_count": 1,
+      "accepted_finding_count": 1,
+      "rejected_finding_count": 0,
+      "accepted": true,
+      "expected_source": {
+        "file": "intake/catalog/base.py",
+        "line": 462,
+        "symbol": "self",
+        "expr": "def __getitem__(self, key):"
+      },
+      "expected_sink": {
+        "file": "intake/catalog/utils.py",
+        "line": 168,
+        "callee": "subprocess.check_output",
+        "argument": "cmd",
+        "expr": "default = subprocess.check_output(cmd).rstrip().decode(\"utf8\")"
+      },
+      "findings": [
+        {
+          "run_index": 0,
+          "index": 0,
+          "location_count": 16,
+          "all_locations_valid": true,
+          "source_endpoint_present": true,
+          "sink_endpoint_present": true,
+          "expected_source_present": true,
+          "source_at_trace_origin": true,
+          "expected_sink_present": true,
+          "accepted": true,
+          "thread_flows": [
+            {
+              "code_flow_index": 0,
+              "thread_flow_index": 0,
+              "location_count": 16,
+              "locations": [
+                {
+                  "uri": "file:///intake/catalog/base.py",
+                  "line": 470,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC source-origin fact cmd reached the validated sink argument",
+                  "source_label": true,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/entry.py",
+                  "line": 60,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC entry_get_receiver_alias: The entry receiver carrying _user_parameters is passed into get.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/utils.py",
+                  "line": 157,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC default_to_regex_match_result: The default value is matched and the resulting match object is assigned to r.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/utils.py",
+                  "line": 167,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC r_to_cmd: The matched group is split into the command argument cmd.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/utils.py",
+                  "line": 233,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC spec_pars_to_par: Each spec_pars element is bound to par in merge_pars.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/utils.py",
+                  "line": 234,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC par_default_to_val: The default value is selected into val when the user input key is absent.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/utils.py",
+                  "line": 237,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC val_to_expand_defaults_default: The source-derived val is passed as argument 0 to expand_defaults and binds to default.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/local.py",
+                  "line": 273,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC create_open_args_to_merge_pars_spec_pars: The _user_parameters iterable is passed as the spec_pars argument to merge_pars.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/local.py",
+                  "line": 312,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC create_open_args_receiver_alias: The receiver carrying _user_parameters is bound into _create_open_args.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/base.py",
+                  "line": 353,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC up_to_ups_element: The selected value becomes an element of the ups list.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/base.py",
+                  "line": 354,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC ups_to_entry_user_parameters: The ups elements are concatenated into the entry's _user_parameters list.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/base.py",
+                  "line": 355,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC entry_user_parameters_to_entry_receiver: Calling entry binds the entry object as the receiver carrying _user_parameters.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/base.py",
+                  "line": 462,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC static-source-anchor-462-self: Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/base.py",
+                  "line": 472,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC source_receiver_to_get_entry: The source-reached receiver binds to the resolved _get_entry receiver parameter.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/utils.py",
+                  "line": 168,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC cmd_to_subprocess_check_output: The source-derived command reaches the configured subprocess.check_output sink argument.",
+                  "source_label": false,
+                  "sink_label": true,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///intake/catalog/utils.py",
+                  "line": 168,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "subprocess.check_output",
+                  "source_label": false,
+                  "sink_label": true,
+                  "contract_evidence": false,
+                  "trace_gap": false
+                }
+              ],
+              "all_locations_valid": true,
+              "source_endpoint_present": true,
+              "sink_endpoint_present": true,
+              "source_at_trace_origin": true,
+              "expected_source_present": true,
+              "expected_sink_present": true,
+              "structurally_valid": true,
+              "requires_propagation_review": false,
+              "strict_actual_trace_accepted": false,
+              "runtime_path_evidence": {
+                "accepted": true,
+                "checks": {
+                  "runtime_probe_accepted": false,
+                  "runtime_probe_source_assignment_observed": false,
+                  "runtime_probe_source_return_identity_matches": false,
+                  "runtime_probe_source_parameter_binding_observed": false,
+                  "runtime_probe_source_binding_proven": false,
+                  "runtime_probe_endpoints_match_configuration": false,
+                  "runtime_probe_observed_source_identity_at_sink": false,
+                  "runtime_identity_path_proven": false,
+                  "static_dataflow_path_proven": true,
+                  "ctpc_static_path_covered": true,
+                  "path_evidence_sites_present_in_sarif": true,
+                  "static_ccec_bridge_sites_verified": true,
+                  "path_evidence_sites_accounted_for": true,
+                  "configured_source_present_before_sink": true,
+                  "configured_sink_present_in_trace": true,
+                  "ccec_review_accepted": true,
+                  "ccec_application_reliable": true,
+                  "ccec_dispatches_exactly_observed": true,
+                  "ccec_dispatches_join_static_path": true,
+                  "ccec_dispatch_target_reaches_static_sink_path": false,
+                  "ccec_dispatches_join_runtime_path": false,
+                  "ccec_dispatch_sites_present_in_sarif": true,
+                  "ccec_dispatch_target_sink_path_present_in_sarif": false,
+                  "yasa_source_observed_after_ccec": true,
+                  "yasa_sink_observed_after_ccec": true,
+                  "yasa_configured_sink_reached_after_ccec": true,
+                  "ctpc_review_accepted": true,
+                  "ctpc_finding_observed": true,
+                  "static_route_proven": true,
+                  "runtime_route_proven": false,
+                  "route_proof_available": true
+                },
+                "static_path_site_count": 14,
+                "sarif_path_site_count": 14,
+                "reviewed_dispatch_count": 6,
+                "runtime_path_site_count": 0,
+                "proof_kind": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
+              },
+              "acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+              "accepted": true,
+              "failures": []
+            }
+          ],
+          "locations": [
+            {
+              "uri": "file:///intake/catalog/base.py",
+              "line": 470,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC source-origin fact cmd reached the validated sink argument",
+              "source_label": true,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/entry.py",
+              "line": 60,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC entry_get_receiver_alias: The entry receiver carrying _user_parameters is passed into get.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/utils.py",
+              "line": 157,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC default_to_regex_match_result: The default value is matched and the resulting match object is assigned to r.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/utils.py",
+              "line": 167,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC r_to_cmd: The matched group is split into the command argument cmd.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/utils.py",
+              "line": 233,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC spec_pars_to_par: Each spec_pars element is bound to par in merge_pars.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/utils.py",
+              "line": 234,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC par_default_to_val: The default value is selected into val when the user input key is absent.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/utils.py",
+              "line": 237,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC val_to_expand_defaults_default: The source-derived val is passed as argument 0 to expand_defaults and binds to default.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/local.py",
+              "line": 273,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC create_open_args_to_merge_pars_spec_pars: The _user_parameters iterable is passed as the spec_pars argument to merge_pars.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/local.py",
+              "line": 312,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC create_open_args_receiver_alias: The receiver carrying _user_parameters is bound into _create_open_args.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/base.py",
+              "line": 353,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC up_to_ups_element: The selected value becomes an element of the ups list.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/base.py",
+              "line": 354,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC ups_to_entry_user_parameters: The ups elements are concatenated into the entry's _user_parameters list.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/base.py",
+              "line": 355,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC entry_user_parameters_to_entry_receiver: Calling entry binds the entry object as the receiver carrying _user_parameters.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/base.py",
+              "line": 462,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC static-source-anchor-462-self: Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/base.py",
+              "line": 472,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC source_receiver_to_get_entry: The source-reached receiver binds to the resolved _get_entry receiver parameter.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/utils.py",
+              "line": 168,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC cmd_to_subprocess_check_output: The source-derived command reaches the configured subprocess.check_output sink argument.",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///intake/catalog/utils.py",
+              "line": 168,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "subprocess.check_output",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": false,
+              "trace_gap": false
+            }
+          ]
+        }
+      ],
+      "strict_actual_trace_accepted": false,
+      "acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+      "runtime_path_evidence": {
+        "accepted": true,
+        "flows": [
+          {
+            "accepted": true,
+            "checks": {
+              "runtime_probe_accepted": false,
+              "runtime_probe_source_assignment_observed": false,
+              "runtime_probe_source_return_identity_matches": false,
+              "runtime_probe_source_parameter_binding_observed": false,
+              "runtime_probe_source_binding_proven": false,
+              "runtime_probe_endpoints_match_configuration": false,
+              "runtime_probe_observed_source_identity_at_sink": false,
+              "runtime_identity_path_proven": false,
+              "static_dataflow_path_proven": true,
+              "ctpc_static_path_covered": true,
+              "path_evidence_sites_present_in_sarif": true,
+              "static_ccec_bridge_sites_verified": true,
+              "path_evidence_sites_accounted_for": true,
+              "configured_source_present_before_sink": true,
+              "configured_sink_present_in_trace": true,
+              "ccec_review_accepted": true,
+              "ccec_application_reliable": true,
+              "ccec_dispatches_exactly_observed": true,
+              "ccec_dispatches_join_static_path": true,
+              "ccec_dispatch_target_reaches_static_sink_path": false,
+              "ccec_dispatches_join_runtime_path": false,
+              "ccec_dispatch_sites_present_in_sarif": true,
+              "ccec_dispatch_target_sink_path_present_in_sarif": false,
+              "yasa_source_observed_after_ccec": true,
+              "yasa_sink_observed_after_ccec": true,
+              "yasa_configured_sink_reached_after_ccec": true,
+              "ctpc_review_accepted": true,
+              "ctpc_finding_observed": true,
+              "static_route_proven": true,
+              "runtime_route_proven": false,
+              "route_proof_available": true
+            },
+            "static_path_site_count": 14,
+            "sarif_path_site_count": 14,
+            "reviewed_dispatch_count": 6,
+            "runtime_path_site_count": 0,
+            "proof_kind": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
+          }
+        ]
+      },
+      "validation_scope": "configured endpoints and per-thread source locations; contract labels alone do not prove propagation"
+    },
+    "ccec_llm_b_review": {
+      "schema_version": "lapis.independent_contract_review.v1",
+      "kind": "ccec",
+      "status": "accepted",
+      "model": "deepseek-chat",
+      "review_mode": "batch",
+      "reviews": [
+        {
+          "edge_id": "intake-ccec-1",
+          "reviewed_target": {
+            "file": "intake/catalog/base.py",
+            "line": 345,
+            "function": "_get_entry"
+          },
+          "positive_example": {
+            "scenario": "A Catalog instance is indexed with a key present in self._entries, so __getitem__ executes the guarded branch and calls self._get_entry(key).",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A Catalog instance is indexed with a key absent from self._entries, so the guarded branch is skipped and self._get_entry is not called.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/base.py:470-472",
+            "intake/catalog/base.py:345-355",
+            "call_boundary_diagnostics:missing_graph_edge at intake/catalog/base.py:472"
+          ],
+          "verdict": "supported",
+          "reason": "The exact source callsite self._get_entry(key) is present at base.py:472 under the key-in-self guard, and the supplied target definition is Catalog._get_entry at base.py:345. The callgraph diagnostic marks this exact callsite as a missing graph edge, so the local CCEC repair is supported."
+        },
+        {
+          "edge_id": "intake-ccec-2",
+          "reviewed_target": {
+            "file": "intake/catalog/entry.py",
+            "line": 58,
+            "function": "__call__"
+          },
+          "positive_example": {
+            "scenario": "_get_entry resolves a LocalCatalogEntry (a CatalogEntry subclass) and executes return entry(), invoking CatalogEntry.__call__.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "The resolved entry object is not callable or is a different object type, so entry() does not dispatch to CatalogEntry.__call__.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/base.py:346-355",
+            "intake/catalog/entry.py:58-63",
+            "intake/catalog/local.py:138",
+            "call_boundary_diagnostics:symbolic_target at intake/catalog/base.py:355"
+          ],
+          "verdict": "supported",
+          "reason": "The exact callsite entry() is at base.py:355 and the supplied target is CatalogEntry.__call__ at entry.py:58. The parser constructs LocalCatalogEntry, which subclasses CatalogEntry, so the concrete receiver is compatible with the target; the diagnostic records the callsite as a symbolic target rather than a resolved graph edge."
+        },
+        {
+          "edge_id": "intake-ccec-3",
+          "reviewed_target": {
+            "file": "intake/catalog/local.py",
+            "line": 307,
+            "function": "get"
+          },
+          "positive_example": {
+            "scenario": "CatalogEntry.__call__ runs on a LocalCatalogEntry instance and executes self.get(**kwargs), dispatching to LocalCatalogEntry.get.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "CatalogEntry.__call__ runs on a plain CatalogEntry whose get raises NotImplementedError, so the call does not reach LocalCatalogEntry.get.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/entry.py:58-60",
+            "intake/catalog/local.py:138",
+            "intake/catalog/local.py:307-323",
+            "intake/catalog/entry.py:42-56"
+          ],
+          "verdict": "supported",
+          "reason": "The exact callsite self.get(**kwargs) is at entry.py:60 and the supplied target is LocalCatalogEntry.get at local.py:307. LocalCatalogEntry subclasses CatalogEntry and overrides get, and the parser constructs LocalCatalogEntry, so the concrete receiver binding is supported."
+        },
+        {
+          "edge_id": "intake-ccec-4",
+          "reviewed_target": {
+            "file": "intake/catalog/local.py",
+            "line": 254,
+            "function": "_create_open_args"
+          },
+          "positive_example": {
+            "scenario": "LocalCatalogEntry.get runs on a LocalCatalogEntry instance and executes self._create_open_args(user_parameters), invoking LocalCatalogEntry._create_open_args.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A different receiver class without this override is used, so self._create_open_args does not resolve to LocalCatalogEntry._create_open_args.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/local.py:307-312",
+            "intake/catalog/local.py:254-305",
+            "local_structure_evidence:requires_receiver_evidence at intake/catalog/local.py:312"
+          ],
+          "verdict": "supported",
+          "reason": "The exact callsite self._create_open_args(user_parameters) is at local.py:312 and the supplied target is LocalCatalogEntry._create_open_args at local.py:254. The callsite is inside LocalCatalogEntry.get, so the receiver is the same LocalCatalogEntry instance; the diagnostic notes receiver evidence is required but the enclosing class supplies it."
+        },
+        {
+          "edge_id": "intake-ccec-5",
+          "reviewed_target": {
+            "file": "intake/catalog/utils.py",
+            "line": 181,
+            "function": "merge_pars"
+          },
+          "positive_example": {
+            "scenario": "LocalCatalogEntry._create_open_args executes the exact merge_pars(params, user_parameters, self._user_parameters, getshell=..., getenv=..., client=False) call, invoking intake.catalog.utils.merge_pars.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A different function named merge_pars is imported or the call is not executed, so the call does not reach intake.catalog.utils.merge_pars.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/local.py:273-280",
+            "intake/catalog/utils.py:181-257",
+            "local_structure_evidence:resolved boundary at intake/catalog/local.py:273"
+          ],
+          "verdict": "supported",
+          "reason": "The exact multi-line merge_pars call is at local.py:273 and the supplied target is intake.catalog.utils.merge_pars at utils.py:181. The local structure evidence marks this boundary as resolved, and the argument list matches the target signature."
+        },
+        {
+          "edge_id": "intake-ccec-6",
+          "reviewed_target": {
+            "file": "intake/catalog/utils.py",
+            "line": 143,
+            "function": "expand_defaults"
+          },
+          "positive_example": {
+            "scenario": "merge_pars iterates a spec parameter whose user input is a string, so it executes expand_defaults(val, getenv=getenv, getshell=getshell, client=client), invoking intake.catalog.utils.expand_defaults.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "The parameter value is not a string, so the isinstance(val, str) guard is false and expand_defaults is not called.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/utils.py:233-237",
+            "intake/catalog/utils.py:143-178",
+            "local_structure_evidence:module_rebinding_or_guarded_dispatch at intake/catalog/utils.py:237"
+          ],
+          "verdict": "supported",
+          "reason": "The exact callsite expand_defaults(val, getenv=getenv, getshell=getshell, client=client) is at utils.py:237 under the string-value guard, and the supplied target is intake.catalog.utils.expand_defaults at utils.py:143. The diagnostic notes multiple same-named definitions, but the module-level call in utils.py resolves to the local function, and the target signature matches."
+        }
+      ],
+      "missing_edge_ids": [],
+      "summary": "All six CCEC edges are supported by exact source callsites and matching target definitions. The chain from Catalog.__getitem__ through _get_entry, CatalogEntry.__call__, LocalCatalogEntry.get, _create_open_args, merge_pars, and expand_defaults is locally evidenced; the callgraph diagnostics mark several boundaries as missing or symbolic, which is consistent with local CCEC repair rather than a complete source-to-sink path.",
+      "feedback": []
+    },
+    "ctpc_llm_b_review": {
+      "schema_version": "lapis.independent_contract_review.v1",
+      "kind": "ctpc",
+      "status": "accepted",
+      "model": "deepseek-chat",
+      "review_mode": "batch",
+      "reviews": [
+        {
+          "edge_id": "source_receiver_to_get_entry",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "Catalog.__getitem__ is invoked on a Catalog instance and reaches line 472, calling self._get_entry(key); the receiver self is bound to _get_entry's self formal.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A different Catalog instance's _get_entry is called from another method, or a same-named _get_entry on an unrelated class is invoked; the source receiver self is not the receiver of this call.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/base.py:472",
+            "intake/catalog/base.py:462",
+            "dfg-3009-receiver_argument_to_parameter"
+          ],
+          "verdict": "supported",
+          "reason": "The static_dataflow_graph path contains the exact edge dfg-3009-receiver_argument_to_parameter from Catalog.__getitem__ value:self to Catalog._get_entry value:self with kind receiver_argument_to_parameter, receiver self, resolution unique, and code/file/line matching the cited source."
+        },
+        {
+          "edge_id": "self_to_user_parameters_field",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "In Catalog._get_entry, self is the receiver and line 353 reads self.user_parameters.items(); the field value is read from the source object.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A different object's user_parameters attribute is read, or self.user_parameters is only assigned rather than read at line 353.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/base.py:353",
+            "dfg-0096-object_field_value_read"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-0096-object_field_value_read from Catalog._get_entry value:self to value:self.user_parameters with field user_parameters and ast_attribute_read resolution at the cited line.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-0096-object_field_value_read",
+            "operator": "object_field_value_read",
+            "file": "intake/catalog/base.py",
+            "line": 353,
+            "from": "self",
+            "to": "self.user_parameters"
+          }
+        },
+        {
+          "edge_id": "user_parameters_to_values",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "The comprehension iterates self.user_parameters.items() at line 353, so the mapping container's values are selected.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "The comprehension iterates self.user_parameters.keys() or a different mapping, so values are not selected from this container.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/base.py:353",
+            "dfg-0099-mapping_container_to_values"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-0099-mapping_container_to_values from value:self.user_parameters to mapping_value:self.user_parameters.values()[*] with resolution ast_items_iteration at the cited line.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-0099-mapping_container_to_values",
+            "operator": "mapping_container_to_values",
+            "file": "intake/catalog/base.py",
+            "line": 353,
+            "from": "self.user_parameters",
+            "to": "self.user_parameters.values()[*]"
+          }
+        },
+        {
+          "edge_id": "values_to_up",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "The comprehension binds each selected mapping value to the loop variable up at line 353.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "The comprehension binds only the key name, or iterates a different mapping so up is not bound to self.user_parameters values.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/base.py:353",
+            "dfg-0101-comprehension_mapping_value"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-0101-comprehension_mapping_value from mapping_value:self.user_parameters.values()[*] to value:up with target up at the cited line.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-0101-comprehension_mapping_value",
+            "operator": "comprehension_mapping_value",
+            "file": "intake/catalog/base.py",
+            "line": 353,
+            "from": "self.user_parameters.values()[*]",
+            "to": "up"
+          }
+        },
+        {
+          "edge_id": "up_to_ups_element",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "The comprehension element up is placed into the ups list at line 353.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "The comprehension filters out the element or builds a different collection, so up is not an element of ups.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/base.py:353",
+            "dfg-0102-collection_comprehension_element"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-0102-collection_comprehension_element from value:up to iterable_item:ups[*] with collection ups at the cited line."
+        },
+        {
+          "edge_id": "ups_to_entry_user_parameters",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At line 354, ups is concatenated with entry._user_parameters, so ups elements become elements of entry._user_parameters.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "entry._user_parameters is assigned from a different list, or ups is not concatenated into it.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/base.py:354",
+            "dfg-0104-sequence_concatenation_element"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-0104-sequence_concatenation_element from iterable_item:ups[*] to iterable_item:entry._user_parameters[*] with operator add at the cited line.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-0104-sequence_concatenation_element",
+            "operator": "sequence_concatenation_element",
+            "file": "intake/catalog/base.py",
+            "line": 354,
+            "from": "ups[*]",
+            "to": "entry._user_parameters[*]"
+          }
+        },
+        {
+          "edge_id": "entry_user_parameters_to_entry_receiver",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At line 355, entry() invokes CatalogEntry.__call__ with entry as the receiver, carrying entry._user_parameters into self._user_parameters.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A different entry object is called, or entry() dispatches to a different __call__ implementation that does not carry _user_parameters.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/base.py:355",
+            "intake/catalog/entry.py:58",
+            "dfg-2970-object_field_receiver_alias"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-2970-object_field_receiver_alias from iterable_item:entry._user_parameters[*] to CatalogEntry.__call__ iterable_item:self._user_parameters[*] with receiver entry and unique_static_dispatch at the cited line.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-2970-object_field_receiver_alias",
+            "operator": "object_field_receiver_alias",
+            "file": "intake/catalog/base.py",
+            "line": 355,
+            "from": "entry._user_parameters[*]",
+            "to": "self._user_parameters[*]"
+          }
+        },
+        {
+          "edge_id": "entry_get_receiver_alias",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At entry.py:60, self.get(**kwargs) dispatches to LocalCatalogEntry.get with self as receiver, carrying self._user_parameters.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "self.get resolves to a different get implementation or a different receiver whose _user_parameters is unrelated.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/entry.py:60",
+            "intake/catalog/local.py:307",
+            "dfg-3034-object_field_receiver_alias"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-3034-object_field_receiver_alias from CatalogEntry.__call__ iterable_item:self._user_parameters[*] to LocalCatalogEntry.get iterable_item:self._user_parameters[*] with receiver self and unique_static_dispatch at the cited line.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-3034-object_field_receiver_alias",
+            "operator": "object_field_receiver_alias",
+            "file": "intake/catalog/entry.py",
+            "line": 60,
+            "from": "self._user_parameters[*]",
+            "to": "self._user_parameters[*]"
+          }
+        },
+        {
+          "edge_id": "create_open_args_receiver_alias",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At local.py:312, self._create_open_args(user_parameters) dispatches to LocalCatalogEntry._create_open_args with self as receiver, carrying self._user_parameters.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "self._create_open_args resolves to a different class's method or a receiver without the same _user_parameters.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/local.py:312",
+            "intake/catalog/local.py:254",
+            "dfg-3139-object_field_receiver_alias"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-3139-object_field_receiver_alias from LocalCatalogEntry.get iterable_item:self._user_parameters[*] to LocalCatalogEntry._create_open_args iterable_item:self._user_parameters[*] with receiver self and unique_static_dispatch at the cited line.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-3139-object_field_receiver_alias",
+            "operator": "object_field_receiver_alias",
+            "file": "intake/catalog/local.py",
+            "line": 312,
+            "from": "self._user_parameters[*]",
+            "to": "self._user_parameters[*]"
+          }
+        },
+        {
+          "edge_id": "create_open_args_to_merge_pars_spec_pars",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At local.py:273, merge_pars is called with self._user_parameters as the third positional argument, binding to spec_pars.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "merge_pars is called with a different third argument, or self._user_parameters is passed to a different parameter position.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/local.py:273",
+            "intake/catalog/utils.py:181",
+            "dfg-14118-iterable_argument_to_parameter"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-14118-iterable_argument_to_parameter from iterable_item:self._user_parameters[*] to merge_pars iterable_item:spec_pars[*] with argument_index 2, formal_parameter spec_pars, and unique resolution at the cited line."
+        },
+        {
+          "edge_id": "spec_pars_to_par",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At utils.py:233, the for loop iterates spec_pars and binds each element to par.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "The loop iterates a different iterable, or par is bound from another source.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/utils.py:233",
+            "dfg-2715-iterable_item"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-2715-iterable_item from iterable_item:spec_pars[*] to value:par with iterable spec_pars at the cited line."
+        },
+        {
+          "edge_id": "par_to_default_field",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At utils.py:234, par.default is read as the mapping lookup default for the parameter object par.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "par.name is read instead, or a different object's default field is read.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/utils.py:234",
+            "dfg-0535-object_field_value_read"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-0535-object_field_value_read from value:par to value:par.default with field default and ast_attribute_read resolution at the cited line.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-0535-object_field_value_read",
+            "operator": "object_field_value_read",
+            "file": "intake/catalog/utils.py",
+            "line": 234,
+            "from": "par",
+            "to": "par.default"
+          }
+        },
+        {
+          "edge_id": "par_default_to_val",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At utils.py:234, user_inputs.get(par.name, par.default) returns par.default into val when the key is absent.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "The key is present in user_inputs, so the mapping value is returned instead of par.default.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/utils.py:234",
+            "dfg-0538-mapping_lookup_default"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-0538-mapping_lookup_default from value:par.default to value:val with branch key_absent and lookup_method get at the cited line.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-0538-mapping_lookup_default",
+            "operator": "mapping_lookup_default",
+            "file": "intake/catalog/utils.py",
+            "line": 234,
+            "from": "par.default",
+            "to": "val"
+          }
+        },
+        {
+          "edge_id": "val_to_expand_defaults_default",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At utils.py:237, expand_defaults(val, ...) passes val as argument 0, binding to the default formal.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "expand_defaults is called with a different first argument, or val is passed to a different parameter.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/utils.py:237",
+            "intake/catalog/utils.py:143",
+            "dfg-3634-call_argument_to_parameter"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-3634-call_argument_to_parameter from value:val to expand_defaults value:default with argument_index 0, formal_parameter default, and unique resolution at the cited line."
+        },
+        {
+          "edge_id": "default_to_regex_match_result",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At utils.py:157, re.match(..., default) is assigned to r, so the match result derives from default.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "r is assigned from a different expression or a different default value.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/utils.py:157",
+            "dfg-0494-assignment"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-0494-assignment from value:default to value:r with kind assignment at the cited line."
+        },
+        {
+          "edge_id": "r_to_cmd",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At utils.py:167, cmd = shlex.split(r.groups()[0]) derives cmd from the match object r.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "cmd is assigned from a different expression or a different match object.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/utils.py:167",
+            "dfg-0513-assignment"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-0513-assignment from value:r to value:cmd with kind assignment at the cited line."
+        },
+        {
+          "edge_id": "cmd_to_subprocess_check_output",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "At utils.py:168, subprocess.check_output(cmd) receives cmd as argument 0, reaching the configured sink.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "subprocess.check_output is called with a different argument, or cmd is not the argument passed to the sink.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/utils.py:168",
+            "dfg-18985-sink-argument"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-18985-sink-argument from value:cmd to sink:subprocess.check_output with argument_index 0 at the cited line, matching the configured sink anchor."
+        },
+        {
+          "edge_id": "static-source-anchor-462-self",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "Catalog.__getitem__ at base.py:462 is the configured source endpoint, with self as the source symbol.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A different method or a different receiver symbol is used as the source endpoint.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "intake/catalog/base.py:462",
+            "dfg-18984-source-anchor"
+          ],
+          "verdict": "supported",
+          "reason": "The graph path contains dfg-18984-source-anchor from source:self to value:self at the cited line, matching the configured source anchor."
+        }
+      ],
+      "missing_edge_ids": [],
+      "summary": "All 18 proposed CTPC edges match exact edges in the supplied static_dataflow_graph path (path_found=true), with matching operator kinds, endpoints, file, line, and code. The source anchor and sink anchor match the configured endpoints. No runtime_callback_binding or factory evidence is claimed, and no edge relies on registration alone.",
+      "feedback": []
+    }
+  }
+}

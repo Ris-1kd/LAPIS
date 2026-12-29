@@ -1,0 +1,211 @@
+{
+  "schema_version": "lapis.saved_evidence_replay.v1",
+  "created_utc": "2026-12-29",
+  "python": "3.8.10",
+  "tool_dir": "/home/unszzz/q/LAPIS-12.28/LAPIS-Tool",
+  "uast_sdk_path": "/home/unszzz/q/LAPIS-12.28/LAPIS-Tool/deps/uast4py/uast4py",
+  "lapis_core_source_sha256": "d0d30ef2bf323b5dc9546ac4b5ac61a82431493c32bf5efaed0113918329e7ee",
+  "cases": [
+    {
+      "name": "intake",
+      "cve": "CVE-2026-33310",
+      "case_id": "cve-2026-33310-intake",
+      "source_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/round4-saved-static-replay",
+      "case_dataset": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/benchmarks/mixed_case/cve-2026-33310-intake/source",
+      "case_dataset_sha256": "f0accae5ec8bce9fb9a77bc8e75bc7a8f76190ca95886503903a6248584e8f30",
+      "closure_accepted": true,
+      "trace_acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+      "strict_actual_trace_accepted": false,
+      "evidence_files": [
+        {
+          "path": "case.inference.json",
+          "sha256": "25e8eb2593a1661341caec694fd53a61cea46084130bc3e11ee22077d04a2b69",
+          "bytes": 1752,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/round4-saved-static-replay/inputs/case.inference.json"
+        },
+        {
+          "path": "ccec/contract.json",
+          "sha256": "74c2b143acde00f112710e62c0de402e3d54e39b9553a443afd6c323e11ddc2d",
+          "bytes": 14444,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/round4-saved-static-replay/ccec/candidate_edges.prepared.json"
+        },
+        {
+          "path": "ccec/review.json",
+          "sha256": "b7665837aeffa6e270d4f6f4add1740fc10d6271c7946d1b412d8908788dcccc",
+          "bytes": 8094,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/round4-saved-static-replay/ccec/llm_b_review.json"
+        },
+        {
+          "path": "ccec/review_evidence.json",
+          "sha256": "ecb1f4fff9c2092ec7978ab7e7dac64512df60f33e58e818f19ff5c90b1ae98b",
+          "bytes": 16173495,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/round4-saved-static-replay/evidence/evidence_pack.json"
+        },
+        {
+          "path": "ctpc/contract.json",
+          "sha256": "28035cbe4fac54a56f650b821cfa7dd68ba5d969263d6cd38cb2ac0204de91a4",
+          "bytes": 16023,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/round4-saved-static-replay/ctpc/ctpc.prepared.json"
+        },
+        {
+          "path": "ctpc/review.json",
+          "sha256": "058991be9c3c71001d28419e03b252cfdbc8765e077aec6a8f66a22531a9b951",
+          "bytes": 18752,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/round4-saved-static-replay/ctpc/llm_b_review.json"
+        },
+        {
+          "path": "ctpc/review_evidence.json",
+          "sha256": "ddcf09e25ce647a99479552c1ff6deabd5fee056d80af95cb3e22d7bd432112b",
+          "bytes": 15651394,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/round4-saved-static-replay/evidence/post_ccec_evidence_pack.json"
+        },
+        {
+          "path": "end_to_end_report.json",
+          "sha256": "8cb1cb7b1b2ed269608f854741a30d2addbf839244bbd5611b2baa06bdb188b4",
+          "bytes": 134658,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/round4-saved-static-replay/end_to_end_report.json"
+        },
+        {
+          "path": "trace_validation.json",
+          "sha256": "596d979edeb3e8161eb0f48fe1edc56c7bdc667167029ab3de2469fb36a5cf2b",
+          "bytes": 19825,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/round4-saved-static-replay/trace_validation.json"
+        }
+      ]
+    },
+    {
+      "name": "pyload",
+      "cve": "CVE-2026-33509",
+      "case_id": "cve-2026-33509-pyload",
+      "source_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round15-static-route-closure-once",
+      "case_dataset": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round6-full/prepared/dataset",
+      "case_dataset_sha256": "d1c925d418515073661be9ff35d4dc5f87996622f9e8048e83aca9daeb0a6da4",
+      "closure_accepted": true,
+      "trace_acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+      "strict_actual_trace_accepted": false,
+      "evidence_files": [
+        {
+          "path": "case.inference.json",
+          "sha256": "80a764bac2e3e5d80491657ca8892623169463ea21117ad52ab2542b3d8ebad2",
+          "bytes": 1961,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round15-static-route-closure-once/inputs/case.inference.json"
+        },
+        {
+          "path": "ccec/contract.json",
+          "sha256": "697a514ba97d0efd1d7776e3b0b9c8b6f0950101a12afd6e48ca061c7d187cd5",
+          "bytes": 3466,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round15-static-route-closure-once/ccec/candidate_edges.prepared.json"
+        },
+        {
+          "path": "ccec/review.json",
+          "sha256": "1e8c3aea74b295f404f7b7f157625f1a3b71c459786f746d0c7f9eadb337a564",
+          "bytes": 2179,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round15-static-route-closure-once/ccec/llm_b_review.json"
+        },
+        {
+          "path": "ccec/review_evidence.json",
+          "sha256": "11e78a142a18ca6279dc42b7b7ba9e4011c4d4cf64748892340de7ebaed5d630",
+          "bytes": 3395572,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round15-static-route-closure-once/evidence/evidence_pack.json"
+        },
+        {
+          "path": "ctpc/contract.json",
+          "sha256": "b6cd42ab13b988c3ffef52445244ccfff23ec740bc9ab103081517b9610f9801",
+          "bytes": 7883,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round15-static-route-closure-once/ctpc/ctpc.prepared.json"
+        },
+        {
+          "path": "ctpc/review.json",
+          "sha256": "1013a585bf42c11def7eebc3fac6c95d161bc1393393c1e5a29d8b09e2527d6d",
+          "bytes": 9234,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round15-static-route-closure-once/ctpc/llm_b_review.json"
+        },
+        {
+          "path": "ctpc/review_evidence.json",
+          "sha256": "6c9124c6e74c3516cfb129e0ec11cab2c037824bd449d8c36867470e59e99a09",
+          "bytes": 3397761,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round15-static-route-closure-once/evidence/post_ccec_evidence_pack.json"
+        },
+        {
+          "path": "end_to_end_report.json",
+          "sha256": "335d6f8e12baae8baa68ac8126c544183a65c6849dc69cbb71da8850ae9d4706",
+          "bytes": 79956,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round15-static-route-closure-once/end_to_end_report.json"
+        },
+        {
+          "path": "trace_validation.json",
+          "sha256": "4eb20f6ad3e2491370bbfc0e16fcbd262b5339652aa4d44beffb3adc51586833",
+          "bytes": 13531,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round15-static-route-closure-once/trace_validation.json"
+        }
+      ]
+    },
+    {
+      "name": "bugsink",
+      "cve": "CVE-2026-40162",
+      "case_id": "cve-2026-40162-bugsink",
+      "source_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e",
+      "case_dataset": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/case/dataset",
+      "case_dataset_sha256": "14c3e483f86eff3f14bba84e89cc3241c77cd070e67645a72f6f559d6826bff1",
+      "closure_accepted": true,
+      "trace_acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+      "strict_actual_trace_accepted": false,
+      "evidence_files": [
+        {
+          "path": "case.inference.json",
+          "sha256": "7066b89c131751e1ac8390ac2c20f1f4c6d80a911e6aee4d9dec47ff276eeb72",
+          "bytes": 1806,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/inputs/case.inference.json"
+        },
+        {
+          "path": "ccec/contract.json",
+          "sha256": "853a6168018720afc1061fbb10ff64aa0f7468547f3d9189be5989e63bf053a1",
+          "bytes": 43555,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ccec/candidate_edges.json"
+        },
+        {
+          "path": "ccec/review.json",
+          "sha256": "29ebd1e8edc3f0f191b4828ce5b11fc0436d86d57a60b6afc53c68de10b05a26",
+          "bytes": 23161,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ccec/llm_b_review.json"
+        },
+        {
+          "path": "ccec/review_evidence.json",
+          "sha256": "c803c3e9e2d20fa357adda43169a49dde9f27212f569e32cb6cc06d300b03f81",
+          "bytes": 1034449,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/evidence/evidence_pack.json"
+        },
+        {
+          "path": "ctpc/contract.json",
+          "sha256": "96e655b12b0335419dae8a51b813ed99c258d3f969318bae1cc55d1d5a5f897e",
+          "bytes": 7108,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ctpc/ctpc.llm.json"
+        },
+        {
+          "path": "ctpc/review.json",
+          "sha256": "d3d3c7db18bca44dd55fa4f24099fdfe8ccb99ec24ac30315d57b03437f1221b",
+          "bytes": 5983,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/ctpc/llm_b_review.json"
+        },
+        {
+          "path": "ctpc/review_evidence.json",
+          "sha256": "4a4876402fb22c229262c5e46457be2dbaa9d80d213c0a28d7c289fb1e994964",
+          "bytes": 1153095,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/evidence/post_ccec_evidence_pack.json"
+        },
+        {
+          "path": "end_to_end_report.json",
+          "sha256": "3c0b579098b9801c3a6f10e593fe0694d665808051cdc04fe965334611b87f4a",
+          "bytes": 88538,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/end_to_end_report.json"
+        },
+        {
+          "path": "trace_validation.json",
+          "sha256": "ff0ee2f74379a08f2e1b406f7c86c131f3403fee65b27ec1c5809a0dbcfb605f",
+          "bytes": 12507,
+          "source": "LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-40162-bugsink/task-queue-logic-replay-v3/e2e/trace_validation.json"
+        }
+      ]
+    }
+  ]
+}

@@ -199,10 +199,14 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
                            "evidence": {**evidence, "source_symbol": source_access, "target": target,
                                         "mapping_key": str(edge.get("mapping_key") or "").strip("'\"")}})
         elif kind == "dict_item_value":
-            target = target_access.split("[", 1)[0]
+            # Preserve the complete indexed container (for example,
+            # ``self.config[section][option]``) so CTPC can match the exact
+            # mapping write instead of collapsing it to ``self.config``.
+            target = str(edge.get("mapping_variable") or target_access.split("[", 1)[0])
             result.append({"pattern": "dict_item_value", "reason": "source-to-sink graph writes the source into this indexed mapping entry",
                            "evidence": {**evidence, "source_symbol": source_access,
                                         "target": target, "mapping_variable": edge.get("mapping_variable"),
+                                        "target_access_path": target_access,
                                         "mapping_key": str(edge.get("mapping_key") or "").strip("'\"")}})
         elif kind == "dict_item_key":
             result.append({"pattern": "dict_item_key", "reason": "source-to-sink graph writes a source-derived key into this mapping",
@@ -326,6 +330,10 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
             "tuple_item_to_container",
             "sequence_item_to_container", "collection_container_to_element",
             "collection_comprehension_element", "collection_pop_return",
+            "mapping_container_to_values", "mapping_container_to_keys",
+            "comprehension_mapping_value", "comprehension_mapping_key",
+            "comprehension_iterable_element", "sequence_concatenation_element",
+            "object_field_receiver_alias", "object_field_value_read", "mapping_lookup_default",
             "mapping_value_argument_to_parameter", "kwargs_mapping_argument_to_parameter",
             "kwargs_mapping_key_argument_to_parameter",
             "sequence_subclass_constructor", "keyword_argument_to_kwargs_value",
@@ -338,7 +346,7 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
             result.append({
                 "pattern": "static_evidence_transfer",
                 "event": "sink" if kind == "file_content_to_execution" else (
-                    "function_call" if kind in {"iterable_argument_to_parameter", "callback_argument_to_parameter", "closure_capture", "object_field_load",
+                    "function_call" if kind in {"iterable_argument_to_parameter", "callback_argument_to_parameter", "closure_capture", "object_field_load", "object_field_receiver_alias",
                                                   "mapping_value_argument_to_parameter", "kwargs_mapping_argument_to_parameter",
                                                   "kwargs_mapping_key_argument_to_parameter"}
                     else "assignment"

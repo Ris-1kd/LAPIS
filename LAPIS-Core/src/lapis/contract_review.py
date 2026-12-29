@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .ccec_execution import runtime_callback_binding_from_probe
+from .task_queue_dispatch import TASK_QUEUE_DISPATCH_ROLE, verify_registered_task_dispatch_edge
 from .llm import LLMConfig, LLMRequestLog, chat_text, extract_json_object, write_llm_artifacts
 from .prompt import prompt_json
 
@@ -44,6 +45,12 @@ was assigned to the configured source symbol and the same selected identity reac
 configured sink argument. The edge's call expression, target symbol, source file, line, code,
 and current source hash must match that probe and source file exactly. This supports only that
 single source assignment; it does not establish other propagation edges.
+Other static_evidence_transfer edges may be supported only when Core's static_dataflow_graph has
+path_found=true and contains one exact source-to-sink path edge whose kind equals the proposed
+operator, whose endpoints equal the proposed from/to expressions, and whose file, line, and code
+match the current dataset source. Supported operators include collection and mapping element
+transfers, sequence concatenation, object-field reads and receiver aliases, and mapping lookup
+defaults. This is a source-located AST witness, not permission to infer adjacent or generic edges.
 For every proposed edge, construct one concrete positive example that should exercise the edge and
 one nearby negative example that should not exercise it. Check receiver/owner identity, argument or
 return binding, object/field identity, guards, and whether the cited source text supports the edge.
@@ -68,6 +75,13 @@ cited source. Such a probe does not establish a complete source-to-sink path.
 Factory evidence without a concrete matching file, positive callsite line and receiver binding
 is not an authoritative restriction. Global configuration values or a registry alternative do
 not select the receiver at another callsite. Do not select a class because it contains the sink.
+For a CCEC edge with semantic_role=registered_task_queue_dispatch, a static source proof is
+acceptable only when it ties this exact delay call to the imported decorated function, the
+decorator's registration and task-record write, the same registry lookup in the worker, the
+stored argument load and forwarding, and the worker's invocation of the exact target. Review
+that complete chain and the target's source call toward the configured sink. This proves source
+dispatch semantics for the code snapshot; it does not claim a runtime worker was observed.
+Core rechecks the exact source structure before accepting such an edge.
 For each CCEC edge, reviewed_target must exactly echo the supplied target file, line, and
 function, and evidence_refs must cite that exact target location. Review the target as supplied;
 do not silently substitute another same-named definition. A target mismatch makes the review
@@ -430,6 +444,143 @@ def _matching_static_call_result_assignment(
     return matches[0] if len(matches) == 1 else None
 
 
+_STATIC_PATH_TRANSFER_OPERATORS = {
+    "mapping_container_to_values", "mapping_container_to_keys",
+    "comprehension_mapping_value", "comprehension_mapping_key",
+    "comprehension_iterable_element", "sequence_concatenation_element",
+    "object_field_receiver_alias", "object_field_value_read", "mapping_lookup_default",
+    "call_result_to_assignment",
+}
+
+
+def _matching_static_path_transfer(
+    edge: dict[str, Any], evidence: dict[str, Any], dataset_root: Path | None,
+) -> dict[str, Any] | None:
+    """Match a CTPC transfer to one exact edge on Core's AST source-to-sink path."""
+    pattern = edge.get("pattern") if isinstance(edge.get("pattern"), dict) else {}
+    source = edge.get("from") if isinstance(edge.get("from"), dict) else {}
+    target = edge.get("to") if isinstance(edge.get("to"), dict) else {}
+    cited = edge.get("evidence") if isinstance(edge.get("evidence"), dict) else {}
+    operator = str(pattern.get("operator") or "")
+    graph = evidence.get("static_dataflow_graph") or {}
+    if (
+        edge.get("event") not in {"assignment", "function_call"}
+        or pattern.get("kind") != "static_evidence_transfer"
+        or operator not in _STATIC_PATH_TRANSFER_OPERATORS
+        or graph.get("path_found") is not True
+        or dataset_root is None
+    ):
+        return None
+    try:
+        cited_line = int(cited.get("line") or 0)
+    except (TypeError, ValueError):
+        return None
+    cited_file = str(cited.get("file") or "").replace("\\", "/")
+    cited_code = str(cited.get("code") or "").strip()
+    if not cited_file or cited_line < 1 or not cited_code:
+        return None
+    expected_event = "function_call" if operator == "object_field_receiver_alias" else "assignment"
+    if edge.get("event") != expected_event:
+        return None
+
+    node_by_id = {
+        str(item.get("id")): item for item in (graph.get("nodes") or [])
+        if isinstance(item, dict)
+    }
+    matches: list[dict[str, Any]] = []
+    for path_edge in graph.get("path_edges") or []:
+        if path_edge.get("kind") != operator:
+            continue
+        from_node = node_by_id.get(str(path_edge.get("from") or ""), {})
+        to_node = node_by_id.get(str(path_edge.get("to") or ""), {})
+        graph_evidence = path_edge.get("evidence") or {}
+        graph_file = str(graph_evidence.get("file") or "").replace("\\", "/")
+        try:
+            graph_line = int(graph_evidence.get("line") or 0)
+        except (TypeError, ValueError):
+            continue
+        graph_code = str(graph_evidence.get("code") or "").strip()
+        code_matches = graph_code == cited_code
+        if (
+            not code_matches
+            and operator == "call_result_to_assignment"
+            and graph_code
+        ):
+            # The dataflow graph anchors this transfer at the call expression,
+            # while a CTPC contract naturally cites the enclosing assignment.
+            # Accept that shape only when the graph call is exactly the
+            # assignment RHS and the graph target is exactly an assignment LHS.
+            try:
+                assignment_stmt = ast.parse(cited_code, mode="exec").body[0]
+                graph_call = ast.parse(graph_code, mode="eval").body
+                expected_target_node = ast.parse(
+                    str(path_edge.get("target_access_path") or to_node.get("access_path") or ""),
+                    mode="eval",
+                ).body
+                assignment_value = (
+                    assignment_stmt.value
+                    if isinstance(assignment_stmt, (ast.Assign, ast.AnnAssign))
+                    else None
+                )
+                assignment_targets = (
+                    assignment_stmt.targets
+                    if isinstance(assignment_stmt, ast.Assign)
+                    else [assignment_stmt.target]
+                    if isinstance(assignment_stmt, ast.AnnAssign)
+                    else []
+                )
+                for assignment_target in assignment_targets:
+                    for target_child in ast.walk(assignment_target):
+                        if isinstance(target_child, ast.expr):
+                            target_child.ctx = ast.Load()
+                code_matches = (
+                    assignment_value is not None
+                    and ast.dump(assignment_value, include_attributes=False)
+                    == ast.dump(graph_call, include_attributes=False)
+                    and any(
+                        ast.dump(assignment_target, include_attributes=False)
+                        == ast.dump(expected_target_node, include_attributes=False)
+                        for assignment_target in assignment_targets
+                    )
+                )
+            except (SyntaxError, ValueError, TypeError):
+                code_matches = False
+        if (
+            graph_file != cited_file or graph_line != cited_line
+            or not code_matches
+        ):
+            continue
+        expected_source = str(path_edge.get("source_symbol") or from_node.get("access_path") or "")
+        expected_target = str(path_edge.get("target_access_path") or to_node.get("access_path") or "")
+        source_expr = str(source.get("expr") or "")
+        target_expr = str(target.get("access_path") or target.get("expr") or "")
+        if source_expr != expected_source or target_expr != expected_target:
+            continue
+
+        file_path = (dataset_root / cited_file).resolve()
+        try:
+            file_path.relative_to(dataset_root.resolve())
+            source_tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+            cited_tree = ast.parse(cited_code, mode="exec")
+        except (OSError, UnicodeError, SyntaxError, ValueError, TypeError):
+            continue
+        cited_nodes = [node for stmt in cited_tree.body for node in ast.walk(stmt)]
+        cited_dumps = {ast.dump(node, include_attributes=False) for node in cited_nodes}
+        current_dumps = {
+            ast.dump(node, include_attributes=False)
+            for node in ast.walk(source_tree)
+            if getattr(node, "lineno", None) == cited_line
+        }
+        if not cited_dumps.intersection(current_dumps):
+            continue
+        matches.append({
+            "edge_id": path_edge.get("edge_id"), "operator": operator,
+            "file": cited_file, "line": cited_line,
+            "from": expected_source, "to": expected_target,
+        })
+    return matches[0] if len(matches) == 1 else None
+
+
 def _parse_reviews(
     response: dict[str, Any], edges: list[dict[str, Any]], *, kind: str,
     evidence: dict[str, Any] | None = None, dataset_root: Path | None = None,
@@ -498,6 +649,20 @@ def _parse_reviews(
 
             if not any(cites_target(ref) for ref in review["evidence_refs"]):
                 raise ValueError(f"LLM-B evidence refs do not cite the supplied CCEC target for edge {edge_id}")
+            if review.get("verdict") == "supported" and edge.get("semantic_role") == TASK_QUEUE_DISPATCH_ROLE:
+                dispatch_proof = verify_registered_task_dispatch_edge(edge, dataset_root)
+                if dispatch_proof.get("status") != "passed":
+                    review = dict(review)
+                    review["llm_verdict"] = review["verdict"]
+                    review["verdict"] = "unknown"
+                    review["reason"] = (
+                        "Core could not revalidate the exact registered task name, queue record, registry lookup, "
+                        "argument forwarding, and worker invocation from current source. "
+                        + str(review.get("reason") or "")
+                    )
+                else:
+                    review = dict(review)
+                    review["core_static_task_dispatch_proof"] = dispatch_proof
             if review.get("verdict") == "supported" and edge.get("semantic_role") == "callback":
                 callsite = str(edge.get("callsite") or "")
                 try:
@@ -530,6 +695,7 @@ def _parse_reviews(
             edge = edge_by_id[str(edge_id)]
             pattern = edge.get("pattern") if isinstance(edge.get("pattern"), dict) else {}
             static_call_result = None
+            static_path_transfer = None
             if (review.get("verdict") == "supported"
                     and pattern.get("kind") == "static_evidence_transfer"
                     and pattern.get("operator") == "call_result_to_assignment"
@@ -539,25 +705,36 @@ def _parse_reviews(
                 )
             if (review.get("verdict") == "supported"
                     and pattern.get("kind") == "static_evidence_transfer"
+                    and pattern.get("operator") in _STATIC_PATH_TRANSFER_OPERATORS):
+                static_path_transfer = _matching_static_path_transfer(
+                    edge, evidence or {}, dataset_root
+                )
+            if (review.get("verdict") == "supported"
+                    and pattern.get("kind") == "static_evidence_transfer"
                     and (
                         (pattern.get("operator") == "callback_argument_to_parameter"
                          and _matching_runtime_callback_binding(edge, evidence or {}, dataset_root) is None)
                         or (pattern.get("operator") == "call_result_to_assignment"
                             and _matching_runtime_source_assignment(edge, evidence or {}, dataset_root) is None
-                            and static_call_result is None)
+                            and static_call_result is None
+                            and static_path_transfer is None)
+                        or (pattern.get("operator") in _STATIC_PATH_TRANSFER_OPERATORS
+                            and static_path_transfer is None)
                     )):
                 review = dict(review)
                 review["llm_verdict"] = review["verdict"]
                 review["verdict"] = "unknown"
                 review["reason"] = (
-                    "Core requires an exact accepted runtime callback binding or configured source assignment "
-                    "witness for this CTPC transfer; "
-                    "the edge does not match its runtime callback binding or configured source assignment. "
+                    "Core requires an exact accepted runtime callback/source assignment witness or an exact "
+                    "source-to-sink static graph edge for this CTPC transfer; the edge does not match that witness. "
                     + str(review.get("reason") or "")
                 )
             elif static_call_result is not None:
                 review = dict(review)
                 review["core_static_path_witness"] = static_call_result
+            elif static_path_transfer is not None:
+                review = dict(review)
+                review["core_static_path_witness"] = static_path_transfer
         by_id[str(edge_id)] = review
     missing = [edge_id for edge_id in edge_ids if edge_id not in by_id]
     return [by_id[edge_id] for edge_id in edge_ids if edge_id in by_id], missing

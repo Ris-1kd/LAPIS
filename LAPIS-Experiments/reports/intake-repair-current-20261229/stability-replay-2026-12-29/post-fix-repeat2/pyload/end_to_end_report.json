@@ -1,0 +1,1856 @@
+{
+  "schema_version": "lapis.blind_inference.v1",
+  "case_key": "80a764bac2e3e5d8",
+  "inference_case": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/inputs/case.inference.json",
+  "out_dir": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload",
+  "tool_dir": "/home/unszzz/q/LAPIS-12.28/LAPIS-Tool",
+  "uast_sdk_path": "/home/unszzz/q/LAPIS-12.28/LAPIS-Tool/deps/uast4py/uast4py",
+  "stages": [
+    {
+      "name": "baseline_rerun",
+      "status": "not_reported",
+      "result": "no_finding"
+    },
+    {
+      "name": "initial_diagnosis",
+      "gate_status": "candidate_fn",
+      "predicted_gap_type": "connectivity_gap",
+      "next_step": "run_ccec_first"
+    },
+    {
+      "name": "prepared_ccec_routing",
+      "status": "admitted",
+      "reason": "explicitly supplied previously reviewed CCEC contract",
+      "contract": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ccec/contract.json"
+    },
+    {
+      "name": "ccec_generation",
+      "mode": "easy",
+      "candidate_count": 1,
+      "validation_status": "accepted"
+    },
+    {
+      "name": "ccec_review_seed_reuse",
+      "status": "reused_frozen_source_review",
+      "review": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ccec/review.json",
+      "evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ccec/review_evidence.json"
+    },
+    {
+      "name": "ccec_llm_b_review",
+      "status": "accepted"
+    },
+    {
+      "name": "post_ccec_rerun",
+      "status": "not_reported",
+      "result": "no_finding"
+    },
+    {
+      "name": "ccec_feedback_chain",
+      "attempts_generated": 1,
+      "attempts_executed": 1,
+      "success": false,
+      "pass_at": null,
+      "termination_reason": "prepared_contract_executed"
+    },
+    {
+      "name": "post_ccec_rediagnosis",
+      "predicted_gap_type": "propagation_gap",
+      "next_step": "run_ctpc"
+    },
+    {
+      "name": "prepared_ctpc_replay_admission",
+      "status": "admitted",
+      "reason": "explicit_replay_after_reliable_consumed_ccec",
+      "review_required": true
+    },
+    {
+      "name": "ctpc_review_seed_reuse",
+      "status": "reused_frozen_source_review",
+      "review": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ctpc/review.json",
+      "evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ctpc/review_evidence.json"
+    },
+    {
+      "name": "ctpc_llm_b_review",
+      "status": "accepted"
+    },
+    {
+      "name": "prepared_ctpc_routing",
+      "status": "admitted",
+      "reason": "explicitly supplied CTPC seed; normalized and independently reviewed before rerun",
+      "contract": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ctpc/contract.json",
+      "review_status": "accepted",
+      "schema_version": "ctpc.v2",
+      "propagation_edges": 7
+    },
+    {
+      "name": "ctpc_rerun",
+      "ctpc_file": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/ctpc/ctpc.prepared.json",
+      "status": "reported",
+      "result": "finding"
+    },
+    {
+      "name": "ctpc_attempt",
+      "attempt": 2,
+      "status": "skipped_frozen_review_replay",
+      "reason": "frozen replay never regenerates a CTPC contract with an LLM"
+    }
+  ],
+  "artifacts": {
+    "baseline_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/runs/baseline_full_cve_report.json",
+    "inference_evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/evidence/evidence_pack.json",
+    "ccec_synthesis_prompt": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/ccec/synthesis_prompt.txt",
+    "ccec_llm_b_review": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/ccec/llm_b_review.json",
+    "ccec_review_evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/evidence/evidence_pack.json",
+    "ccec_candidates": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/ccec/candidate_edges.prepared.json",
+    "ccec_validation": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/ccec/validation_report.json",
+    "post_ccec_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/runs/post-ccec_full_cve_report.json",
+    "ccec_feedback_chain": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/ccec/feedback_chain.json",
+    "post_ccec_diagnosis": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/evidence/post_ccec_gap_diagnosis.json",
+    "ctpc_review_evidence": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/evidence/post_ccec_evidence_pack.json",
+    "ctpc_llm_b_review": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/ctpc/llm_b_review.json",
+    "ctpc_file": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/ctpc/ctpc.prepared.json",
+    "closure_validation": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/trace_validation.json",
+    "final_run": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/runs/post-ccec-ctpc_full_cve_report.json"
+  },
+  "inference_result": {
+    "predicted_gap_type": "connectivity_gap",
+    "selected_repair_order": [
+      "ccec",
+      "rerun_with_ccec",
+      "rediagnose_gap",
+      "ctpc_if_propagation_gap_remains"
+    ],
+    "attempted_repair_order": [
+      "ccec",
+      "ctpc"
+    ],
+    "executed_repair_order": [
+      "ccec",
+      "ctpc"
+    ],
+    "final_diagnosis": "propagation_gap",
+    "diagnostic_actions": [
+      {
+        "kind": "verify_decorator_or_callback_semantics",
+        "automatic_edge_allowed": false,
+        "definitions": [
+          {
+            "file": "src/pyload/core/__init__.py",
+            "line": 60,
+            "function": "pyload.core.Core.version",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/__init__.py",
+            "line": 64,
+            "function": "pyload.core.Core.version_info",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/__init__.py",
+            "line": 68,
+            "function": "pyload.core.Core.running",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/__init__.py",
+            "line": 73,
+            "function": "pyload.core.Core.exiting",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/__init__.py",
+            "line": 77,
+            "function": "pyload.core.Core.debug",
+            "decorators": [
+              "property"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 192,
+            "function": "pyload.core.api.Api.get_config_value",
+            "decorators": [
+              "legacy(\"getConfigValue\")",
+              "permission(Perms.SETTINGS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 248,
+            "function": "pyload.core.api.Api.get_config",
+            "decorators": [
+              "legacy(\"getConfig\")",
+              "permission(Perms.SETTINGS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 258,
+            "function": "pyload.core.api.Api.get_config_dict",
+            "decorators": [
+              "legacy(\"getConfigDict\")",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 269,
+            "function": "pyload.core.api.Api.get_plugin_config",
+            "decorators": [
+              "legacy(\"getPluginConfig\")",
+              "permission(Perms.SETTINGS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 280,
+            "function": "pyload.core.api.Api.get_plugin_config_dict",
+            "decorators": [
+              "legacy(\"getPluginConfigDict\")",
+              "permission(Perms.SETTINGS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 291,
+            "function": "pyload.core.api.Api.pause_server",
+            "decorators": [
+              "legacy(\"pauseServer\")",
+              "permission(Perms.STATUS)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 300,
+            "function": "pyload.core.api.Api.unpause_server",
+            "decorators": [
+              "legacy(\"unpauseServer\")",
+              "permission(Perms.STATUS)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 309,
+            "function": "pyload.core.api.Api.toggle_pause",
+            "decorators": [
+              "legacy(\"togglePause\")",
+              "permission(Perms.STATUS)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 321,
+            "function": "pyload.core.api.Api.toggle_reconnect",
+            "decorators": [
+              "legacy(\"toggleReconnect\")",
+              "permission(Perms.STATUS)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 332,
+            "function": "pyload.core.api.Api.toggle_proxy",
+            "decorators": [
+              "permission(Perms.STATUS)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 344,
+            "function": "pyload.core.api.Api.status_server",
+            "decorators": [
+              "legacy(\"statusServer\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 374,
+            "function": "pyload.core.api.Api.free_space",
+            "decorators": [
+              "legacy(\"freeSpace\")",
+              "permission(Perms.STATUS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 383,
+            "function": "pyload.core.api.Api.get_server_version",
+            "decorators": [
+              "legacy(\"getServerVersion\")",
+              "permission(Perms.ANY)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 390,
+            "function": "pyload.core.api.Api.kill",
+            "decorators": [
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 397,
+            "function": "pyload.core.api.Api.restart",
+            "decorators": [
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 406,
+            "function": "pyload.core.api.Api.get_log",
+            "decorators": [
+              "legacy(\"getLog\")",
+              "permission(Perms.LOGS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 443,
+            "function": "pyload.core.api.Api.is_time_reconnect",
+            "decorators": [
+              "legacy(\"isTimeReconnect\")",
+              "permission(Perms.STATUS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 458,
+            "function": "pyload.core.api.Api.status_downloads",
+            "decorators": [
+              "legacy(\"statusDownloads\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 496,
+            "function": "pyload.core.api.Api.add_package",
+            "decorators": [
+              "legacy(\"addPackage\")",
+              "permission(Perms.ADD)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 540,
+            "function": "pyload.core.api.Api.parse_urls",
+            "decorators": [
+              "legacy(\"parseURLs\")",
+              "permission(Perms.ADD)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 563,
+            "function": "pyload.core.api.Api.check_urls",
+            "decorators": [
+              "legacy(\"checkURLs\")",
+              "permission(Perms.ADD)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 584,
+            "function": "pyload.core.api.Api.check_online_status",
+            "decorators": [
+              "legacy(\"checkOnlineStatus\")",
+              "permission(Perms.ADD)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 616,
+            "function": "pyload.core.api.Api.check_online_status_container",
+            "decorators": [
+              "legacy(\"checkOnlineStatusContainer\")",
+              "permission(Perms.ADD)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 638,
+            "function": "pyload.core.api.Api.poll_results",
+            "decorators": [
+              "legacy(\"pollResults\")",
+              "permission(Perms.ADD)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 656,
+            "function": "pyload.core.api.Api.generate_packages",
+            "decorators": [
+              "legacy(\"generatePackages\")",
+              "permission(Perms.ADD)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 669,
+            "function": "pyload.core.api.Api.generate_and_add_packages",
+            "decorators": [
+              "legacy(\"generateAndAddPackages\")",
+              "permission(Perms.ADD)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 685,
+            "function": "pyload.core.api.Api.check_and_add_packages",
+            "decorators": [
+              "legacy(\"checkAndAddPackages\")",
+              "permission(Perms.ADD)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 700,
+            "function": "pyload.core.api.Api.get_package_data",
+            "decorators": [
+              "legacy(\"getPackageData\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 728,
+            "function": "pyload.core.api.Api.get_package_info",
+            "decorators": [
+              "legacy(\"getPackageInfo\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 757,
+            "function": "pyload.core.api.Api.get_file_data",
+            "decorators": [
+              "legacy(\"getFileData\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 775,
+            "function": "pyload.core.api.Api.delete_files",
+            "decorators": [
+              "legacy(\"deleteFiles\")",
+              "permission(Perms.DELETE)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 789,
+            "function": "pyload.core.api.Api.delete_packages",
+            "decorators": [
+              "legacy(\"deletePackages\")",
+              "permission(Perms.DELETE)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 803,
+            "function": "pyload.core.api.Api.get_queue",
+            "decorators": [
+              "legacy(\"getQueue\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 830,
+            "function": "pyload.core.api.Api.get_queue_data",
+            "decorators": [
+              "legacy(\"getQueueData\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 858,
+            "function": "pyload.core.api.Api.get_collector",
+            "decorators": [
+              "legacy(\"getCollector\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 884,
+            "function": "pyload.core.api.Api.get_collector_data",
+            "decorators": [
+              "legacy(\"getCollectorData\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 912,
+            "function": "pyload.core.api.Api.add_files",
+            "decorators": [
+              "legacy(\"addFiles\")",
+              "permission(Perms.ADD)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 931,
+            "function": "pyload.core.api.Api.push_to_queue",
+            "decorators": [
+              "legacy(\"pushToQueue\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 942,
+            "function": "pyload.core.api.Api.pull_from_queue",
+            "decorators": [
+              "legacy(\"pullFromQueue\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 953,
+            "function": "pyload.core.api.Api.restart_package",
+            "decorators": [
+              "legacy(\"restartPackage\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 964,
+            "function": "pyload.core.api.Api.restart_file",
+            "decorators": [
+              "legacy(\"restartFile\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 975,
+            "function": "pyload.core.api.Api.recheck_package",
+            "decorators": [
+              "legacy(\"recheckPackage\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 988,
+            "function": "pyload.core.api.Api.stop_all_downloads",
+            "decorators": [
+              "legacy(\"stopAllDownloads\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 999,
+            "function": "pyload.core.api.Api.stop_downloads",
+            "decorators": [
+              "legacy(\"stopDownloads\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1014,
+            "function": "pyload.core.api.Api.set_package_name",
+            "decorators": [
+              "legacy(\"setPackageName\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1028,
+            "function": "pyload.core.api.Api.move_package",
+            "decorators": [
+              "legacy(\"movePackage\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1045,
+            "function": "pyload.core.api.Api.move_files",
+            "decorators": [
+              "legacy(\"moveFiles\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1059,
+            "function": "pyload.core.api.Api.upload_container",
+            "decorators": [
+              "legacy(\"uploadContainer\")",
+              "permission(Perms.ADD)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1079,
+            "function": "pyload.core.api.Api.order_package",
+            "decorators": [
+              "legacy(\"orderPackage\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1091,
+            "function": "pyload.core.api.Api.order_file",
+            "decorators": [
+              "legacy(\"orderFile\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1103,
+            "function": "pyload.core.api.Api.set_package_data",
+            "decorators": [
+              "legacy(\"setPackageData\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1125,
+            "function": "pyload.core.api.Api.delete_finished",
+            "decorators": [
+              "legacy(\"deleteFinished\")",
+              "permission(Perms.DELETE)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1136,
+            "function": "pyload.core.api.Api.restart_failed",
+            "decorators": [
+              "legacy(\"restartFailed\")",
+              "permission(Perms.MODIFY)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1145,
+            "function": "pyload.core.api.Api.get_package_order",
+            "decorators": [
+              "legacy(\"getPackageOrder\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1165,
+            "function": "pyload.core.api.Api.get_file_order",
+            "decorators": [
+              "legacy(\"getFileOrder\")",
+              "permission(Perms.LIST)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1183,
+            "function": "pyload.core.api.Api.is_captcha_waiting",
+            "decorators": [
+              "legacy(\"isCaptchaWaiting\")",
+              "permission(Perms.STATUS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1196,
+            "function": "pyload.core.api.Api.get_captcha_task",
+            "decorators": [
+              "legacy(\"getCaptchaTask\")",
+              "permission(Perms.STATUS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1219,
+            "function": "pyload.core.api.Api.get_captcha_task_status",
+            "decorators": [
+              "legacy(\"getCaptchaTaskStatus\")",
+              "permission(Perms.STATUS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1233,
+            "function": "pyload.core.api.Api.set_captcha_result",
+            "decorators": [
+              "legacy(\"setCaptchaResult\")",
+              "permission(Perms.STATUS)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1249,
+            "function": "pyload.core.api.Api.get_events",
+            "decorators": [
+              "legacy(\"getEvents\")",
+              "permission(Perms.STATUS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1285,
+            "function": "pyload.core.api.Api.get_accounts",
+            "decorators": [
+              "legacy(\"getAccounts\")",
+              "permission(Perms.ACCOUNTS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1317,
+            "function": "pyload.core.api.Api.get_account_types",
+            "decorators": [
+              "legacy(\"getAccountTypes\")",
+              "permission(Perms.ANY)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1328,
+            "function": "pyload.core.api.Api.update_account",
+            "decorators": [
+              "legacy(\"updateAccount\")",
+              "permission(Perms.ACCOUNTS)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1338,
+            "function": "pyload.core.api.Api.remove_account",
+            "decorators": [
+              "legacy(\"removeAccount\")",
+              "permission(Perms.ACCOUNTS)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1349,
+            "function": "pyload.core.api.Api.check_auth",
+            "decorators": [
+              "legacy(\"checkAuth\")",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1360,
+            "function": "pyload.core.api.Api.user_exists",
+            "decorators": [
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1371,
+            "function": "pyload.core.api.Api.is_authorized",
+            "decorators": [
+              "legacy(\"isAuthorized\")",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1388,
+            "function": "pyload.core.api.Api.get_userdir",
+            "decorators": [
+              "permission(Perms.SETTINGS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1393,
+            "function": "pyload.core.api.Api.get_cachedir",
+            "decorators": [
+              "permission(Perms.SETTINGS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1399,
+            "function": "pyload.core.api.Api.getUserData",
+            "decorators": [
+              "permission(Perms.ANY)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1417,
+            "function": "pyload.core.api.Api.get_userdata",
+            "decorators": [
+              "permission(Perms.ANY)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1436,
+            "function": "pyload.core.api.Api.getAllUserData",
+            "decorators": [
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1453,
+            "function": "pyload.core.api.Api.get_all_userdata",
+            "decorators": [
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1472,
+            "function": "pyload.core.api.Api.get_services",
+            "decorators": [
+              "legacy(\"getServices\")",
+              "permission(Perms.STATUS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1487,
+            "function": "pyload.core.api.Api.has_service",
+            "decorators": [
+              "legacy(\"hasService\")",
+              "permission(Perms.STATUS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1500,
+            "function": "pyload.core.api.Api.service_call",
+            "decorators": [
+              "permission(Perms.STATUS)",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1525,
+            "function": "pyload.core.api.Api._call",
+            "decorators": [
+              "permission(Perms.STATUS)"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1551,
+            "function": "pyload.core.api.Api.get_all_info",
+            "decorators": [
+              "legacy(\"getAllInfo\")",
+              "permission(Perms.STATUS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1562,
+            "function": "pyload.core.api.Api.get_info_by_plugin",
+            "decorators": [
+              "legacy(\"getInfoByPlugin\")",
+              "permission(Perms.STATUS)",
+              "get"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1572,
+            "function": "pyload.core.api.Api.add_user",
+            "decorators": [
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1579,
+            "function": "pyload.core.api.Api.remove_user",
+            "decorators": [
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1587,
+            "function": "pyload.core.api.Api.change_password",
+            "decorators": [
+              "legacy(\"changePassword\")",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/api/__init__.py",
+            "line": 1595,
+            "function": "pyload.core.api.Api.set_user_permission",
+            "decorators": [
+              "legacy(\"setUserPermission\")",
+              "post"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/managers/thread_manager.py",
+            "line": 76,
+            "function": "pyload.core.managers.thread_manager.ThreadManager.create_result_thread",
+            "decorators": [
+              "lock"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/managers/thread_manager.py",
+            "line": 90,
+            "function": "pyload.core.managers.thread_manager.ThreadManager.get_info_result",
+            "decorators": [
+              "lock"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          },
+          {
+            "file": "src/pyload/core/managers/thread_manager.py",
+            "line": 104,
+            "function": "pyload.core.managers.thread_manager.ThreadManager.set_info_results",
+            "decorators": [
+              "lock"
+            ],
+            "graph_node_present": false,
+            "callback_registration_verified": false,
+            "reason": "decorator_syntax_does_not_prove_framework_callback_invocation"
+          }
+        ]
+      }
+    ],
+    "call_boundary_summary": {
+      "available": true,
+      "counts": {
+        "enclosing_definition_absent": 293,
+        "symbolic_target": 63,
+        "missing_graph_edge": 24,
+        "ambiguous_graph_location": 8,
+        "graph_target_observed": 11
+      },
+      "graph_location_anomalies": 0,
+      "local_ccec_review_count": 0,
+      "proves_taint_propagation": false
+    },
+    "effective_gap_type": "mixed_case",
+    "raw_final_result": "finding",
+    "final_result": "finding",
+    "closure_accepted": true,
+    "closure_failures": [],
+    "deferred_ccec_probe_admitted": false,
+    "runtime_path_proven_after_ccec": false,
+    "attempt_count": 2,
+    "pass_at": 2
+  },
+  "oracle_accessed": false,
+  "closure_validation": {
+    "accepted": true,
+    "checks": {
+      "oracle_accessed_false": true,
+      "analysis_process_completed": true,
+      "final_finding": true,
+      "ccec_materialized_when_required": true,
+      "ccec_application_reliable_when_required": true,
+      "ctpc_forced_when_required": true,
+      "ccec_llm_b_review_when_required": true,
+      "ctpc_llm_b_review_when_required": true,
+      "ctpc_path_proven_by_static_or_runtime_when_required": true,
+      "trace_validation_accepted": true
+    },
+    "failures": [],
+    "raw_result": "finding",
+    "ccec_required": true,
+    "ctpc_required": true,
+    "static_dataflow_graph_coverage": {
+      "available": true,
+      "path_found": true,
+      "covered": true,
+      "missing": [],
+      "source_node": "src/pyload/core/api/__init__.py::Api.set_config_value::source:value",
+      "sink_node": "src/pyload/core/managers/thread_manager.py::ThreadManager.try_reconnect::sink:subprocess.run",
+      "path_edge_count": 6
+    },
+    "ccec_checkerMatched": 0,
+    "ctpc_path_proof_basis": "static_dataflow_graph",
+    "ccec_materializedMatched": 4,
+    "ccec_verifiedMaterializedEdgeCount": 1,
+    "ctpc_forcedFindings": 4,
+    "runtime_path_probe": null,
+    "trace_validation": {
+      "schema_version": "lapis.finding_trace_validation.v2",
+      "finding_count": 1,
+      "accepted_finding_count": 1,
+      "rejected_finding_count": 0,
+      "accepted": true,
+      "expected_source": {
+        "file": "src/pyload/core/api/__init__.py",
+        "line": 210,
+        "symbol": "value",
+        "expr": "def set_config_value(self, category: str, option: str, value: Any, section: str = \"core\") -> None:"
+      },
+      "expected_sink": {
+        "file": "src/pyload/core/managers/thread_manager.py",
+        "line": 199,
+        "callee": "subprocess.run",
+        "argument": "reconnect_script",
+        "expr": "subprocess.run(reconnect_script)"
+      },
+      "findings": [
+        {
+          "run_index": 0,
+          "index": 0,
+          "location_count": 8,
+          "all_locations_valid": true,
+          "source_endpoint_present": true,
+          "sink_endpoint_present": true,
+          "expected_source_present": true,
+          "source_at_trace_origin": true,
+          "expected_sink_present": true,
+          "accepted": true,
+          "thread_flows": [
+            {
+              "code_flow_index": 0,
+              "thread_flow_index": 0,
+              "location_count": 8,
+              "locations": [
+                {
+                  "uri": "file:///src/pyload/core/api/__init__.py",
+                  "line": 210,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC source-origin fact reconnect_script reached the validated sink argument",
+                  "source_label": true,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///src/pyload/core/managers/thread_manager.py",
+                  "line": 176,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC e3_mapping_entry_to_config_get_return: The sliced AST edge transfers the stored configuration mapping value through the config getter receiver alias to its return value.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///src/pyload/core/managers/thread_manager.py",
+                  "line": 176,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC e4_config_get_return_to_reconnect_script: The config getter call result is assigned to reconnect_script.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///src/pyload/core/api/__init__.py",
+                  "line": 210,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC static-source-anchor-210-value: Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///src/pyload/core/api/__init__.py",
+                  "line": 234,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC e1_set_config_value_to_config_set: The configured source formal value is passed as argument index 2 to the uniquely resolved config setter formal value.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///src/pyload/core/config/parser.py",
+                  "line": 335,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC static-obligation-dict-item-value-335-value: A source-reached value is assigned into a statically observed indexed mapping entry.",
+                  "source_label": false,
+                  "sink_label": false,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///src/pyload/core/managers/thread_manager.py",
+                  "line": 199,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "LAPIS CTPC e5_reconnect_script_to_subprocess_run: The reconnect_script value reaches the configured subprocess.run sink argument.",
+                  "source_label": false,
+                  "sink_label": true,
+                  "contract_evidence": true,
+                  "trace_gap": false
+                },
+                {
+                  "uri": "file:///src/pyload/core/managers/thread_manager.py",
+                  "line": 199,
+                  "exists": true,
+                  "line_valid": true,
+                  "affected_node_name": "subprocess.run",
+                  "source_label": false,
+                  "sink_label": true,
+                  "contract_evidence": false,
+                  "trace_gap": false
+                }
+              ],
+              "all_locations_valid": true,
+              "source_endpoint_present": true,
+              "sink_endpoint_present": true,
+              "source_at_trace_origin": true,
+              "expected_source_present": true,
+              "expected_sink_present": true,
+              "structurally_valid": true,
+              "requires_propagation_review": false,
+              "strict_actual_trace_accepted": false,
+              "runtime_path_evidence": {
+                "accepted": true,
+                "checks": {
+                  "runtime_probe_accepted": false,
+                  "runtime_probe_source_assignment_observed": false,
+                  "runtime_probe_source_return_identity_matches": false,
+                  "runtime_probe_source_parameter_binding_observed": false,
+                  "runtime_probe_source_binding_proven": false,
+                  "runtime_probe_endpoints_match_configuration": false,
+                  "runtime_probe_observed_source_identity_at_sink": false,
+                  "runtime_identity_path_proven": false,
+                  "static_dataflow_path_proven": true,
+                  "ctpc_static_path_covered": true,
+                  "path_evidence_sites_present_in_sarif": true,
+                  "static_ccec_bridge_sites_verified": false,
+                  "path_evidence_sites_accounted_for": true,
+                  "configured_source_present_before_sink": true,
+                  "configured_sink_present_in_trace": true,
+                  "ccec_review_accepted": true,
+                  "ccec_application_reliable": true,
+                  "ccec_dispatches_exactly_observed": true,
+                  "ccec_dispatches_join_static_path": true,
+                  "ccec_dispatch_target_reaches_static_sink_path": true,
+                  "ccec_dispatches_join_runtime_path": false,
+                  "ccec_dispatch_sites_present_in_sarif": false,
+                  "ccec_dispatch_target_sink_path_present_in_sarif": true,
+                  "yasa_source_observed_after_ccec": true,
+                  "yasa_sink_observed_after_ccec": true,
+                  "yasa_configured_sink_reached_after_ccec": true,
+                  "ctpc_review_accepted": true,
+                  "ctpc_finding_observed": true,
+                  "static_route_proven": true,
+                  "runtime_route_proven": false,
+                  "route_proof_available": true
+                },
+                "static_path_site_count": 5,
+                "sarif_path_site_count": 5,
+                "reviewed_dispatch_count": 1,
+                "runtime_path_site_count": 0,
+                "proof_kind": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
+              },
+              "acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+              "accepted": true,
+              "failures": []
+            }
+          ],
+          "locations": [
+            {
+              "uri": "file:///src/pyload/core/api/__init__.py",
+              "line": 210,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC source-origin fact reconnect_script reached the validated sink argument",
+              "source_label": true,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/managers/thread_manager.py",
+              "line": 176,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC e3_mapping_entry_to_config_get_return: The sliced AST edge transfers the stored configuration mapping value through the config getter receiver alias to its return value.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/managers/thread_manager.py",
+              "line": 176,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC e4_config_get_return_to_reconnect_script: The config getter call result is assigned to reconnect_script.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/api/__init__.py",
+              "line": 210,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC static-source-anchor-210-value: Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/api/__init__.py",
+              "line": 234,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC e1_set_config_value_to_config_set: The configured source formal value is passed as argument index 2 to the uniquely resolved config setter formal value.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/config/parser.py",
+              "line": 335,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC static-obligation-dict-item-value-335-value: A source-reached value is assigned into a statically observed indexed mapping entry.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/managers/thread_manager.py",
+              "line": 199,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC e5_reconnect_script_to_subprocess_run: The reconnect_script value reaches the configured subprocess.run sink argument.",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/managers/thread_manager.py",
+              "line": 199,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "subprocess.run",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": false,
+              "trace_gap": false
+            }
+          ]
+        }
+      ],
+      "strict_actual_trace_accepted": false,
+      "acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+      "runtime_path_evidence": {
+        "accepted": true,
+        "flows": [
+          {
+            "accepted": true,
+            "checks": {
+              "runtime_probe_accepted": false,
+              "runtime_probe_source_assignment_observed": false,
+              "runtime_probe_source_return_identity_matches": false,
+              "runtime_probe_source_parameter_binding_observed": false,
+              "runtime_probe_source_binding_proven": false,
+              "runtime_probe_endpoints_match_configuration": false,
+              "runtime_probe_observed_source_identity_at_sink": false,
+              "runtime_identity_path_proven": false,
+              "static_dataflow_path_proven": true,
+              "ctpc_static_path_covered": true,
+              "path_evidence_sites_present_in_sarif": true,
+              "static_ccec_bridge_sites_verified": false,
+              "path_evidence_sites_accounted_for": true,
+              "configured_source_present_before_sink": true,
+              "configured_sink_present_in_trace": true,
+              "ccec_review_accepted": true,
+              "ccec_application_reliable": true,
+              "ccec_dispatches_exactly_observed": true,
+              "ccec_dispatches_join_static_path": true,
+              "ccec_dispatch_target_reaches_static_sink_path": true,
+              "ccec_dispatches_join_runtime_path": false,
+              "ccec_dispatch_sites_present_in_sarif": false,
+              "ccec_dispatch_target_sink_path_present_in_sarif": true,
+              "yasa_source_observed_after_ccec": true,
+              "yasa_sink_observed_after_ccec": true,
+              "yasa_configured_sink_reached_after_ccec": true,
+              "ctpc_review_accepted": true,
+              "ctpc_finding_observed": true,
+              "static_route_proven": true,
+              "runtime_route_proven": false,
+              "route_proof_available": true
+            },
+            "static_path_site_count": 5,
+            "sarif_path_site_count": 5,
+            "reviewed_dispatch_count": 1,
+            "runtime_path_site_count": 0,
+            "proof_kind": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
+          }
+        ]
+      },
+      "validation_scope": "configured endpoints and per-thread source locations; contract labels alone do not prove propagation"
+    },
+    "ccec_llm_b_review": {
+      "schema_version": "lapis.independent_contract_review.v1",
+      "kind": "ccec",
+      "status": "accepted",
+      "model": "deepseek-chat",
+      "review_mode": "batch",
+      "reviews": [
+        {
+          "edge_id": "auto_scoped_0_0",
+          "reviewed_target": {
+            "file": "src/pyload/core/managers/thread_manager.py",
+            "line": 157,
+            "function": "try_reconnect"
+          },
+          "positive_example": {
+            "scenario": "A ThreadManager instance executes run(); at line 128 self is that ThreadManager, so self.try_reconnect() dispatches to ThreadManager.try_reconnect at line 157, which reaches subprocess.run(reconnect_script) at line 199.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A subclass or unrelated object defines its own try_reconnect that does not call subprocess.run, and run() is invoked on that object; the same-name call at line 128 would not reach the line-157 definition.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "src/pyload/core/managers/thread_manager.py:128",
+            "src/pyload/core/managers/thread_manager.py:157",
+            "src/pyload/core/managers/thread_manager.py:199",
+            "src/pyload/core/__init__.py:226",
+            "src/pyload/core/__init__.py:453"
+          ],
+          "verdict": "supported",
+          "reason": "The callsite self.try_reconnect() at line 128 is inside ThreadManager.run, and the only candidate definition is ThreadManager.try_reconnect at line 157, which directly reaches subprocess.run at line 199. The receiver is the enclosing ThreadManager instance (constructed at core/__init__.py:226 and dispatched at core/__init__.py:453), so the local receiver binding is established by the enclosing class rather than by name equality alone; the guard correctly conditions the edge on that resolution."
+        }
+      ],
+      "missing_edge_ids": [],
+      "summary": "Single CCEC edge is supported: the local callsite and target definition are in the same class, the receiver is the enclosing ThreadManager instance, and the target directly reaches the configured subprocess.run sink. No runtime callback or factory evidence is claimed or needed.",
+      "feedback": []
+    },
+    "ctpc_llm_b_review": {
+      "schema_version": "lapis.independent_contract_review.v1",
+      "kind": "ctpc",
+      "status": "accepted",
+      "model": "deepseek-chat",
+      "review_mode": "batch",
+      "reviews": [
+        {
+          "edge_id": "e1_set_config_value_to_config_set",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "Api.set_config_value(category='reconnect', option='script', value='curl http://x') executes line 234; the third positional argument 'curl http://x' is bound to ConfigParser.set's formal parameter 'value'.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "Api.set_config_value(category='reconnect', option='script', value='curl http://x') where the call at line 234 is instead self.pyload.config.set_plugin(...) or the value is passed as the 'section' argument; the setter formal 'value' does not receive the source value.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "src/pyload/core/api/__init__.py:210",
+            "src/pyload/core/api/__init__.py:234",
+            "dfg-1191-call_argument_to_parameter"
+          ],
+          "verdict": "supported",
+          "reason": "The static_dataflow_graph path edge dfg-1191-call_argument_to_parameter has kind call_argument_to_parameter, argument_index 2, callee 'set', formal_parameter 'value', endpoints matching the proposed from/to expressions, and file/line/code matching the current source (src/pyload/core/api/__init__.py:234)."
+        },
+        {
+          "edge_id": "e2_config_set_to_mapping_entry",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "ConfigParser.set(section='reconnect', option='script', value='curl http://x') executes line 335, storing the formal 'value' into self.config['reconnect']['script']['value'].",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "ConfigParser.set writes to self.config[section][option]['desc'] or to self.plugin[plugin][option]['value'] instead of self.config[section][option]['value']; the mapping entry under the 'value' key is not written.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "src/pyload/core/config/parser.py:335",
+            "dfg-0707-dict_item_value"
+          ],
+          "verdict": "supported",
+          "reason": "Path edge dfg-0707-dict_item_value has kind dict_item_value, mapping_key '\"value\"', mapping_variable 'self.config[section][option]', endpoints matching the proposed from/to expressions, and file/line/code matching the current source."
+        },
+        {
+          "edge_id": "e3_mapping_entry_to_config_get_return",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "ThreadManager.try_reconnect calls self.pyload.config.get('reconnect','script') at line 176; the shared Core.config ConfigParser instance (constructed at Core._init_config line 124 and shared with Api/ThreadManager via Core(self)) returns the stored mapping value.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "A different ConfigParser instance (e.g. a plugin config or a locally constructed parser) is used as the receiver of .get('reconnect','script'); the shared Core.config store is not the receiver, so the stored mapping value does not reach the return.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "src/pyload/core/managers/thread_manager.py:176",
+            "src/pyload/core/__init__.py:124",
+            "src/pyload/core/__init__.py:182",
+            "src/pyload/core/__init__.py:226",
+            "dfg-2867-object-field-receiver-alias"
+          ],
+          "verdict": "supported",
+          "reason": "Path edge dfg-2867-object-field-receiver-alias has kind object_field_receiver_alias, endpoints matching the proposed from/to expressions, and file/line/code matching the current source; shared_store_proof documents the single Core.config ConfigParser field shared by Api and ThreadManager.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-2867-object-field-receiver-alias",
+            "operator": "object_field_receiver_alias",
+            "file": "src/pyload/core/managers/thread_manager.py",
+            "line": 176,
+            "from": "self.config[section][option][\"value\"]",
+            "to": "$return"
+          }
+        },
+        {
+          "edge_id": "e4_config_get_return_to_reconnect_script",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "ThreadManager.try_reconnect executes reconnect_script = self.pyload.config.get('reconnect','script') at line 176; the getter's return value is assigned to reconnect_script.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "The getter result is assigned to a different local (e.g. reconnect_enabled) or discarded, so reconnect_script is not bound to the getter return.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "src/pyload/core/managers/thread_manager.py:176",
+            "dfg-2538-call_result_to_assignment"
+          ],
+          "verdict": "supported",
+          "reason": "Path edge dfg-2538-call_result_to_assignment has kind call_result_to_assignment, callee 'get', endpoints matching the proposed from/to expressions, and file/line/code matching the current source.",
+          "core_static_path_witness": {
+            "edge_id": "dfg-2538-call_result_to_assignment",
+            "operator": "call_result_to_assignment",
+            "file": "src/pyload/core/managers/thread_manager.py",
+            "line": 176,
+            "from": "$return",
+            "to": "reconnect_script"
+          }
+        },
+        {
+          "edge_id": "e5_reconnect_script_to_subprocess_run",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "ThreadManager.try_reconnect reaches line 199 and executes subprocess.run(reconnect_script); reconnect_script is passed as argument index 0 to subprocess.run.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "subprocess.run is called with a different argument (e.g. subprocess.run(['echo', reconnect_script])) or reconnect_script is not the argument at index 0; the sink argument is not the reconnect_script value.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "src/pyload/core/managers/thread_manager.py:199",
+            "dfg-2865-sink-argument"
+          ],
+          "verdict": "supported",
+          "reason": "Path edge dfg-2865-sink-argument has kind sink_argument, argument_index 0, endpoints matching the proposed from/to expressions, and file/line/code matching the current source; the sink anchor matches subprocess.run(reconnect_script) exactly."
+        },
+        {
+          "edge_id": "static-source-anchor-210-value",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "Api.set_config_value is invoked with a value argument; the source anchor at line 210 marks the formal parameter 'value' as the tainted source symbol.",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "Api.set_config_value is invoked with value=None or the source symbol is a different formal (e.g. 'category'); the 'value' source anchor is not exercised.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "src/pyload/core/api/__init__.py:210",
+            "dfg-2864-source-anchor"
+          ],
+          "verdict": "supported",
+          "reason": "Path edge dfg-2864-source-anchor has kind source_anchor, endpoints matching the proposed from/to expressions, and file/line/code matching the current source definition of set_config_value."
+        },
+        {
+          "edge_id": "static-obligation-dict-item-value-335-value",
+          "reviewed_target": null,
+          "positive_example": {
+            "scenario": "ConfigParser.set executes line 335, assigning the formal 'value' into the indexed mapping entry self.config[section][option]['value'].",
+            "expected": "link_or_flow"
+          },
+          "negative_example": {
+            "scenario": "ConfigParser.set writes to self.config[section][option]['desc'] or to self.plugin[plugin][option]['value']; the dict item under the 'value' key of self.config[section][option] is not written.",
+            "expected": "no_link_or_flow"
+          },
+          "evidence_refs": [
+            "src/pyload/core/config/parser.py:335",
+            "dfg-0707-dict_item_value"
+          ],
+          "verdict": "supported",
+          "reason": "Path edge dfg-0707-dict_item_value has kind dict_item_value, mapping_key '\"value\"', mapping_variable 'self.config[section][option]', endpoints matching the proposed from/to expressions, and file/line/code matching the current source."
+        }
+      ],
+      "missing_edge_ids": [],
+      "summary": "All seven proposed CTPC edges are supported by exact path edges in the supplied static_dataflow_graph (path_found=true) whose kind, endpoints, file, line and code match the current source: call_argument_to_parameter (e1), dict_item_value (e2, static-obligation), object_field_receiver_alias with shared Core.config store proof (e3), call_result_to_assignment (e4), sink_argument (e5), and source_anchor (static-source-anchor). No runtime_callback_binding or runtime identity probe is claimed, and no edge relies on decorator or registration evidence alone.",
+      "feedback": []
+    }
+  }
+}

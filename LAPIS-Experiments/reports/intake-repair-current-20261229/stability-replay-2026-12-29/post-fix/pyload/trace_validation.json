@@ -1,0 +1,323 @@
+{
+  "schema_version": "lapis.finding_trace_validation.v2",
+  "finding_count": 1,
+  "accepted_finding_count": 1,
+  "rejected_finding_count": 0,
+  "accepted": true,
+  "expected_source": {
+    "file": "src/pyload/core/api/__init__.py",
+    "line": 210,
+    "symbol": "value",
+    "expr": "def set_config_value(self, category: str, option: str, value: Any, section: str = \"core\") -> None:"
+  },
+  "expected_sink": {
+    "file": "src/pyload/core/managers/thread_manager.py",
+    "line": 199,
+    "callee": "subprocess.run",
+    "argument": "reconnect_script",
+    "expr": "subprocess.run(reconnect_script)"
+  },
+  "findings": [
+    {
+      "run_index": 0,
+      "index": 0,
+      "location_count": 8,
+      "all_locations_valid": true,
+      "source_endpoint_present": true,
+      "sink_endpoint_present": true,
+      "expected_source_present": true,
+      "source_at_trace_origin": true,
+      "expected_sink_present": true,
+      "accepted": true,
+      "thread_flows": [
+        {
+          "code_flow_index": 0,
+          "thread_flow_index": 0,
+          "location_count": 8,
+          "locations": [
+            {
+              "uri": "file:///src/pyload/core/api/__init__.py",
+              "line": 210,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC source-origin fact reconnect_script reached the validated sink argument",
+              "source_label": true,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/managers/thread_manager.py",
+              "line": 176,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC e3_mapping_entry_to_config_get_return: The sliced AST edge transfers the stored configuration mapping value through the config getter receiver alias to its return value.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/managers/thread_manager.py",
+              "line": 176,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC e4_config_get_return_to_reconnect_script: The config getter call result is assigned to reconnect_script.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/api/__init__.py",
+              "line": 210,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC static-source-anchor-210-value: Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/api/__init__.py",
+              "line": 234,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC e1_set_config_value_to_config_set: The configured source formal value is passed as argument index 2 to the uniquely resolved config setter formal value.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/config/parser.py",
+              "line": 335,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC static-obligation-dict-item-value-335-value: A source-reached value is assigned into a statically observed indexed mapping entry.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/managers/thread_manager.py",
+              "line": 199,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC e5_reconnect_script_to_subprocess_run: The reconnect_script value reaches the configured subprocess.run sink argument.",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///src/pyload/core/managers/thread_manager.py",
+              "line": 199,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "subprocess.run",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": false,
+              "trace_gap": false
+            }
+          ],
+          "all_locations_valid": true,
+          "source_endpoint_present": true,
+          "sink_endpoint_present": true,
+          "source_at_trace_origin": true,
+          "expected_source_present": true,
+          "expected_sink_present": true,
+          "structurally_valid": true,
+          "requires_propagation_review": false,
+          "strict_actual_trace_accepted": false,
+          "runtime_path_evidence": {
+            "accepted": true,
+            "checks": {
+              "runtime_probe_accepted": false,
+              "runtime_probe_source_assignment_observed": false,
+              "runtime_probe_source_return_identity_matches": false,
+              "runtime_probe_source_parameter_binding_observed": false,
+              "runtime_probe_source_binding_proven": false,
+              "runtime_probe_endpoints_match_configuration": false,
+              "runtime_probe_observed_source_identity_at_sink": false,
+              "runtime_identity_path_proven": false,
+              "static_dataflow_path_proven": true,
+              "ctpc_static_path_covered": true,
+              "path_evidence_sites_present_in_sarif": true,
+              "static_ccec_bridge_sites_verified": false,
+              "path_evidence_sites_accounted_for": true,
+              "configured_source_present_before_sink": true,
+              "configured_sink_present_in_trace": true,
+              "ccec_review_accepted": true,
+              "ccec_application_reliable": true,
+              "ccec_dispatches_exactly_observed": true,
+              "ccec_dispatches_join_static_path": true,
+              "ccec_dispatch_target_reaches_static_sink_path": true,
+              "ccec_dispatches_join_runtime_path": false,
+              "ccec_dispatch_sites_present_in_sarif": false,
+              "ccec_dispatch_target_sink_path_present_in_sarif": true,
+              "yasa_source_observed_after_ccec": true,
+              "yasa_sink_observed_after_ccec": true,
+              "yasa_configured_sink_reached_after_ccec": true,
+              "ctpc_review_accepted": true,
+              "ctpc_finding_observed": true,
+              "static_route_proven": true,
+              "runtime_route_proven": false,
+              "route_proof_available": true
+            },
+            "static_path_site_count": 5,
+            "sarif_path_site_count": 5,
+            "reviewed_dispatch_count": 1,
+            "runtime_path_site_count": 0,
+            "proof_kind": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
+          },
+          "acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+          "accepted": true,
+          "failures": []
+        }
+      ],
+      "locations": [
+        {
+          "uri": "file:///src/pyload/core/api/__init__.py",
+          "line": 210,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC source-origin fact reconnect_script reached the validated sink argument",
+          "source_label": true,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///src/pyload/core/managers/thread_manager.py",
+          "line": 176,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC e3_mapping_entry_to_config_get_return: The sliced AST edge transfers the stored configuration mapping value through the config getter receiver alias to its return value.",
+          "source_label": false,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///src/pyload/core/managers/thread_manager.py",
+          "line": 176,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC e4_config_get_return_to_reconnect_script: The config getter call result is assigned to reconnect_script.",
+          "source_label": false,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///src/pyload/core/api/__init__.py",
+          "line": 210,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC static-source-anchor-210-value: Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+          "source_label": false,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///src/pyload/core/api/__init__.py",
+          "line": 234,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC e1_set_config_value_to_config_set: The configured source formal value is passed as argument index 2 to the uniquely resolved config setter formal value.",
+          "source_label": false,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///src/pyload/core/config/parser.py",
+          "line": 335,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC static-obligation-dict-item-value-335-value: A source-reached value is assigned into a statically observed indexed mapping entry.",
+          "source_label": false,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///src/pyload/core/managers/thread_manager.py",
+          "line": 199,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC e5_reconnect_script_to_subprocess_run: The reconnect_script value reaches the configured subprocess.run sink argument.",
+          "source_label": false,
+          "sink_label": true,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///src/pyload/core/managers/thread_manager.py",
+          "line": 199,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "subprocess.run",
+          "source_label": false,
+          "sink_label": true,
+          "contract_evidence": false,
+          "trace_gap": false
+        }
+      ]
+    }
+  ],
+  "strict_actual_trace_accepted": false,
+  "acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+  "runtime_path_evidence": {
+    "accepted": true,
+    "flows": [
+      {
+        "accepted": true,
+        "checks": {
+          "runtime_probe_accepted": false,
+          "runtime_probe_source_assignment_observed": false,
+          "runtime_probe_source_return_identity_matches": false,
+          "runtime_probe_source_parameter_binding_observed": false,
+          "runtime_probe_source_binding_proven": false,
+          "runtime_probe_endpoints_match_configuration": false,
+          "runtime_probe_observed_source_identity_at_sink": false,
+          "runtime_identity_path_proven": false,
+          "static_dataflow_path_proven": true,
+          "ctpc_static_path_covered": true,
+          "path_evidence_sites_present_in_sarif": true,
+          "static_ccec_bridge_sites_verified": false,
+          "path_evidence_sites_accounted_for": true,
+          "configured_source_present_before_sink": true,
+          "configured_sink_present_in_trace": true,
+          "ccec_review_accepted": true,
+          "ccec_application_reliable": true,
+          "ccec_dispatches_exactly_observed": true,
+          "ccec_dispatches_join_static_path": true,
+          "ccec_dispatch_target_reaches_static_sink_path": true,
+          "ccec_dispatches_join_runtime_path": false,
+          "ccec_dispatch_sites_present_in_sarif": false,
+          "ccec_dispatch_target_sink_path_present_in_sarif": true,
+          "yasa_source_observed_after_ccec": true,
+          "yasa_sink_observed_after_ccec": true,
+          "yasa_configured_sink_reached_after_ccec": true,
+          "ctpc_review_accepted": true,
+          "ctpc_finding_observed": true,
+          "static_route_proven": true,
+          "runtime_route_proven": false,
+          "route_proof_available": true
+        },
+        "static_path_site_count": 5,
+        "sarif_path_site_count": 5,
+        "reviewed_dispatch_count": 1,
+        "runtime_path_site_count": 0,
+        "proof_kind": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
+      }
+    ]
+  },
+  "validation_scope": "configured endpoints and per-thread source locations; contract labels alone do not prove propagation"
+}

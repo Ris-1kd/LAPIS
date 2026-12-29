@@ -364,6 +364,14 @@ Goal:
   exactly match the configured source assignment. This proves only that one
   call result enters that source variable; it does not authorize any other
   static transfer or replace the concrete sink edge.
+- A `static_evidence_transfer` may also use an operator that appears on an exact
+  edge in `static_dataflow_graph.path_edges` when `path_found` is true. Preserve
+  the graph edge's event, source and target access paths, operator, and exact
+  source file, line, and code. Core and LLM-B validate that the edge is part of
+  the source-to-sink path and still matches the dataset source. Supported
+  operators include mapping/collection element transfer, sequence concatenation,
+  object-field reads and receiver aliases, and mapping lookup defaults. Do not
+  infer an adjacent transfer from a matching variable name or line alone.
 - When the Evidence Pack contains top_k_edges with kind method_argument_propagation,
   emit one propagation edge for each source-to-sink-relevant callsite in that list.
   Do not substitute unrelated percent_mapping_key or diagnostic-string edges for

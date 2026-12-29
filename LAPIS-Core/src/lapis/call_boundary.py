@@ -9,6 +9,7 @@ from typing import Any
 
 from .python_binding import definition_identity
 from .path_compat import ast_unparse
+from .task_queue_dispatch import discover_registered_task_dispatches
 
 
 def inspect_call_boundaries(dataset: Path | None, graph_path: Path | None,
@@ -20,6 +21,7 @@ def inspect_call_boundaries(dataset: Path | None, graph_path: Path | None,
         "decorated_definitions": [], "returned_classes": [], "registry_lookups": [],
         "factory_result_bindings": [], "closure_captures": [],
         "framework_dispatch_sites": [],
+        "registered_task_dispatches": [],
         "framework_return_chains": [],
         "diagnostic_actions": [], "read_errors": [], "local_ccec_review_requests": [],
         "unlocated_graph_edges": [],
@@ -703,5 +705,15 @@ def inspect_call_boundaries(dataset: Path | None, graph_path: Path | None,
             "requires_review": ["receiver_identity_and_possible_rebinding", "actual_to_formal_binding",
                                 "branch_and_dispatch_guards", "framework_semantics_if_callback"],
             "automatic_edge_allowed": False, "proves_taint_propagation": False,
+        })
+    result["registered_task_dispatches"] = discover_registered_task_dispatches(
+        dataset, source, call_line=None, sink_anchor=sink
+    )
+    if result["registered_task_dispatches"]:
+        result["diagnostic_actions"].append({
+            "kind": "review_registered_task_queue_dispatch",
+            "automatic_edge_allowed": False,
+            "source_dispatch_verified": True,
+            "count": len(result["registered_task_dispatches"]),
         })
     return result

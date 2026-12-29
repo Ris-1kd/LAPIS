@@ -1,0 +1,56 @@
+{
+  "cve": "CVE-2026-33310",
+  "dataset_dir": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/benchmarks/mixed_case/cve-2026-33310-intake/source",
+  "rule_file": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/benchmarks/mixed_case/cve-2026-33310-intake/rules/final-sink-only.json",
+  "source": {
+    "file": "intake/catalog/base.py",
+    "line": 462,
+    "symbol": "self",
+    "expr": "def __getitem__(self, key):"
+  },
+  "sink": {
+    "file": "intake/catalog/utils.py",
+    "line": 168,
+    "callee": "subprocess.check_output",
+    "argument": "cmd",
+    "expr": "default = subprocess.check_output(cmd).rstrip().decode(\"utf8\")"
+  },
+  "analysis_scope": {
+    "source_files": [
+      "intake/catalog/base.py"
+    ],
+    "sink_files": [
+      "intake/catalog/utils.py"
+    ],
+    "functions_of_interest": [],
+    "scope_source": "derived_from_allowed_source_sink_anchors",
+    "manifest_entrypoint": "__getitem__"
+  },
+  "promotion": {
+    "source": "manifest.json",
+    "oracle_blind": true,
+    "benchmark_dir": "../../../../benchmarks/mixed_case/cve-2026-33310-intake"
+  },
+  "baseline_summary": "/home/unszzz/work/lapis-mix-three-cves-20261229/LAPIS-Experiments/reports/mix-three-case-2026-12-29/cve-2026-33310-intake/run/preparation/baseline/scan_summary.json",
+  "inference_policy": {
+    "answer_labels_removed": true,
+    "forbidden_keys": [
+      "affected_version",
+      "breakpoint",
+      "case_id",
+      "category",
+      "difficulty",
+      "expected_repair_order",
+      "expected_result",
+      "gap_type",
+      "observed_callsite",
+      "official_references",
+      "oracle",
+      "project",
+      "public_callsite",
+      "references",
+      "repair_branch",
+      "vulnerability"
+    ]
+  }
+}

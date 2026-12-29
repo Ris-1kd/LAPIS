@@ -248,6 +248,7 @@ def _runtime_route_evidence_status(
         "call_return_to_assignment", "nested_call_return",
         "constructor_result_to_return", "kwargs_mapping_entry_forward",
         "kwargs_mapping_value_to_parameter", "sequence_subclass_constructor",
+        "object_field_receiver_alias",
     }
     observed_sites = Counter()
     for location in locations:
@@ -265,6 +266,103 @@ def _runtime_route_evidence_status(
             path_edges_complete = False
             continue
         required_sites[(path.resolve(), line)] += 1
+
+    def _dispatch_target_sink_site(dispatch: dict[str, Any]) -> tuple[Path, int] | None:
+        """Return the sink site when the exact consumed target joins the static path."""
+        target_file = _artifact_path(dataset_dir, str(dispatch.get("target_file") or ""))
+        target_function = str(dispatch.get("target_function") or "").rsplit(".", 1)[-1]
+        try:
+            target_line = int(dispatch.get("target_line") or 0)
+            dispatch_line = int(dispatch.get("callsite_line") or 0)
+        except (TypeError, ValueError):
+            return None
+        dispatch_file = _artifact_path(dataset_dir, str(dispatch.get("callsite_file") or ""))
+        if target_file is None or target_line <= 0 or not target_function or dispatch_file is None or dispatch_line <= 0:
+            return None
+        try:
+            tree = ast.parse(target_file.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, SyntaxError):
+            return None
+        definitions = [
+            node for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and int(getattr(node, "lineno", 0) or 0) == target_line
+            and node.name == target_function
+        ]
+        same_name_definitions = [
+            node for node in ast.walk(tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == target_function
+        ]
+        if len(definitions) != 1 or len(same_name_definitions) != 1:
+            return None
+        definition = definitions[0]
+        definition_start = int(getattr(definition, "lineno", target_line) or target_line)
+        definition_end = int(getattr(definition, "end_lineno", definition_start) or definition_start)
+
+        # A CCEC dispatch can be the control-flow bridge into the method that
+        # owns the statically proven sink, even when its caller-side callsite
+        # is absent from the value-flow graph. Accept that bridge only when
+        # the exact configured sink site is on the same static path and lies
+        # inside the uniquely resolved consumed target definition.
+        expected_sink_file = _artifact_path(
+            dataset_dir, str((expected_sink or {}).get("file") or "")
+        )
+        try:
+            expected_sink_line = int((expected_sink or {}).get("line") or 0)
+        except (TypeError, ValueError):
+            expected_sink_line = 0
+        if (expected_sink_file is not None
+                and expected_sink_file.resolve() == target_file.resolve()
+                and definition_start <= expected_sink_line <= definition_end):
+            for edge in path_edges:
+                sink_node = str(edge.get("to") or "")
+                if (edge.get("kind") not in {"sink_argument", "sink_receiver_argument"}
+                        and "::sink:" not in sink_node):
+                    continue
+                site = edge.get("evidence") or {}
+                site_file = _artifact_path(dataset_dir, str(site.get("file") or ""))
+                try:
+                    site_line = int(site.get("line") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if (site_file is not None
+                        and site_file.resolve() == expected_sink_file.resolve()
+                        and site_line == expected_sink_line):
+                    return site_file.resolve(), site_line
+
+        dispatch_indexes = [
+            index for index, edge in enumerate(path_edges)
+            if edge.get("kind") in transfer_kinds
+            and (edge.get("evidence") or {}).get("line") == dispatch_line
+            and _artifact_path(dataset_dir, str(((edge.get("evidence") or {}).get("file")) or "")) == dispatch_file
+        ]
+        if len(dispatch_indexes) != 1:
+            return None
+        target_prefix = "{}::{}::".format(
+            str(dispatch.get("target_file") or "").replace("\\", "/").lstrip("/"),
+            target_function,
+        )
+        target_on_path = any(
+            target_prefix in str(edge.get("from") or "")
+            or target_prefix in str(edge.get("to") or "")
+            for edge in path_edges[dispatch_indexes[0]:]
+        )
+        if not target_on_path:
+            return None
+        for edge in reversed(path_edges[dispatch_indexes[0]:]):
+            sink_node = str(edge.get("to") or "")
+            if edge.get("kind") not in {"sink_argument", "sink_receiver_argument"} and "::sink:" not in sink_node:
+                continue
+            site = edge.get("evidence") or {}
+            site_file = _artifact_path(dataset_dir, str(site.get("file") or ""))
+            try:
+                site_line = int(site.get("line") or 0)
+            except (TypeError, ValueError):
+                continue
+            if site_file is not None and site_line > 0:
+                return site_file.resolve(), site_line
+        return None
 
     source_match_indexes = [
         index for index, location in enumerate(locations)
@@ -295,7 +393,7 @@ def _runtime_route_evidence_status(
         if expected_source_file is not None and expected_source_line > 0
         else None
     )
-    path_sites_covered = path_edges_complete and all(
+    path_sites_present_in_sarif = path_edges_complete and all(
         observed_sites[site] > 0
         or (site == expected_source_site and configured_source_precedes_sink)
         for site in required_sites
@@ -333,6 +431,7 @@ def _runtime_route_evidence_status(
 
     dispatches_exact = bool(dispatches)
     dispatches_on_path = bool(dispatches)
+    dispatch_target_sink_sites: list[tuple[Path, int] | None] = []
     for dispatch in dispatches:
         try:
             line = int(dispatch.get("callsite_line") or 0)
@@ -350,7 +449,21 @@ def _runtime_route_evidence_status(
             and _artifact_path(dataset_dir, str(((edge.get("evidence") or {}).get("file")) or "")) == path
             for edge in path_edges
         )
+        target_sink_site = _dispatch_target_sink_site(dispatch)
+        dispatch_target_sink_sites.append(target_sink_site)
+        if not on_path and target_sink_site is not None:
+            on_path = True
         dispatches_on_path = dispatches_on_path and on_path
+    ccec_dispatch_target_reaches_static_sink_path = bool(dispatches) and all(
+        site is not None for site in dispatch_target_sink_sites
+    )
+    ccec_dispatch_target_sink_path_present_in_sarif = (
+        ccec_dispatch_target_reaches_static_sink_path
+        and all(
+            site is not None and observed_sites[site] > 0
+            for site in dispatch_target_sink_sites
+        )
+    )
 
     probe_source_path = _artifact_path(dataset_dir, str(probe_source.get("file") or ""))
     probe_sink_path = _artifact_path(dataset_dir, str(probe_sink.get("file") or ""))
@@ -460,6 +573,50 @@ def _runtime_route_evidence_status(
         dispatches_exact and ccec_dispatches_join_runtime_path
     )
 
+    # An interprocedural edge can be present in the source-derived static
+    # path while YASA's SARIF lists only the CTPC-local transfer sites. Account
+    # for omitted call/parameter sites only after an exact consumed CCEC edge
+    # joins that same static path and its target reaches the configured sink.
+    static_ccec_bridge_sites: set[tuple[Path, int]] = set()
+    if (evidence.get("static_dataflow_path_proven") is True
+            and evidence.get("ctpc_static_path_covered") is True
+            and dispatches_exact and dispatches_on_path):
+        for dispatch in dispatches:
+            if _dispatch_target_sink_site(dispatch) is None:
+                continue
+            try:
+                dispatch_line = int(dispatch.get("callsite_line") or 0)
+            except (TypeError, ValueError):
+                continue
+            dispatch_file = _artifact_path(dataset_dir, str(dispatch.get("callsite_file") or ""))
+            if dispatch_file is None or dispatch_line <= 0:
+                continue
+            dispatch_indexes = [
+                index for index, edge in enumerate(path_edges)
+                if edge.get("kind") in transfer_kinds
+                and (edge.get("evidence") or {}).get("line") == dispatch_line
+                and _artifact_path(dataset_dir, str(((edge.get("evidence") or {}).get("file")) or "")) == dispatch_file
+            ]
+            if len(dispatch_indexes) != 1:
+                continue
+            for edge in path_edges[dispatch_indexes[0]:]:
+                if edge.get("kind") not in transfer_kinds:
+                    continue
+                site = edge.get("evidence") or {}
+                path = _artifact_path(dataset_dir, str(site.get("file") or ""))
+                try:
+                    line = int(site.get("line") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if path is not None and line > 0:
+                    static_ccec_bridge_sites.add((path.resolve(), line))
+    path_sites_accounted_for = path_edges_complete and all(
+        observed_sites[site] > 0
+        or (site == expected_source_site and configured_source_precedes_sink)
+        or site in static_ccec_bridge_sites
+        for site in required_sites
+    )
+
     checks = {
         "runtime_probe_accepted": probe.get("accepted") is True and probe.get("status") == "accepted",
         "runtime_probe_source_assignment_observed": probe_source.get("assignment_observed") is True,
@@ -477,15 +634,19 @@ def _runtime_route_evidence_status(
         "runtime_identity_path_proven": runtime_probe_identity_path_proven,
         "static_dataflow_path_proven": evidence.get("static_dataflow_path_proven") is True,
         "ctpc_static_path_covered": evidence.get("ctpc_static_path_covered") is True,
-        "path_evidence_sites_present_in_sarif": path_sites_covered,
+        "path_evidence_sites_present_in_sarif": path_sites_present_in_sarif,
+        "static_ccec_bridge_sites_verified": bool(static_ccec_bridge_sites),
+        "path_evidence_sites_accounted_for": path_sites_accounted_for,
         "configured_source_present_before_sink": bool(source_match_indexes) and configured_source_precedes_sink,
         "configured_sink_present_in_trace": bool(sink_match_indexes),
         "ccec_review_accepted": evidence.get("ccec_review_accepted") is True,
         "ccec_application_reliable": evidence.get("ccec_application_reliable") is True and verified_ccec_count > 0,
         "ccec_dispatches_exactly_observed": dispatches_exact and len(dispatches) == verified_ccec_count,
         "ccec_dispatches_join_static_path": evidence.get("reviewed_ccec_path_joined") is True and dispatches_on_path,
+        "ccec_dispatch_target_reaches_static_sink_path": ccec_dispatch_target_reaches_static_sink_path,
         "ccec_dispatches_join_runtime_path": ccec_dispatches_join_runtime_path,
         "ccec_dispatch_sites_present_in_sarif": ccec_dispatch_sites_present_in_sarif,
+        "ccec_dispatch_target_sink_path_present_in_sarif": ccec_dispatch_target_sink_path_present_in_sarif,
         "yasa_source_observed_after_ccec": source_count > 0,
         "yasa_sink_observed_after_ccec": sink_count > 0,
         "yasa_configured_sink_reached_after_ccec": evidence.get("yasa_post_ccec_sink_reached") is True,
@@ -499,14 +660,16 @@ def _runtime_route_evidence_status(
         "yasa_configured_sink_reached_after_ccec", "ctpc_review_accepted", "ctpc_finding_observed",
     ))
     # A complete static source-to-sink graph is an independent proof route;
-    # it must not also require a runtime identity probe. Every static edge
-    # site must be present in this same SARIF flow, and each reviewed CCEC
-    # dispatch must join that graph.
+    # it must not also require a runtime identity probe. CTPC sites remain
+    # visible in SARIF, while omitted interprocedural transfer sites must be
+    # accounted for by the exact consumed CCEC bridge in the same graph.
     static_route = reviewed_consumption and all(checks[key] for key in (
         "static_dataflow_path_proven", "ctpc_static_path_covered",
-        "path_evidence_sites_present_in_sarif", "ccec_dispatches_join_static_path",
-        "ccec_dispatch_sites_present_in_sarif",
-    ))
+        "path_evidence_sites_accounted_for", "ccec_dispatches_join_static_path",
+    )) and (
+        checks["ccec_dispatch_sites_present_in_sarif"]
+        or checks["ccec_dispatch_target_sink_path_present_in_sarif"]
+    )
     runtime_route = reviewed_consumption and all(checks[key] for key in (
         "runtime_probe_accepted", "runtime_probe_source_binding_proven",
         "runtime_probe_endpoints_match_configuration",

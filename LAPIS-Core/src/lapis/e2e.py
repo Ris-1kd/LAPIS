@@ -4957,6 +4957,15 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
         "sequence_item_to_container": "static_evidence_transfer",
         "collection_container_to_element": "static_evidence_transfer",
         "collection_comprehension_element": "static_evidence_transfer",
+        "mapping_container_to_values": "static_evidence_transfer",
+        "mapping_container_to_keys": "static_evidence_transfer",
+        "comprehension_mapping_value": "static_evidence_transfer",
+        "comprehension_mapping_key": "static_evidence_transfer",
+        "comprehension_iterable_element": "static_evidence_transfer",
+        "sequence_concatenation_element": "static_evidence_transfer",
+        "object_field_receiver_alias": "static_evidence_transfer",
+        "object_field_value_read": "static_evidence_transfer",
+        "mapping_lookup_default": "static_evidence_transfer",
         "collection_pop_return": "static_evidence_transfer",
         "mapping_value_argument_to_parameter": "static_evidence_transfer",
         "kwargs_mapping_argument_to_parameter": "static_evidence_transfer",
@@ -5041,6 +5050,10 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
                 "tuple_item_to_container",
                 "sequence_item_to_container", "collection_container_to_element",
                 "collection_comprehension_element", "collection_pop_return",
+                "mapping_container_to_values", "mapping_container_to_keys",
+                "comprehension_mapping_value", "comprehension_mapping_key",
+                "comprehension_iterable_element", "sequence_concatenation_element",
+                "object_field_receiver_alias", "object_field_value_read", "mapping_lookup_default",
                 "mapping_value_argument_to_parameter", "kwargs_mapping_argument_to_parameter",
                 "kwargs_mapping_key_argument_to_parameter",
                 "sequence_subclass_constructor", "keyword_argument_to_kwargs_value",
@@ -5281,6 +5294,7 @@ def _remember_accepted_contract_execution(
     review: dict[str, Any] | None,
     contract: dict[str, Any] | None,
     run: dict[str, Any] | None,
+    validation: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Keep the accepted review/contract pair that actually produced a run."""
     if (
@@ -5289,7 +5303,7 @@ def _remember_accepted_contract_execution(
         and run is not None
         and run.get("returncode") == 0
     ):
-        return {"review": review, "contract": contract, "run": run}
+        return {"review": review, "contract": contract, "run": run, "validation": validation}
     return previous
 
 
@@ -5304,6 +5318,8 @@ def _accepted_ccec_runtime_base(execution: dict[str, Any] | None) -> dict[str, A
         not isinstance(review, dict) or review.get("status") != "accepted"
         or not isinstance(contract, dict)
         or not isinstance(run, dict) or run.get("returncode") != 0
+        or (execution.get("validation") is not None
+            and execution.get("validation", {}).get("status") != "accepted")
         or not _ccec_application_reliable(run)
         or int(
             ((run.get("contract_consumption") or {}).get("ccec") or {}).get(
@@ -5318,7 +5334,8 @@ def _accepted_ccec_runtime_base(execution: dict[str, Any] | None) -> dict[str, A
 def _apply_verified_ccec_dispatches(evidence: dict[str, Any], contract: dict[str, Any] | None,
                                     validation: dict[str, Any] | None,
                                     review: dict[str, Any] | None,
-                                    run: dict[str, Any]) -> dict[str, Any]:
+                                    run: dict[str, Any],
+                                    case_path: Path | None = None) -> dict[str, Any]:
     """Add only reviewed, exactly consumed CCEC targets to the static value graph."""
     consumption = ((run.get("contract_consumption") or {}).get("ccec") or {})
     if (
@@ -5336,6 +5353,85 @@ def _apply_verified_ccec_dispatches(evidence: dict[str, Any], contract: dict[str
     }
     structure = evidence.get("local_structure_evidence") or {}
     scoped = structure.get("scoped_function_evidence") or {}
+    # A CCEC target can be absent from baseline-scoped AST evidence precisely
+    # because the missing call edge kept YASA from reaching it. Add only the
+    # accepted CCEC target definitions and their local AST records before
+    # rebuilding the static value graph; otherwise a verified bridge has no
+    # target body in which to continue argument-to-parameter analysis.
+    target_specs = []
+    for edge in (contract or {}).get("candidate_edges") or []:
+        target = edge.get("target") or {}
+        target_file = str(target.get("file") or "").replace("\\", "/").lstrip("/")
+        target_name = str(target.get("function") or "")
+        try:
+            target_line = int(target.get("line") or 0)
+        except (TypeError, ValueError):
+            continue
+        if target_file and target_name and target_line > 0:
+            target_specs.append((target_file, target_name, target_line))
+    if case_path is not None and target_specs:
+        try:
+            from .cli import _extract_scoped_function_evidence
+
+            case = load_json(case_path)
+            dataset_dir = (case_path.parent / str(case.get("dataset_dir") or ".")).resolve()
+            existing_targets = {
+                (str(item.get("file") or "").replace("\\", "/").lstrip("/"),
+                 str(item.get("name") or ""), int(item.get("line") or 0))
+                for item in scoped.get("functions") or []
+            }
+            missing_specs = [item for item in target_specs if item not in existing_targets]
+            if missing_specs and dataset_dir.is_dir():
+                scope_case = json.loads(json.dumps(case))
+                scope = scope_case.setdefault("analysis_scope", {})
+                requested = set(str(item) for item in scope.get("functions_of_interest") or [])
+                requested.update(name for _, name, _ in missing_specs)
+                scope["functions_of_interest"] = sorted(requested)
+                scope["source_files"] = sorted(
+                    set(str(item).replace("\\", "/").lstrip("/")
+                        for item in scope.get("source_files") or [])
+                    | {file for file, _, _ in missing_specs}
+                )
+                extra = _extract_scoped_function_evidence(
+                    case_path.parent, dataset_dir, scope_case,
+                )
+                target_files = {file for file, _, _ in missing_specs}
+                target_names = {name for _, name, _ in missing_specs}
+                target_nested = {
+                    str(item.get("name") or "")
+                    for item in extra.get("functions") or []
+                    if str(item.get("file") or "").replace("\\", "/").lstrip("/") in target_files
+                    and str(item.get("parent_function") or "") in target_names
+                }
+                for key, records in extra.items():
+                    if not isinstance(records, list):
+                        continue
+                    existing = scoped.setdefault(key, [])
+                    markers = {json.dumps(item, sort_keys=True, ensure_ascii=False) for item in existing}
+                    for item in records:
+                        file_name = str(item.get("file") or "").replace("\\", "/").lstrip("/")
+                        function_name = str(item.get("function") or item.get("name") or "")
+                        if file_name not in target_files:
+                            continue
+                        if key in {"functions", "assignments", "returns", "calls", "loop_bindings",
+                                   "yield_records", "dict_comprehensions", "dict_literals", "percent_operations"}:
+                            if function_name not in target_names and function_name not in target_nested:
+                                continue
+                        marker = json.dumps(item, sort_keys=True, ensure_ascii=False)
+                        if marker not in markers:
+                            existing.append(item)
+                            markers.add(marker)
+                evidence["ccec_target_scope_evidence"] = {
+                    "targets_added": [
+                        {"file": file, "line": line, "function": name}
+                        for file, name, line in missing_specs
+                    ],
+                    "source": "accepted_ccec_target_ast_reextracted_after_materialization",
+                    "proves_taint_propagation": False,
+                }
+        except (OSError, ValueError, TypeError, SyntaxError):
+            # Do not fabricate a graph edge when target AST extraction fails.
+            pass
     functions = scoped.get("functions") or []
     calls = scoped.get("calls") or []
     applied: list[dict[str, Any]] = []
@@ -5426,6 +5522,7 @@ def _refresh_ccec_evidence(case_path: Path, run: dict[str, Any], directory: Path
     evidence = load_json(evidence_path)
     dispatch_evidence = _apply_verified_ccec_dispatches(
         evidence, ccec_contract, ccec_validation, ccec_review, run,
+        case_path=case_path,
     )
     if evidence.get("external_static_dataflow_proof"):
         from .cli import _apply_external_static_dataflow_proof
@@ -5942,6 +6039,7 @@ dependency_source_dirs: list[Path] | None = None,
             )
             ccec_execution = _remember_accepted_contract_execution(
                 ccec_execution, ccec_review, ccec_report, post_ccec_run,
+                validation=ccec_validation,
             )
             stages.append({"name": "post_ccec_rerun", "status": post_ccec_run["status"], "result": post_ccec_run["result"]})
             artifacts["post_ccec_run"] = str(runs_dir / "post-ccec_full_cve_report.json")
@@ -6157,6 +6255,7 @@ dependency_source_dirs: list[Path] | None = None,
             )
             ccec_execution = _remember_accepted_contract_execution(
                 ccec_execution, ccec_review, ccec_report, post_ccec_run,
+                validation=validation,
             )
             stages.append({
                 "name": "ccec_attempt",
@@ -6229,12 +6328,14 @@ dependency_source_dirs: list[Path] | None = None,
             _attach_langflow_payload_bridges(inference_case, post_ccec_evidence_path)
             _attach_poc_callback_bindings(inference_case, post_ccec_evidence_path)
             post_ccec_evidence = load_json(post_ccec_evidence_path)
+            accepted_ccec_path_base = _accepted_ccec_runtime_base(ccec_execution) or {}
             post_ccec_dispatch_evidence = _apply_verified_ccec_dispatches(
                 post_ccec_evidence,
-                ccec_report,
-                ccec_validation,
-                ccec_review,
-                post_ccec_run,
+                accepted_ccec_path_base.get("contract") or ccec_report,
+                accepted_ccec_path_base.get("validation") or ccec_validation,
+                accepted_ccec_path_base.get("review") or ccec_review,
+                accepted_ccec_path_base.get("run") or post_ccec_run,
+                case_path=inference_case_path,
             )
             if post_ccec_dispatch_evidence.get("applied"):
                 post_ccec_evidence_path.write_text(
@@ -6484,10 +6585,12 @@ dependency_source_dirs: list[Path] | None = None,
                         ccec_review = runtime_review
                         post_ccec_run = runtime_callback_run
                         ccec_execution = _remember_accepted_contract_execution(
-                            ccec_execution, runtime_review, runtime_contract, runtime_callback_run
+                            ccec_execution, runtime_review, runtime_contract, runtime_callback_run,
+                            validation=runtime_validation,
                         )
                         ccec_execution = _remember_accepted_contract_execution(
-                            ccec_execution, ccec_review, ccec_report, post_ccec_run
+                            ccec_execution, ccec_review, ccec_report, post_ccec_run,
+                            validation=ccec_validation,
                         )
                         current_evidence_path, current_ccec_gate, post_ccec_diagnosis = _refresh_ccec_evidence(
                             inference_case_path, post_ccec_run, evidence_dir / "post-ccec-runtime-callback",

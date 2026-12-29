@@ -1,0 +1,301 @@
+{
+  "schema_version": "lapis.finding_trace_validation.v2",
+  "finding_count": 1,
+  "accepted_finding_count": 1,
+  "rejected_finding_count": 0,
+  "accepted": true,
+  "expected_source": {
+    "file": "files/views.py",
+    "line": 215,
+    "symbol": "checksum",
+    "expr": "checksum = data[\"checksum\"]"
+  },
+  "expected_sink": {
+    "file": "files/tasks.py",
+    "line": 206,
+    "callee": "local_path.open",
+    "argument": "local_path",
+    "expr": "with local_path.open(\"wb\") as output_stream:"
+  },
+  "findings": [
+    {
+      "run_index": 0,
+      "index": 0,
+      "location_count": 7,
+      "all_locations_valid": true,
+      "source_endpoint_present": true,
+      "sink_endpoint_present": true,
+      "expected_source_present": true,
+      "source_at_trace_origin": false,
+      "expected_sink_present": true,
+      "accepted": true,
+      "thread_flows": [
+        {
+          "code_flow_index": 0,
+          "thread_flow_index": 0,
+          "location_count": 7,
+          "locations": [
+            {
+              "uri": "file:///files/views.py",
+              "line": 222,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC source-origin fact local_path reached the validated sink argument",
+              "source_label": true,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/tasks.py",
+              "line": 121,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge_assemble_file_bundle_checksum_to_checksum: The bundle_checksum value is passed as argument 0 to assemble_file, binding to its checksum formal.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/tasks.py",
+              "line": 200,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge_local_path_assignment: The source-derived checksum is used as a path component when constructing local_path, transferring the taint to the filesystem path object.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/views.py",
+              "line": 215,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC static-source-anchor-215-checksum: Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/views.py",
+              "line": 233,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC edge_delay_checksum_to_bundle_checksum: The source-derived checksum is passed as argument 0 to the delayed assemble_artifact_bundle task, binding to the bundle_checksum formal.",
+              "source_label": false,
+              "sink_label": false,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/tasks.py",
+              "line": 206,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "LAPIS CTPC static-obligation-receiver-sink-206-local_path: The source-reached receiver is the configured final sink value at this exact callsite.",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": true,
+              "trace_gap": false
+            },
+            {
+              "uri": "file:///files/tasks.py",
+              "line": 206,
+              "exists": true,
+              "line_valid": true,
+              "affected_node_name": "local_path.open",
+              "source_label": false,
+              "sink_label": true,
+              "contract_evidence": false,
+              "trace_gap": false
+            }
+          ],
+          "all_locations_valid": true,
+          "source_endpoint_present": true,
+          "sink_endpoint_present": true,
+          "source_at_trace_origin": false,
+          "expected_source_present": true,
+          "expected_sink_present": true,
+          "structurally_valid": true,
+          "requires_propagation_review": false,
+          "strict_actual_trace_accepted": false,
+          "runtime_path_evidence": {
+            "accepted": true,
+            "checks": {
+              "runtime_probe_accepted": false,
+              "runtime_probe_source_assignment_observed": false,
+              "runtime_probe_source_return_identity_matches": false,
+              "runtime_probe_source_parameter_binding_observed": false,
+              "runtime_probe_source_binding_proven": false,
+              "runtime_probe_endpoints_match_configuration": false,
+              "runtime_probe_observed_source_identity_at_sink": false,
+              "runtime_identity_path_proven": false,
+              "static_dataflow_path_proven": true,
+              "ctpc_static_path_covered": true,
+              "path_evidence_sites_present_in_sarif": true,
+              "static_ccec_bridge_sites_verified": true,
+              "path_evidence_sites_accounted_for": true,
+              "configured_source_present_before_sink": true,
+              "configured_sink_present_in_trace": true,
+              "ccec_review_accepted": true,
+              "ccec_application_reliable": true,
+              "ccec_dispatches_exactly_observed": true,
+              "ccec_dispatches_join_static_path": true,
+              "ccec_dispatch_target_reaches_static_sink_path": true,
+              "ccec_dispatches_join_runtime_path": false,
+              "ccec_dispatch_sites_present_in_sarif": true,
+              "ccec_dispatch_target_sink_path_present_in_sarif": true,
+              "yasa_source_observed_after_ccec": true,
+              "yasa_sink_observed_after_ccec": true,
+              "yasa_configured_sink_reached_after_ccec": true,
+              "ctpc_review_accepted": true,
+              "ctpc_finding_observed": true,
+              "static_route_proven": true,
+              "runtime_route_proven": false,
+              "route_proof_available": true
+            },
+            "static_path_site_count": 5,
+            "sarif_path_site_count": 5,
+            "reviewed_dispatch_count": 1,
+            "runtime_path_site_count": 0,
+            "proof_kind": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
+          },
+          "acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+          "accepted": true,
+          "failures": []
+        }
+      ],
+      "locations": [
+        {
+          "uri": "file:///files/views.py",
+          "line": 222,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC source-origin fact local_path reached the validated sink argument",
+          "source_label": true,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///files/tasks.py",
+          "line": 121,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC edge_assemble_file_bundle_checksum_to_checksum: The bundle_checksum value is passed as argument 0 to assemble_file, binding to its checksum formal.",
+          "source_label": false,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///files/tasks.py",
+          "line": 200,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC edge_local_path_assignment: The source-derived checksum is used as a path component when constructing local_path, transferring the taint to the filesystem path object.",
+          "source_label": false,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///files/views.py",
+          "line": 215,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC static-source-anchor-215-checksum: Configured source endpoint from the frozen static dataflow graph; downstream path transfers remain independently reviewed and must appear in the trace.",
+          "source_label": false,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///files/views.py",
+          "line": 233,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC edge_delay_checksum_to_bundle_checksum: The source-derived checksum is passed as argument 0 to the delayed assemble_artifact_bundle task, binding to the bundle_checksum formal.",
+          "source_label": false,
+          "sink_label": false,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///files/tasks.py",
+          "line": 206,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "LAPIS CTPC static-obligation-receiver-sink-206-local_path: The source-reached receiver is the configured final sink value at this exact callsite.",
+          "source_label": false,
+          "sink_label": true,
+          "contract_evidence": true,
+          "trace_gap": false
+        },
+        {
+          "uri": "file:///files/tasks.py",
+          "line": 206,
+          "exists": true,
+          "line_valid": true,
+          "affected_node_name": "local_path.open",
+          "source_label": false,
+          "sink_label": true,
+          "contract_evidence": false,
+          "trace_gap": false
+        }
+      ]
+    }
+  ],
+  "strict_actual_trace_accepted": false,
+  "acceptance_basis": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path",
+  "runtime_path_evidence": {
+    "accepted": true,
+    "flows": [
+      {
+        "accepted": true,
+        "checks": {
+          "runtime_probe_accepted": false,
+          "runtime_probe_source_assignment_observed": false,
+          "runtime_probe_source_return_identity_matches": false,
+          "runtime_probe_source_parameter_binding_observed": false,
+          "runtime_probe_source_binding_proven": false,
+          "runtime_probe_endpoints_match_configuration": false,
+          "runtime_probe_observed_source_identity_at_sink": false,
+          "runtime_identity_path_proven": false,
+          "static_dataflow_path_proven": true,
+          "ctpc_static_path_covered": true,
+          "path_evidence_sites_present_in_sarif": true,
+          "static_ccec_bridge_sites_verified": true,
+          "path_evidence_sites_accounted_for": true,
+          "configured_source_present_before_sink": true,
+          "configured_sink_present_in_trace": true,
+          "ccec_review_accepted": true,
+          "ccec_application_reliable": true,
+          "ccec_dispatches_exactly_observed": true,
+          "ccec_dispatches_join_static_path": true,
+          "ccec_dispatch_target_reaches_static_sink_path": true,
+          "ccec_dispatches_join_runtime_path": false,
+          "ccec_dispatch_sites_present_in_sarif": true,
+          "ccec_dispatch_target_sink_path_present_in_sarif": true,
+          "yasa_source_observed_after_ccec": true,
+          "yasa_sink_observed_after_ccec": true,
+          "yasa_configured_sink_reached_after_ccec": true,
+          "ctpc_review_accepted": true,
+          "ctpc_finding_observed": true,
+          "static_route_proven": true,
+          "runtime_route_proven": false,
+          "route_proof_available": true
+        },
+        "static_path_site_count": 5,
+        "sarif_path_site_count": 5,
+        "reviewed_dispatch_count": 1,
+        "runtime_path_site_count": 0,
+        "proof_kind": "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
+      }
+    ]
+  },
+  "validation_scope": "configured endpoints and per-thread source locations; contract labels alone do not prove propagation"
+}

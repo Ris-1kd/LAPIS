@@ -1,0 +1,402 @@
+{
+  "schema_version": "lapis.pr_overlay.v1",
+  "repository": "https://github.com/Ris-1kd/LAPIS",
+  "base_commit": "3b84241ad19f4c2ed59d8fc2f327bc2d41a618ee",
+  "created_date": "2026-12-29",
+  "included_cases": [
+    {
+      "case_id": "cve-2026-33310-intake",
+      "cve": "CVE-2026-33310",
+      "post_fix_replays": 3,
+      "closure_accepted": true
+    },
+    {
+      "case_id": "cve-2026-33509-pyload",
+      "cve": "CVE-2026-33509",
+      "post_fix_replays": 3,
+      "closure_accepted": true
+    },
+    {
+      "case_id": "cve-2026-40162-bugsink",
+      "cve": "CVE-2026-40162",
+      "post_fix_replays": 3,
+      "closure_accepted": true
+    }
+  ],
+  "python": "3.8.10",
+  "model_api_called": false,
+  "yasa_modified": false,
+  "file_count_excluding_package_manifest_and_sums": 74,
+  "files": [
+    {
+      "path": "LAPIS-Core/src/lapis/call_boundary.py",
+      "bytes": 40025,
+      "sha256": "d5ed5120a4d8e43b367d01bd2d9020c2c4f8ee76aca5d9304e975178de11bc0e"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/ccec.py",
+      "bytes": 88921,
+      "sha256": "e44793a2154dff5e43a0f2871fc5a8181ad7ea1af13cbe1fb28944b311fd491d"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/ccec_execution.py",
+      "bytes": 48165,
+      "sha256": "2fbf50af1191878aad5e81b64e4db75159856ca6c5ffaf5b0344923fe2916589"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/cli.py",
+      "bytes": 397470,
+      "sha256": "7497238f0c49ea7759e313e4d230d223339a7ff2607cb7ffc92ac7d1a02ea499"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/contract_review.py",
+      "bytes": 43260,
+      "sha256": "0f942406b7f533032806140dc07cb395605f1390bf9165e655df3d61fbdf7b10"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/diagnosis.py",
+      "bytes": 46385,
+      "sha256": "ddfebd639df424d8739094ef150d712260937fde691a9841f0e1d28d8a6fe204"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/e2e.py",
+      "bytes": 381222,
+      "sha256": "6d2ea5e6359059fe03d1c47486aea50cf1c9fdde32a7252f76b514de32fc67a3"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/feedback.py",
+      "bytes": 50052,
+      "sha256": "102a9562be2dca963aabe701843a61b6dd141ca64e3f8cc0aa602c044e2fcf22"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/gate.py",
+      "bytes": 53153,
+      "sha256": "a4f922b2315dc9b91434da9aa28c71e2435b5d6ae1d9c2fa85434458255a322c"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/llm.py",
+      "bytes": 20055,
+      "sha256": "ef6d6e19c40c60430421295710fdf9363fd82a05da4541800e561ff75e18b60e"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/prompt.py",
+      "bytes": 86704,
+      "sha256": "61157d0d55c0a179aa03f5fe29291b264f53db17e5948100323654a773f10056"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/runtime_probe.py",
+      "bytes": 44806,
+      "sha256": "291f2fd3ecce550f9420e4a46f1365952449ef0a7c68fd6fcf7c7b606486c6fa"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/task_queue_dispatch.py",
+      "bytes": 39314,
+      "sha256": "5af3e76a870080e916c2fbfa9489af71a128e840b76b031691351fc65095ee79"
+    },
+    {
+      "path": "LAPIS-Core/src/lapis/trace_validation.py",
+      "bytes": 43232,
+      "sha256": "93add512a53b672cf0291e9fc8b0a154ea1c51cca6e7b494af3c87ea15c05a57"
+    },
+    {
+      "path": "LAPIS-Core/tests/test_task_queue_dispatch.py",
+      "bytes": 4248,
+      "sha256": "2a04ef3de7023fe46117a308d04d5fa62b4e75ae83dc2d2be59d4fbba7bd5f50"
+    },
+    {
+      "path": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-40162-bugsink/manifest.json",
+      "bytes": 591,
+      "sha256": "19369429b43e4424e191e67c2acefcd71276c202ddb06f67106223513f7f6dc6"
+    },
+    {
+      "path": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-40162-bugsink/source/bugsink/scripts/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-40162-bugsink/source/bugsink/scripts/runsnappea.py",
+      "bytes": 1189,
+      "sha256": "e3ef5c36d38a51705a7e13187bdbdee8d91494ef965d4ba907296ddeeb8ae451"
+    },
+    {
+      "path": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-40162-bugsink/source/snappea/datastructures.py",
+      "bytes": 931,
+      "sha256": "708512f7da2900f5cac8f79db76e61cf4dce5d94c730b2911b687690166ec43a"
+    },
+    {
+      "path": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-40162-bugsink/source/snappea/foreman.py",
+      "bytes": 25326,
+      "sha256": "252525e2b8064e33b76ba1b2753a691352e0cf71f639fbbc62f3bbe9a4613599"
+    },
+    {
+      "path": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-40162-bugsink/source/snappea/management/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-40162-bugsink/source/snappea/management/commands/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-40162-bugsink/source/snappea/management/commands/runsnappea.py",
+      "bytes": 238,
+      "sha256": "e18d2f433d8ca12e153b47d12742286aa803a9ac5eabc0d5d62ae144daccb6ab"
+    },
+    {
+      "path": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-40162-bugsink/source/snappea/stats.py",
+      "bytes": 6605,
+      "sha256": "4267858f054ccbdf6a67c5904bb560911c07c954c6c4d8c81496da3791e49546"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/PR_DESCRIPTION_ZH.md",
+      "bytes": 1342,
+      "sha256": "1b14339b0b03597b8c33a49ca1142fa58b4cb045e188c8ed53c6a88a625cd51d"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/REPAIR_NOTES_ZH.md",
+      "bytes": 1713,
+      "sha256": "a4810a95293ccc1416b5e3da6dc3d4ba335d5269849bad8dcc45a7f1f21fd314"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/bugsink/case.inference.json",
+      "bytes": 1806,
+      "sha256": "7066b89c131751e1ac8390ac2c20f1f4c6d80a911e6aee4d9dec47ff276eeb72"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/bugsink/ccec/contract.json",
+      "bytes": 43555,
+      "sha256": "853a6168018720afc1061fbb10ff64aa0f7468547f3d9189be5989e63bf053a1"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/bugsink/ccec/review.json",
+      "bytes": 23161,
+      "sha256": "29ebd1e8edc3f0f191b4828ce5b11fc0436d86d57a60b6afc53c68de10b05a26"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/bugsink/ccec/review_evidence.json",
+      "bytes": 1034449,
+      "sha256": "c803c3e9e2d20fa357adda43169a49dde9f27212f569e32cb6cc06d300b03f81"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/bugsink/ctpc/contract.json",
+      "bytes": 7108,
+      "sha256": "96e655b12b0335419dae8a51b813ed99c258d3f969318bae1cc55d1d5a5f897e"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/bugsink/ctpc/review.json",
+      "bytes": 5983,
+      "sha256": "d3d3c7db18bca44dd55fa4f24099fdfe8ccb99ec24ac30315d57b03437f1221b"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/bugsink/ctpc/review_evidence.json",
+      "bytes": 1153095,
+      "sha256": "4a4876402fb22c229262c5e46457be2dbaa9d80d213c0a28d7c289fb1e994964"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/bugsink/end_to_end_report.json",
+      "bytes": 88538,
+      "sha256": "3c0b579098b9801c3a6f10e593fe0694d665808051cdc04fe965334611b87f4a"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/bugsink/trace_validation.json",
+      "bytes": 12507,
+      "sha256": "ff0ee2f74379a08f2e1b406f7c86c131f3403fee65b27ec1c5809a0dbcfb605f"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/case.inference.json",
+      "bytes": 1752,
+      "sha256": "25e8eb2593a1661341caec694fd53a61cea46084130bc3e11ee22077d04a2b69"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ccec/contract.json",
+      "bytes": 14444,
+      "sha256": "74c2b143acde00f112710e62c0de402e3d54e39b9553a443afd6c323e11ddc2d"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ccec/review.json",
+      "bytes": 8094,
+      "sha256": "b7665837aeffa6e270d4f6f4add1740fc10d6271c7946d1b412d8908788dcccc"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ccec/review_evidence.json",
+      "bytes": 16173495,
+      "sha256": "ecb1f4fff9c2092ec7978ab7e7dac64512df60f33e58e818f19ff5c90b1ae98b"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ctpc/contract.json",
+      "bytes": 16023,
+      "sha256": "28035cbe4fac54a56f650b821cfa7dd68ba5d969263d6cd38cb2ac0204de91a4"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ctpc/review.json",
+      "bytes": 18752,
+      "sha256": "058991be9c3c71001d28419e03b252cfdbc8765e077aec6a8f66a22531a9b951"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/ctpc/review_evidence.json",
+      "bytes": 15651394,
+      "sha256": "ddcf09e25ce647a99479552c1ff6deabd5fee056d80af95cb3e22d7bd432112b"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/end_to_end_report.json",
+      "bytes": 134658,
+      "sha256": "8cb1cb7b1b2ed269608f854741a30d2addbf839244bbd5611b2baa06bdb188b4"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/intake/trace_validation.json",
+      "bytes": 19825,
+      "sha256": "596d979edeb3e8161eb0f48fe1edc56c7bdc667167029ab3de2469fb36a5cf2b"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/manifest.json",
+      "bytes": 11474,
+      "sha256": "ccdeb4e4c1cfa228df4196a6e6c7f3d3f766dfc2ee4edbaf90262c6228ecc4b8"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/case.inference.json",
+      "bytes": 1961,
+      "sha256": "80a764bac2e3e5d80491657ca8892623169463ea21117ad52ab2542b3d8ebad2"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ccec/contract.json",
+      "bytes": 3466,
+      "sha256": "697a514ba97d0efd1d7776e3b0b9c8b6f0950101a12afd6e48ca061c7d187cd5"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ccec/review.json",
+      "bytes": 2179,
+      "sha256": "1e8c3aea74b295f404f7b7f157625f1a3b71c459786f746d0c7f9eadb337a564"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ccec/review_evidence.json",
+      "bytes": 3395572,
+      "sha256": "11e78a142a18ca6279dc42b7b7ba9e4011c4d4cf64748892340de7ebaed5d630"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ctpc/contract.json",
+      "bytes": 7883,
+      "sha256": "b6cd42ab13b988c3ffef52445244ccfff23ec740bc9ab103081517b9610f9801"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ctpc/review.json",
+      "bytes": 9234,
+      "sha256": "1013a585bf42c11def7eebc3fac6c95d161bc1393393c1e5a29d8b09e2527d6d"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/ctpc/review_evidence.json",
+      "bytes": 3397761,
+      "sha256": "6c9124c6e74c3516cfb129e0ec11cab2c037824bd449d8c36867470e59e99a09"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/end_to_end_report.json",
+      "bytes": 79956,
+      "sha256": "335d6f8e12baae8baa68ac8126c544183a65c6849dc69cbb71da8850ae9d4706"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/saved-evidence-replay-2026-12-29/pyload/trace_validation.json",
+      "bytes": 13531,
+      "sha256": "4eb20f6ad3e2491370bbfc0e16fcbd262b5339652aa4d44beffb3adc51586833"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/FINAL_REPORT_ZH.md",
+      "bytes": 4851,
+      "sha256": "479fedf1e2731d05df9ae2d4f8f9b5fec3cb46b6dbe9f49ee788497c4dbc456e"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/bugsink/end_to_end_report.json",
+      "bytes": 88860,
+      "sha256": "1edee5f82d0456b5d9870ab0caf9a7ad105d5475bd7b5dcbacd41650541c5306"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/bugsink/trace_validation.json",
+      "bytes": 12507,
+      "sha256": "ff0ee2f74379a08f2e1b406f7c86c131f3403fee65b27ec1c5809a0dbcfb605f"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/end_to_end_report.json",
+      "bytes": 135873,
+      "sha256": "7cae5e1326e2225ff34ebf09e022e606223610416560ecc94a8a911e43fbbe41"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/intake/trace_validation.json",
+      "bytes": 20321,
+      "sha256": "1e765160b5ca6803da549b37ac05a14ec927e2d9ec461096a98a55bb503590d5"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/end_to_end_report.json",
+      "bytes": 80413,
+      "sha256": "d29b5f23c590ce2be7f41eb0d13ff87a10246f003c8fb544503d2f5268b558c0"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat2/pyload/trace_validation.json",
+      "bytes": 13759,
+      "sha256": "f681b910df6598a1462a0f75978c8ecd1b9ada02c5e64e8fbdc3ca97116068b1"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat3/bugsink/end_to_end_report.json",
+      "bytes": 88860,
+      "sha256": "e9a628a22fef568ee0b6a5eb4734b824693133a90cf645244c70b602f57c2d87"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat3/bugsink/trace_validation.json",
+      "bytes": 12507,
+      "sha256": "ff0ee2f74379a08f2e1b406f7c86c131f3403fee65b27ec1c5809a0dbcfb605f"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat3/intake/end_to_end_report.json",
+      "bytes": 135873,
+      "sha256": "30c0de80df0a00a1200b5033648751d548043e0a7d0708408fb3750ef41a61c1"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat3/intake/trace_validation.json",
+      "bytes": 20321,
+      "sha256": "1e765160b5ca6803da549b37ac05a14ec927e2d9ec461096a98a55bb503590d5"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat3/pyload/end_to_end_report.json",
+      "bytes": 80413,
+      "sha256": "627245c42dc6a31d877e13bcebf5ffefd4249244215fc8f6f813c75b73191164"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix-repeat3/pyload/trace_validation.json",
+      "bytes": 13759,
+      "sha256": "f681b910df6598a1462a0f75978c8ecd1b9ada02c5e64e8fbdc3ca97116068b1"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix/bugsink/end_to_end_report.json",
+      "bytes": 88716,
+      "sha256": "3d10026ba0474f7ec2c7a7b32cf4d8297ecb22ea085fd9e7dda6268e0fa081c6"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix/bugsink/trace_validation.json",
+      "bytes": 12507,
+      "sha256": "ff0ee2f74379a08f2e1b406f7c86c131f3403fee65b27ec1c5809a0dbcfb605f"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix/intake/end_to_end_report.json",
+      "bytes": 135729,
+      "sha256": "b7b31c9e069946a355cfbd80c77fb5720800529cb1942e17ef6d2b1623a1dec3"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix/intake/trace_validation.json",
+      "bytes": 20321,
+      "sha256": "1e765160b5ca6803da549b37ac05a14ec927e2d9ec461096a98a55bb503590d5"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix/pyload/end_to_end_report.json",
+      "bytes": 80269,
+      "sha256": "d39d9812ffbb9410e897d1a25851dda321a0112d12631bf905030e5ea96d835a"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/post-fix/pyload/trace_validation.json",
+      "bytes": 13759,
+      "sha256": "f681b910df6598a1462a0f75978c8ecd1b9ada02c5e64e8fbdc3ca97116068b1"
+    },
+    {
+      "path": "LAPIS-Experiments/reports/intake-repair-current-20261229/stability-replay-2026-12-29/rerun_summary.json",
+      "bytes": 5813,
+      "sha256": "b6b87129a1e69facbee32efce76de247d188abc280f477d54e5cfb9dd34c9ee1"
+    }
+  ]
+}

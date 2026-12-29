@@ -1,0 +1,125 @@
+{
+  "schema_version": "lapis.independent_contract_review.v1",
+  "kind": "ctpc",
+  "status": "accepted",
+  "model": "deepseek-chat",
+  "review_mode": "batch",
+  "reviews": [
+    {
+      "edge_id": "edge_delay_checksum_to_bundle_checksum",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "artifact_bundle_assemble receives data with checksum='abc123' and calls assemble_artifact_bundle.delay('abc123', chunk_checksums); the registered task's first positional argument is deserialized into bundle_checksum.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "artifact_bundle_assemble calls assemble_artifact_bundle.delay(chunk_checksums, 'abc123'), so the checksum is argument 1 rather than argument 0.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "files/views.py:233",
+        "files/tasks.py:112",
+        "dfg-0465-call_argument_to_parameter",
+        "registered_task_dispatches[0].argument_mapping"
+      ],
+      "verdict": "supported",
+      "reason": "The exact callsite passes checksum as positional argument 0, and the registered-task evidence maps positional arguments in order to target parameters [bundle_checksum, chunk_checksums]."
+    },
+    {
+      "edge_id": "edge_assemble_file_bundle_checksum_to_checksum",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "assemble_artifact_bundle has bundle_checksum='abc123' and calls assemble_file('abc123', chunk_checksums, filename='abc123.zip'); assemble_file's first formal checksum receives 'abc123'.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "assemble_artifact_bundle calls assemble_file(chunk_checksums, 'abc123', filename='abc123.zip'), placing the checksum in the second positional argument.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "files/tasks.py:121",
+        "files/tasks.py:186",
+        "dfg-0525-call_argument_to_parameter"
+      ],
+      "verdict": "supported",
+      "reason": "The cited call passes bundle_checksum as argument 0 to assemble_file, whose first formal parameter is checksum; the static graph records the unique argument-to-parameter edge."
+    },
+    {
+      "edge_id": "edge_local_path_assignment",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "In assemble_file, checksum='abc123' and tempdir='/tmp/x'; local_path = Path(tempdir, checksum) constructs a path containing 'abc123'.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "In assemble_file, local_path = Path(tempdir, 'fixed-name') is assigned without using checksum.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "files/tasks.py:200",
+        "dfg-0207-assignment"
+      ],
+      "verdict": "supported",
+      "reason": "The exact assignment uses checksum as a Path component, and the static dataflow graph contains the matching checksum-to-local_path assignment edge."
+    },
+    {
+      "edge_id": "edge_local_path_open_sink",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "assemble_file constructs local_path from checksum and then executes with local_path.open('wb') as output_stream, so the tainted receiver reaches the configured sink.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "assemble_file constructs local_path from checksum but opens a different path, fixed_path.open('wb'), instead of local_path.open.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "files/tasks.py:206",
+        "dfg-0889-sink-receiver",
+        "sink_backward_slice"
+      ],
+      "verdict": "supported",
+      "reason": "The cited callsite uses local_path as the receiver of the configured local_path.open sink, and the static graph records the exact receiver-to-sink edge."
+    },
+    {
+      "edge_id": "static-source-anchor-215-checksum",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "artifact_bundle_assemble parses request data containing {'checksum':'abc123'} and assigns checksum = data['checksum'].",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "artifact_bundle_assemble assigns checksum from a constant, checksum = 'fixed', rather than reading data['checksum'].",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "files/views.py:215",
+        "dfg-0888-source-anchor"
+      ],
+      "verdict": "supported",
+      "reason": "The cited source line exactly matches the configured source anchor and the static graph's source_anchor edge."
+    },
+    {
+      "edge_id": "static-obligation-receiver-sink-206-local_path",
+      "reviewed_target": null,
+      "positive_example": {
+        "scenario": "assemble_file has a source-reached local_path and executes with local_path.open('wb') as output_stream, reaching the configured receiver sink.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "assemble_file has a source-reached local_path but executes with other_path.open('wb'), so the configured local_path receiver is not used.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "files/tasks.py:206",
+        "dfg-0889-sink-receiver",
+        "sink"
+      ],
+      "verdict": "supported",
+      "reason": "The exact callsite and static graph identify local_path as the receiver argument of the configured local_path.open sink."
+    }
+  ],
+  "missing_edge_ids": [],
+  "summary": "All six proposed CTPC edges are supported by the supplied source locations and exact static dataflow graph edges. The registered-task dispatch evidence supports the positional argument mapping for the delay call, but it does not establish runtime execution or a complete runtime taint path.",
+  "feedback": []
+}

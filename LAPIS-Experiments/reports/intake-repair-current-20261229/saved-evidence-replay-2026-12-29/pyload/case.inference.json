@@ -1,0 +1,56 @@
+{
+  "cve": "CVE-2026-33509",
+  "dataset_dir": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round6-full/prepared/dataset",
+  "rule_file": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round6-full/prepared/normalized-rules/final-sink-only.json",
+  "source": {
+    "file": "src/pyload/core/api/__init__.py",
+    "line": 210,
+    "symbol": "value",
+    "expr": "def set_config_value(self, category: str, option: str, value: Any, section: str = \"core\") -> None:"
+  },
+  "sink": {
+    "file": "src/pyload/core/managers/thread_manager.py",
+    "line": 199,
+    "callee": "subprocess.run",
+    "argument": "reconnect_script",
+    "expr": "subprocess.run(reconnect_script)"
+  },
+  "analysis_scope": {
+    "source_files": [
+      "src/pyload/core/api/__init__.py"
+    ],
+    "sink_files": [
+      "src/pyload/core/managers/thread_manager.py"
+    ],
+    "functions_of_interest": [],
+    "scope_source": "derived_from_allowed_source_sink_anchors",
+    "manifest_entrypoint": "set_config_value"
+  },
+  "promotion": {
+    "source": "manifest.json",
+    "oracle_blind": true,
+    "benchmark_dir": "../../../../../benchmarks/mixed_case/cve-2026-33509-pyload"
+  },
+  "baseline_summary": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/intake-repair-current-20261229/cve-2026-33509-pyload/round6-full/preparation/baseline/scan_summary.json",
+  "inference_policy": {
+    "answer_labels_removed": true,
+    "forbidden_keys": [
+      "affected_version",
+      "breakpoint",
+      "case_id",
+      "category",
+      "difficulty",
+      "expected_repair_order",
+      "expected_result",
+      "gap_type",
+      "observed_callsite",
+      "official_references",
+      "oracle",
+      "project",
+      "public_callsite",
+      "references",
+      "repair_branch",
+      "vulnerability"
+    ]
+  }
+}
