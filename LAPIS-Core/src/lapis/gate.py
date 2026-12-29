@@ -101,7 +101,7 @@ def summarize_callgraph(callgraph_path: Path | None, max_samples: int = 25) -> d
         if isinstance(edge, dict) and edge.get("targetNodeId") in symbolic_ids
     ]
     symbolic_samples = []
-    for node_id in list(symbolic_ids)[:max_samples]:
+    for node_id in sorted(symbolic_ids)[:max_samples]:
         node = nodes.get(node_id, {})
         symbolic_samples.append(
             {
@@ -166,7 +166,7 @@ def _local_structure(evidence: dict[str, Any] | None) -> dict[str, Any]:
     if not evidence:
         return {"available": False, "kinds": [], "items": {}}
     structure = evidence.get("local_structure_evidence") or {}
-    kinds = [key for key, value in structure.items() if value]
+    kinds = sorted(key for key, value in structure.items() if value)
     return {"available": bool(kinds), "kinds": kinds, "items": structure}
 
 
@@ -215,7 +215,7 @@ def _target_module_file(
 ) -> Path | None:
     normalized = target_id.replace("\\", "/").replace(".", "/")
     matches: list[Path] = []
-    for path in python_files if python_files is not None else dataset_dir.rglob("*.py"):
+    for path in python_files if python_files is not None else sorted(dataset_dir.rglob("*.py")):
         relative = str(path.relative_to(dataset_dir)).replace("\\", "/")
         module = relative[:-3]
         if module in target_id or module in normalized:
@@ -243,7 +243,7 @@ def _target_definition(
     # backend implementation.
     paths = [_target_module_file(dataset_dir, target_id, python_files)]
     if paths[0] is None:
-        paths = list(python_files) if python_files is not None else list(dataset_dir.rglob("*.py"))
+        paths = list(python_files) if python_files is not None else sorted(dataset_dir.rglob("*.py"))
     parsed: list[tuple[Path, ast.Module]] = []
     for candidate_path in paths:
         if candidate_path is None:
@@ -546,7 +546,7 @@ def _callgraph_connectivity_candidates(
         return []
     nodes = callgraph.get("nodes", {}) or {}
     edges = [edge for edge in (callgraph.get("edges", {}) or {}).values() if isinstance(edge, dict)]
-    python_files = list(dataset_dir.rglob("*.py"))
+    python_files = sorted(dataset_dir.rglob("*.py"))
     target_resolver = _TargetDefinitionResolver(dataset_dir, python_files)
     adjacency: dict[str, list[str]] = {}
     reverse_adjacency: dict[str, list[str]] = {}
@@ -1063,6 +1063,7 @@ def build_evidence_gate_report(
             local["items"]["connectivity_candidates"] = derived_candidates
             if "connectivity_candidates" not in local["kinds"]:
                 local["kinds"].append("connectivity_candidates")
+                local["kinds"].sort()
             local["available"] = True
             # Keep the derived, oracle-blind evidence available to the normal
             # CCEC planner.  The planner consumes evidence_pack.json rather

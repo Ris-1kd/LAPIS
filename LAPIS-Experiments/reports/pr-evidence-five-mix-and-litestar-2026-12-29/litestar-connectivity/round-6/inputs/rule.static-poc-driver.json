@@ -1,0 +1,57 @@
+[
+  {
+    "checkerIds": [
+      "taint_flow_python_input_inner"
+    ],
+    "entrypoints": [
+      {
+        "filePath": "/litestar/static_files/base.py",
+        "functionName": "handle",
+        "funcLocStart": 93,
+        "funcLocEnd": 141,
+        "attribute": "CVE-2024-32982 source-side lifecycle boundary: StaticFiles.handle processes the request-derived path",
+        "funcReceiverType": "StaticFiles"
+      },
+      {
+        "filePath": "/poc/safe_lifecycle_bridge.py",
+        "functionName": "cve_2024_32982_lifecycle_bridge",
+        "funcLocStart": 13,
+        "funcLocEnd": 20,
+        "attribute": "Static lifecycle driver proven by the checked-in PoC source/return/sink binding"
+      }
+    ],
+    "sources": {
+      "TaintSource": [
+        {
+          "path": "path",
+          "kind": "PYTHON_INPUT",
+          "scopeFile": "/litestar/static_files/base.py",
+          "scopeFunc": "handle",
+          "locStart": 93,
+          "locEnd": 140,
+          "attribute": "CVE-2024-32982 source: unauthenticated static-file URL path propagated from the ASGI request scope"
+        }
+      ]
+    },
+    "sinks": {
+      "FuncCallTaintSink": [
+        {
+          "fsig": "self.adapter.open",
+          "argNum": 1,
+          "args": [
+            "0"
+          ],
+          "scopeFile": "/litestar/response/file.py",
+          "scopeFunc": "send_body",
+          "locStart": 190,
+          "locEnd": 190,
+          "attribute": "CVE-2024-32982 final path-sensitive sink: ASGIFileResponse opens the attacker-selected file before reading it into the HTTP response"
+        }
+      ]
+    },
+    "sanitizers": [],
+    "outputAtTaint": {
+      "traceStrategy": "full"
+    }
+  }
+]

@@ -880,7 +880,13 @@ def run_python_runtime_probe(
     environment = os.environ.copy()
     core_src = str(Path(__file__).resolve().parents[1])
     existing_pythonpath = environment.get("PYTHONPATH")
-    environment["PYTHONPATH"] = os.pathsep.join(filter(None, [core_src, existing_pythonpath]))
+    # The worker runs with ``cwd=dataset_dir``, but Python does not reliably
+    # search the working directory for ``sitecustomize`` during ``-m`` startup.
+    # Put the configured runtime dataset on PYTHONPATH so its sitecustomize and
+    # local package tree are loaded before the Core worker module.
+    environment["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [str(dataset_dir), core_src, existing_pythonpath])
+    )
     try:
         # Keep a virtual-environment interpreter symlink intact. Resolving it
         # can bypass the environment's site-packages and silently select the

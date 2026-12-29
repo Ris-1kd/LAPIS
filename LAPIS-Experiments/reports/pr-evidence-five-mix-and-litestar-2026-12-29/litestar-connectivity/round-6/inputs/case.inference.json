@@ -1,0 +1,98 @@
+{
+  "cve": "CVE-2024-32982",
+  "dataset_dir": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/litestar-static-driver-retest-20261229-round6/case/dataset",
+  "rule_file": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/litestar-static-driver-retest-20261229-round6/run/e2e/inputs/rule.static-poc-driver.json",
+  "source": {
+    "file": "litestar/static_files/base.py",
+    "line": 93,
+    "symbol": "path",
+    "expr": "async def handle(self, path: str, is_head_response: bool) -> ASGIFileResponse:"
+  },
+  "sink": {
+    "file": "litestar/response/file.py",
+    "line": 190,
+    "callee": "self.adapter.open",
+    "argument": "self.file_path",
+    "expr": "async with await self.adapter.open(self.file_path) as file:"
+  },
+  "analysis_scope": {
+    "source_files": [
+      "litestar/static_files/base.py"
+    ],
+    "sink_files": [
+      "litestar/response/file.py"
+    ],
+    "functions_of_interest": [],
+    "scope_source": "derived_from_allowed_source_sink_anchors",
+    "manifest_entrypoint": "handle",
+    "static_poc_lifecycle_driver": {
+      "status": "accepted_static_driver",
+      "evidence_kind": "explicit_poc_source_return_to_sink_receiver",
+      "runtime_execution_claimed": false,
+      "source": {
+        "file": "litestar/static_files/base.py",
+        "line": 93,
+        "function": "handle",
+        "owner_class": "StaticFiles",
+        "parameter": "path",
+        "call_file": "poc/safe_lifecycle_bridge.py",
+        "call_line": 19,
+        "call_code": "StaticFiles.handle(static_files, path=path, is_head_response=False)",
+        "driver_argument": "path"
+      },
+      "returned_object": {
+        "variable": "response",
+        "assignment_line": 19,
+        "assignment_code": "response: ASGIFileResponse = await StaticFiles.handle(static_files, path=path, is_head_response=False)",
+        "declared_type": "ASGIFileResponse"
+      },
+      "sink_dispatch": {
+        "file": "litestar/response/file.py",
+        "line": 190,
+        "function": "send_body",
+        "owner_class": "ASGIFileResponse",
+        "call_file": "poc/safe_lifecycle_bridge.py",
+        "call_line": 20,
+        "call_code": "ASGIFileResponse.send_body(response, send=send, receive=receive)",
+        "receiver_argument": "response"
+      },
+      "entrypoint": {
+        "file": "poc/safe_lifecycle_bridge.py",
+        "function": "cve_2024_32982_lifecycle_bridge",
+        "line": 13,
+        "end_line": 20
+      },
+      "run_configuration_adjustment": {
+        "removed_independent_sink_entrypoints": 1,
+        "reason": "the checked-in PoC driver directly calls the configured sink method on the exact response returned by the configured source method"
+      }
+    }
+  },
+  "promotion": {
+    "source": "manifest.json",
+    "oracle_blind": true,
+    "benchmark_dir": "../../../benchmarks/mixed_case/cve-2024-32982-litestar"
+  },
+  "baseline_summary": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/litestar-static-driver-retest-20261229-round6/run/preparation/baseline/scan_summary.json",
+  "inference_policy": {
+    "answer_labels_removed": true,
+    "forbidden_keys": [
+      "affected_version",
+      "breakpoint",
+      "case_id",
+      "category",
+      "difficulty",
+      "expected_repair_order",
+      "expected_result",
+      "gap_type",
+      "observed_callsite",
+      "official_references",
+      "oracle",
+      "project",
+      "public_callsite",
+      "references",
+      "repair_branch",
+      "vulnerability"
+    ]
+  }
+}

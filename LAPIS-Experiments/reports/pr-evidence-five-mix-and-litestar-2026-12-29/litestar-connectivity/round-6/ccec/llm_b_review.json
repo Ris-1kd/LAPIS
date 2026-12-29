@@ -1,0 +1,38 @@
+{
+  "schema_version": "lapis.independent_contract_review.v1",
+  "kind": "ccec",
+  "status": "accepted",
+  "model": "deepseek-chat",
+  "review_mode": "batch",
+  "reviews": [
+    {
+      "edge_id": "static-path-call-110-ASGIFileResponse",
+      "reviewed_target": {
+        "file": "litestar/response/file.py",
+        "line": 88,
+        "function": "__init__"
+      },
+      "positive_example": {
+        "scenario": "StaticFiles.handle receives a request path whose resolved file exists, so fs_info['type']=='file' at litestar/static_files/base.py:109 and execution reaches the ASGIFileResponse(...) constructor call at line 110 with keyword file_path=resolved_path or joined_path; the imported litestar.response.file.ASGIFileResponse class is instantiated and its __init__ at litestar/response/file.py:88 binds the file_path formal.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "StaticFiles.handle receives a path for which get_fs_info returns fs_info=None (or a directory with is_html_mode False), so the guard at line 109 is false and the line-110 constructor call is never executed; alternatively, a same-named ASGIFileResponse defined in another module is called, which is not the imported litestar.response.file.ASGIFileResponse.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "litestar/static_files/base.py:110",
+        "litestar/static_files/base.py:109",
+        "litestar/response/file.py:88",
+        "litestar/static_files/base.py:10",
+        "call_boundary_diagnostics: litestar/static_files/base.py:110 status=missing_graph_edge, caller_graph_reachable_from_source=true",
+        "dfg-0134-keyword_argument_to_parameter (file_path -> ASGIFileResponse.__init__ file_path, resolution=unique)"
+      ],
+      "verdict": "supported",
+      "reason": "The cited source shows a source-reachable local callsite at litestar/static_files/base.py:110 inside StaticFiles.handle, the module imports litestar.response.file (line 10), and the call-boundary diagnostics record exactly this callsite as missing_graph_edge with caller_graph_reachable_from_source=true. The target litestar/response/file.py:88 __init__ has a file_path formal matching the keyword argument, and dfg-0134 uniquely binds it. The edge is a control-flow boundary only and claims no argument transformation or downstream corridor."
+    }
+  ],
+  "missing_edge_ids": [],
+  "summary": "The single proposed CCEC edge is a local, source-reachable missing callgraph boundary from StaticFiles.handle to the imported ASGIFileResponse constructor, with a uniquely bound file_path keyword argument and a matching target definition. Both the positive and nearby negative examples are supported by the cited source text and diagnostics; no runtime invocation or taint propagation is claimed.",
+  "feedback": []
+}

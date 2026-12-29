@@ -88,6 +88,33 @@ def _run_case(
             str(archive / seeds["ctpc_evidence"]),
         ])
     probe_seed = record.get("runtime_probe_seed")
+    if not (isinstance(probe_seed, str) and probe_seed) and record.get("runtime_probe"):
+        # Older manifests mark that a probe was used but omit its path. The
+        # accepted seed is still part of the full-loop archive; prefer it so
+        # replay does not silently re-execute a Python 3.8-incompatible probe.
+        for relative in (
+            "evidence/runtime_path_probe.seed.json",
+            "evidence/runtime_path_probe.json",
+            "evidence/runtime_path_probe.pre-ccec.json",
+        ):
+            candidate = archive / relative
+            if not candidate.is_file():
+                continue
+            try:
+                saved_probe = json.loads(candidate.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(saved_probe, dict) and (
+                saved_probe.get("schema_version") == "lapis.runtime_identity_probe.v1"
+                and saved_probe.get("status") == "accepted"
+                and saved_probe.get("accepted") is True
+            ):
+                probe_seed = relative
+                print(
+                    f"RUNTIME_PROBE_SEED_DISCOVERED {case['case_id']} path={relative}",
+                    flush=True,
+                )
+                break
     if isinstance(probe_seed, str) and probe_seed:
         seed_path = archive / probe_seed
         if not seed_path.is_file():

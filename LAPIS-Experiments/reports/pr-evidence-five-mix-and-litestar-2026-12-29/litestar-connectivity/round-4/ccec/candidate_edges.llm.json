@@ -1,0 +1,117 @@
+{
+  "schema_version": "lapis.ccec_candidates.v1",
+  "case_id": "blind-case",
+  "predicted_gap_type": "unknown",
+  "ccec_mode": "deferred",
+  "generation_mechanism": "insufficient_evidence",
+  "llm_role": "No candidate edge is emitted because the only exposed review request is a framework dispatch whose receiver binding is unproven, and the only local connectivity candidate is a super() call whose receiver binding is also unproven.",
+  "candidate_edges": [
+    {
+      "edge_id": "static-path-call-110-ASGIFileResponse",
+      "caller": "handle",
+      "callsite": "ASGIFileResponse(\n                file_path=resolved_path or joined_path,\n                file_info=fs_info,\n                file_system=self.adapter.file_system,\n                filename=filename,\n                content_disposition_type=content_disposition_type,\n                is_head_response=is_head_response,\n                headers=self.headers,\n            )",
+      "boundary_callsite": "litestar/static_files/base.py:110:handle:ASGIFileResponse(var file_path:any=resolved_path||joined_path, var file_info:any=fs_info, var file_system:any=self.adapter.file_system, var filename:any=filename, var content_disposition_type:any=content_disposition_type, var is_head_response:any=is_head_response, var headers:any=self.headers)",
+      "source_callsite_expr": "ASGIFileResponse(\n                file_path=resolved_path or joined_path,\n                file_info=fs_info,\n                file_system=self.adapter.file_system,\n                filename=filename,\n                content_disposition_type=content_disposition_type,\n                is_head_response=is_head_response,\n                headers=self.headers,\n            )",
+      "engine_callsite_expr": "ASGIFileResponse(var file_path:any=resolved_path||joined_path, var file_info:any=fs_info, var file_system:any=self.adapter.file_system, var filename:any=filename, var content_disposition_type:any=content_disposition_type, var is_head_response:any=is_head_response, var headers:any=self.headers)",
+      "callee": "litestar.response.file.ASGIFileResponse.__init__#line_88",
+      "callee_kind": "real_function",
+      "target": {
+        "file": "litestar/response/file.py",
+        "line": 88,
+        "function": "__init__",
+        "args": [
+          "self",
+          "background",
+          "body",
+          "chunk_size",
+          "content_disposition_type",
+          "content_length",
+          "cookies",
+          "encoded_headers",
+          "encoding",
+          "etag",
+          "file_info",
+          "file_path",
+          "file_system",
+          "filename",
+          "headers",
+          "is_head_response",
+          "media_type",
+          "stat_result",
+          "status_code"
+        ]
+      },
+      "confidence": 0.9,
+      "guards": [
+        "the source-to-sink static path uniquely binds this call argument to the concrete target formal",
+        "the observed source-rooted callgraph marks this exact callsite as missing"
+      ],
+      "guard_evidence": [
+        {
+          "condition": "the exact missing callsite resolves to the imported target and source-path formal",
+          "derived_from": "static_path_unique_binding_and_missing_callgraph_boundary",
+          "evidence": {
+            "file": "litestar/static_files/base.py",
+            "line": 110,
+            "code": "ASGIFileResponse(\n                file_path=resolved_path or joined_path,\n                file_info=fs_info,\n                file_system=self.adapter.file_system,\n                filename=filename,\n                content_disposition_type=content_disposition_type,\n                is_head_response=is_head_response,\n                headers=self.headers,\n            )",
+            "callee": "ASGIFileResponse",
+            "formal_parameter": "file_path",
+            "keyword": "file_path",
+            "argument_index": null,
+            "resolution": "unique",
+            "resolved_target": "litestar.response.file.ASGIFileResponse",
+            "constructor_target": "litestar.response.file.ASGIFileResponse.__init__"
+          }
+        }
+      ],
+      "evidence": [
+        "source-to-sink static path edge dfg-0134-keyword_argument_to_parameter uniquely binds file_path to file_path at litestar/static_files/base.py:110",
+        "call-boundary diagnostics mark the exact source-reachable callsite missing",
+        "the imported callable resolves to litestar.response.file.ASGIFileResponse"
+      ],
+      "contract": {
+        "preconditions": [
+          "the exact source callsite, import binding, and formal parameter continue to match the cited AST"
+        ],
+        "effects": [
+          {
+            "kind": "add_call_edge",
+            "from": "handle",
+            "to": "litestar.response.file.ASGIFileResponse.__init__#line_88",
+            "at": "ASGIFileResponse(\n                file_path=resolved_path or joined_path,\n                file_info=fs_info,\n                file_system=self.adapter.file_system,\n                filename=filename,\n                content_disposition_type=content_disposition_type,\n                is_head_response=is_head_response,\n                headers=self.headers,\n            )"
+          }
+        ],
+        "must_not_apply_when": [
+          "the callsite or import target is ambiguous",
+          "the static path does not uniquely bind the cited argument to the target formal"
+        ]
+      },
+      "ccec_location_source": "static_path_missing_callgraph_boundary"
+    }
+  ],
+  "ranking": {
+    "top_k": 0,
+    "ranking_reason": [
+      "The local review request explicitly sets automatic_edge_allowed=false and runtime_receiver_verified=false.",
+      "The framework dispatch call ASGIFileResponse.send_body(response, send=send, receive=receive) is not in the observed call graph and no registration or invocation evidence binds the returned ASGIFileResponse object to the response parameter.",
+      "The local connectivity candidate super().send_body(send=send, receive=receive) at litestar/response/file.py:187 names send_body, but name equality alone does not prove dispatch to the definition at line 176.",
+      "source_path_bridges is empty and static_call_evidence is null, so no evidence-backed bridge edge is available."
+    ]
+  },
+  "validation_expectations": {
+    "structural": "No candidate emitted; callee existence is not the blocker, receiver binding is.",
+    "graph_progress": "Deferred until the returned-object-to-response binding and the super() receiver resolution are evidenced.",
+    "taint_progress": "Not applicable; dataflow repair is pending post-CCEC rediagnosis."
+  },
+  "dataflow_still_required": true,
+  "notes": [
+    "Missing evidence: proof that the ASGIFileResponse returned by litestar.static_files.base.StaticFiles.handle (lines 110 and 128) reaches the response parameter of the framework dispatch at poc/safe_lifecycle_bridge.py:20.",
+    "Missing evidence: proof that the framework dispatch call is on the source execution path and that the receiver resolves to ASGIFileResponse.send_body at litestar/response/file.py:176.",
+    "Missing evidence: resolution of the super() receiver at litestar/response/file.py:187 to the concrete send_body definition; the suggested materialized edge is not emitted because the boundary receiver binding requires independent validation.",
+    "The sink anchor self.adapter.open(self.file_path) at litestar/response/file.py:190 is inside the candidate send_body definition, so a validated edge would advance the frontier, but no guard can be derived from the exposed evidence."
+  ],
+  "dataset_dir": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/litestar-static-driver-retest-20261229-round4/case/dataset",
+  "static_path_missing_call_edge_ids": [
+    "static-path-call-110-ASGIFileResponse"
+  ]
+}

@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from .ccec_execution import runtime_callback_binding_from_probe
-from .llm import LLMConfig, chat_text, extract_json_object, write_llm_artifacts
+from .llm import LLMConfig, LLMRequestLog, chat_text, extract_json_object, write_llm_artifacts
+from .prompt import prompt_json
 
 
 REVIEW_PROMPT = """You are LLM-B, an independent reviewer of a proposed static-analysis contract.
@@ -327,6 +328,108 @@ def _matching_runtime_source_assignment(
     return source
 
 
+def _matching_static_call_result_assignment(
+    edge: dict[str, Any], evidence: dict[str, Any], dataset_root: Path | None,
+) -> dict[str, Any] | None:
+    """Match a non-source call-result assignment to one exact static path edge.
+
+    ``call_result_to_assignment`` also describes ordinary intermediate values
+    such as ``query = self.build_query(...)``. Those are not configured source
+    assignments and must not be forced through the runtime source-identity
+    probe rule. Accept the static route only when the evidence pack contains
+    the same unique call-result edge on its source-to-sink path and the
+    current source line still implements that assignment.
+    """
+    pattern = edge.get("pattern") if isinstance(edge.get("pattern"), dict) else {}
+    source_expr = edge.get("from") if isinstance(edge.get("from"), dict) else {}
+    target_expr = edge.get("to") if isinstance(edge.get("to"), dict) else {}
+    cited = edge.get("evidence") if isinstance(edge.get("evidence"), dict) else {}
+    graph = evidence.get("static_dataflow_graph") or {}
+    if (
+        edge.get("event") != "assignment"
+        or pattern.get("kind") != "static_evidence_transfer"
+        or pattern.get("operator") != "call_result_to_assignment"
+        or graph.get("path_found") is not True
+        or dataset_root is None
+    ):
+        return None
+    try:
+        cited_line = int(cited.get("line") or 0)
+    except (TypeError, ValueError):
+        return None
+    cited_file = str(cited.get("file") or "").replace("\\", "/")
+    if not cited_file or cited_line < 1:
+        return None
+
+    matches: list[dict[str, Any]] = []
+    for path_edge in graph.get("path_edges") or []:
+        if path_edge.get("kind") != "call_result_to_assignment":
+            continue
+        if path_edge.get("resolution") not in {"unique", "unique_static_dispatch"}:
+            continue
+        graph_evidence = path_edge.get("evidence") or {}
+        graph_file = str(graph_evidence.get("file") or "").replace("\\", "/")
+        try:
+            graph_line = int(graph_evidence.get("line") or 0)
+        except (TypeError, ValueError):
+            continue
+        if graph_file != cited_file or graph_line != cited_line:
+            continue
+
+        source_node = str(path_edge.get("from") or "").rsplit("::", 1)[-1]
+        target_node = str(path_edge.get("to") or "").rsplit("::", 1)[-1]
+        source_name = str(source_expr.get("expr") or "").strip()
+        target_name = str(target_expr.get("expr") or "").strip()
+        graph_target_name = target_node.split(":", 1)[-1] if ":" in target_node else ""
+        if (
+            not source_node.endswith(":$return")
+            or source_name != "$return"
+            or not target_name
+            or graph_target_name != target_name
+        ):
+            continue
+
+        file_path = (dataset_root / cited_file).resolve()
+        try:
+            file_path.relative_to(dataset_root.resolve())
+            lines = file_path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError, ValueError):
+            continue
+        if cited_line > len(lines):
+            continue
+        code = lines[cited_line - 1].strip()
+        if str(cited.get("code") or "").strip() != code:
+            continue
+        try:
+            statements = ast.parse(code, mode="exec").body
+            graph_call = ast.parse(str(graph_evidence.get("code") or ""), mode="eval").body
+        except (SyntaxError, ValueError, TypeError):
+            continue
+        if len(statements) != 1 or not isinstance(statements[0], (ast.Assign, ast.AnnAssign)):
+            continue
+        assignment = statements[0]
+        targets = assignment.targets if isinstance(assignment, ast.Assign) else [assignment.target]
+        if len(targets) != 1 or not isinstance(targets[0], ast.Name) or targets[0].id != target_name:
+            continue
+        value = assignment.value
+        if not isinstance(value, ast.Call) or not isinstance(graph_call, ast.Call):
+            continue
+        if ast.dump(value) != ast.dump(graph_call):
+            continue
+        if str(path_edge.get("callee") or "") != (
+            value.func.attr if isinstance(value.func, ast.Attribute)
+            else value.func.id if isinstance(value.func, ast.Name) else ""
+        ):
+            continue
+        matches.append({
+            "edge_id": path_edge.get("edge_id"),
+            "file": cited_file,
+            "line": cited_line,
+            "resolution": path_edge.get("resolution"),
+        })
+    return matches[0] if len(matches) == 1 else None
+
+
 def _parse_reviews(
     response: dict[str, Any], edges: list[dict[str, Any]], *, kind: str,
     evidence: dict[str, Any] | None = None, dataset_root: Path | None = None,
@@ -426,13 +529,22 @@ def _parse_reviews(
                 raise ValueError(f"CTPC edge {edge_id} must not claim a reviewed target")
             edge = edge_by_id[str(edge_id)]
             pattern = edge.get("pattern") if isinstance(edge.get("pattern"), dict) else {}
+            static_call_result = None
+            if (review.get("verdict") == "supported"
+                    and pattern.get("kind") == "static_evidence_transfer"
+                    and pattern.get("operator") == "call_result_to_assignment"
+                    and _matching_runtime_source_assignment(edge, evidence or {}, dataset_root) is None):
+                static_call_result = _matching_static_call_result_assignment(
+                    edge, evidence or {}, dataset_root
+                )
             if (review.get("verdict") == "supported"
                     and pattern.get("kind") == "static_evidence_transfer"
                     and (
                         (pattern.get("operator") == "callback_argument_to_parameter"
                          and _matching_runtime_callback_binding(edge, evidence or {}, dataset_root) is None)
                         or (pattern.get("operator") == "call_result_to_assignment"
-                            and _matching_runtime_source_assignment(edge, evidence or {}, dataset_root) is None)
+                            and _matching_runtime_source_assignment(edge, evidence or {}, dataset_root) is None
+                            and static_call_result is None)
                     )):
                 review = dict(review)
                 review["llm_verdict"] = review["verdict"]
@@ -443,6 +555,9 @@ def _parse_reviews(
                     "the edge does not match its runtime callback binding or configured source assignment. "
                     + str(review.get("reason") or "")
                 )
+            elif static_call_result is not None:
+                review = dict(review)
+                review["core_static_path_witness"] = static_call_result
         by_id[str(edge_id)] = review
     missing = [edge_id for edge_id in edge_ids if edge_id not in by_id]
     return [by_id[edge_id] for edge_id in edge_ids if edge_id in by_id], missing
@@ -455,6 +570,7 @@ def review_contract(
     evidence: dict[str, Any],
     config: LLMConfig,
     out_path: Path,
+    prompt_dataset_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Ask LLM-B to review every edge, then derive a deterministic overall status."""
 
@@ -478,7 +594,12 @@ def review_contract(
         "program_evidence": _bounded_evidence(evidence),
         "cited_source_context": _contract_code_context(contract, edges),
     }
-    raw = chat_text(REVIEW_PROMPT + "\n\n" + json.dumps(payload, ensure_ascii=False), config)
+    request_log = LLMRequestLog(out_path)
+    prompt_root = prompt_dataset_dir or contract.get("dataset_dir")
+    raw = chat_text(
+        REVIEW_PROMPT + "\n\n" + prompt_json(payload, indent=None, dataset_dir=prompt_root),
+        config, request_log=request_log,
+    )
     retry_used = False
     try:
         response = extract_json_object(raw)
@@ -508,7 +629,11 @@ def review_contract(
                 f"\n\nSINGLE-EDGE MODE: Return exactly one review whose edge_id is '{edge_id}'. "
                 "Do not omit it and do not review any other edge."
             )
-            retry_raw = chat_text(REVIEW_PROMPT + retry_instruction + "\n\n" + json.dumps(single_payload, ensure_ascii=False), config)
+            retry_raw = chat_text(
+                REVIEW_PROMPT + retry_instruction + "\n\n"
+                + prompt_json(single_payload, indent=None, dataset_dir=prompt_root),
+                config, request_log=request_log,
+            )
             raw_parts.append("\n[SINGLE_EDGE " + edge_id + "]\n" + retry_raw)
             try:
                 dataset_root = Path(str(contract.get("dataset_dir"))).resolve() if contract.get("dataset_dir") else None

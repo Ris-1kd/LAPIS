@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -39,6 +40,34 @@ class LLMConfig:
     timeout_seconds: int = 120
     temperature: float = 0.0
     max_tokens: int = 4096
+
+
+def _request_bytes(value: Any) -> bytes:
+    """Use the same JSON encoding for the HTTP body and its fingerprint."""
+    return json.dumps(value).encode("utf-8")
+
+
+class LLMRequestLog:
+    """Keep one small fingerprint file per generated artifact, including retries."""
+
+    def __init__(self, output: Path) -> None:
+        self.path = output.with_suffix(".requests.jsonl")
+        self.count = 0
+
+    def record(self, payload: dict[str, Any]) -> None:
+        messages = payload["messages"]
+        record = {
+            "schema_version": "lapis.llm_request.v1",
+            "attempt": self.count + 1,
+            "model": payload["model"],
+            "prompt_sha256": hashlib.sha256(messages[-1]["content"].encode("utf-8")).hexdigest(),
+            "messages_sha256": hashlib.sha256(_request_bytes(messages)).hexdigest(),
+            "request_sha256": hashlib.sha256(_request_bytes(payload)).hexdigest(),
+        }
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a" if self.count else "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(json.dumps(record, sort_keys=True) + "\n")
+        self.count += 1
 
 
 def _validate_base_url(value: str) -> str:
@@ -277,7 +306,7 @@ def _post_json_via_resolved_ip(url: str, payload: dict[str, Any], config: LLMCon
         "Host": parsed.hostname,
         "Connection": "close",
     }
-    body_bytes = json.dumps(payload).encode("utf-8")
+    body_bytes = _request_bytes(payload)
     last_error = None
     for address in resolution["addresses"]:
         try:
@@ -389,7 +418,7 @@ def _direct_retrying_opener() -> urllib.request.OpenerDirector:
 
 
 def _post_json(url: str, payload: dict[str, Any], config: LLMConfig) -> dict[str, Any]:
-    data = json.dumps(payload).encode("utf-8")
+    data = _request_bytes(payload)
     request = urllib.request.Request(
         url,
         data=data,
@@ -443,6 +472,7 @@ def chat_text(
     config: LLMConfig,
     *,
     system: str = "You are a precise program-analysis assistant. Return only the requested output.",
+    request_log: LLMRequestLog | None = None,
 ) -> str:
     payload: dict[str, Any] = {
         "model": config.model,
@@ -460,8 +490,16 @@ def chat_text(
         payload["thinking"] = {"type": "disabled"}
     payload["response_format"] = {"type": "json_object"}
     url = f"{config.base_url}/chat/completions"
+
+    def submit() -> dict[str, Any]:
+        # Record the complete prepared body, including any format fallback,
+        # without persisting the URL, credentials, headers or message text.
+        if request_log is not None:
+            request_log.record(payload)
+        return _post_json(url, payload, config)
+
     try:
-        response = _post_json(url, payload, config)
+        response = submit()
     except RuntimeError as exc:
         message = str(exc)
         if "LLM API HTTP 400" not in message and "LLM API HTTP 422" not in message:
@@ -469,7 +507,7 @@ def chat_text(
         if "response_format" not in message.lower():
             raise
         payload.pop("response_format", None)
-        response = _post_json(url, payload, config)
+        response = submit()
     choices = response.get("choices") or []
     if not choices:
         raise RuntimeError(f"LLM API returned no choices: {response}")

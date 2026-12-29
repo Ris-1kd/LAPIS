@@ -1,0 +1,92 @@
+{
+  "projectName": "dataset",
+  "projectPath": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/litestar-static-driver-retest-20261229-round6/case/dataset/",
+  "yasaVersion": "0.3.1",
+  "parallelWorkers": 1,
+  "cgAlgorithm": "DEFAULT",
+  "dumpAllCG": false,
+  "dumpAST": false,
+  "scanStartTime": "2026-12-29T07:11:16.831Z",
+  "scanEndTime": "2026-12-29T07:11:17.913Z",
+  "findingCount": 1,
+  "language": "python",
+  "fileCount": 4,
+  "lineCount": 705,
+  "totalTimeMs": 1082,
+  "markedSourceCount": 2,
+  "matchedSinkCount": 2,
+  "entryPointCount": 2,
+  "parseMs": 659,
+  "parseCodeMs": 622,
+  "preloadMs": 2,
+  "processModuleMs": 27,
+  "startAnalyzeMs": 2,
+  "symbolInterpretMs": 270,
+  "execCount": 3004,
+  "execInstCount": 987,
+  "avgExecTimePerInst": 0,
+  "avgInstExecCount": 3.043566362715299,
+  "execTimeP70Ms": 0,
+  "execTimeP99Ms": 0,
+  "execTimeP100Ms": 0,
+  "execTimesP70": 4,
+  "execTimesP99": 8,
+  "execTimesP100": 17,
+  "ruleConfig": [
+    {
+      "checkerIds": [
+        "taint_flow_python_input_inner"
+      ],
+      "entrypoints": [
+        {
+          "filePath": "/litestar/static_files/base.py",
+          "functionName": "handle",
+          "funcLocStart": 93,
+          "funcLocEnd": 141,
+          "attribute": "CVE-2024-32982 source-side lifecycle boundary: StaticFiles.handle processes the request-derived path",
+          "funcReceiverType": "StaticFiles"
+        },
+        {
+          "filePath": "/poc/safe_lifecycle_bridge.py",
+          "functionName": "cve_2024_32982_lifecycle_bridge",
+          "funcLocStart": 13,
+          "funcLocEnd": 20,
+          "attribute": "Static lifecycle driver proven by the checked-in PoC source/return/sink binding"
+        }
+      ],
+      "sources": {
+        "TaintSource": [
+          {
+            "path": "path",
+            "kind": "PYTHON_INPUT",
+            "scopeFile": "/litestar/static_files/base.py",
+            "scopeFunc": "handle",
+            "locStart": 93,
+            "locEnd": 140,
+            "attribute": "CVE-2024-32982 source: unauthenticated static-file URL path propagated from the ASGI request scope"
+          }
+        ]
+      },
+      "sinks": {
+        "FuncCallTaintSink": [
+          {
+            "fsig": "self.adapter.open",
+            "argNum": 1,
+            "args": [
+              "0"
+            ],
+            "scopeFile": "/litestar/response/file.py",
+            "scopeFunc": "send_body",
+            "locStart": 190,
+            "locEnd": 190,
+            "attribute": "CVE-2024-32982 final path-sensitive sink: ASGIFileResponse opens the attacker-selected file before reading it into the HTTP response"
+          }
+        ]
+      },
+      "sanitizers": [],
+      "outputAtTaint": {
+        "traceStrategy": "full"
+      }
+    }
+  ]
+}

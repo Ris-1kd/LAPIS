@@ -160,7 +160,9 @@ def inspect_call_boundaries(dataset: Path | None, graph_path: Path | None,
     # and it must not be converted directly into a CCEC edge.
     sink_function_name = ""
     sink_owner_name = ""
-    sink_dispatch_methods: set[str] = set()
+    # The diagnostic below uses the first name. Keep the traversal order
+    # of the sorted source files instead of relying on hash iteration.
+    sink_dispatch_methods: dict[str, None] = {}
     sink_tree_info = trees.get(relative(sink.get("file")))
     if sink_tree_info:
         sink_tree, _, sink_parents = sink_tree_info
@@ -189,7 +191,7 @@ def inspect_call_boundaries(dataset: Path | None, graph_path: Path | None,
                         if isinstance(node, ast.Attribute) and node.attr == sink_function_name
                     }
                     if callback_names:
-                        sink_dispatch_methods.add(function.name)
+                        sink_dispatch_methods[function.name] = None
                         break
     for file, (tree, text, parents) in trees.items():
         for function in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):

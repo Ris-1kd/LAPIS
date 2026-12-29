@@ -9,6 +9,45 @@ from pathlib import Path
 from typing import Any
 
 
+def _relative_prompt_paths(value: Any, root: Path, field: str = "") -> Any:
+    """Project known location metadata only, leaving source text and run files intact."""
+    if isinstance(value, list):
+        return [_relative_prompt_paths(item, root, "[]") for item in value]
+    if not isinstance(value, dict):
+        return value
+
+    result = {key: _relative_prompt_paths(item, root, key) for key, item in value.items()}
+    if field == "loc":
+        key = "sourcefile"
+    elif field in {"source", "sink"} and "matches_anchor" in value:
+        key = "path"
+    elif field in {"", "ccec", "ctpc"} and value.get("dataset_dir") == str(root):
+        key = "dataset_dir"
+    else:
+        return result
+
+    path = value.get(key)
+    if isinstance(path, str):
+        try:
+            relative = Path(path).relative_to(root)
+        except ValueError:
+            return result
+        if ".." not in relative.parts:
+            result[key] = relative.as_posix()
+    return result
+
+
+def prompt_json(
+    value: Any, *, indent: int | None = 2, dataset_dir: Path | str | None = None,
+) -> str:
+    """Sort JSON object keys only. Lists retain their original order and multiplicity."""
+    if isinstance(dataset_dir, (str, Path)):
+        root = Path(dataset_dir)
+        if root.is_absolute():
+            value = _relative_prompt_paths(value, root)
+    return json.dumps(value, indent=indent, ensure_ascii=False, sort_keys=True)
+
+
 def _compact_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
     runtime_probe = evidence.get("runtime_probe")
     if isinstance(runtime_probe, dict):
@@ -221,7 +260,7 @@ def _compact_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
 def build_ctpc_prompt(evidence: dict[str, Any]) -> str:
     """Build a deterministic prompt for CTPC synthesis only."""
 
-    evidence_json = json.dumps(_compact_evidence(evidence), indent=2, ensure_ascii=False)
+    evidence_json = prompt_json(_compact_evidence(evidence))
 
     return f"""You are synthesizing a Conditional Taint Propagation Contract (CTPC).
 
@@ -1472,10 +1511,9 @@ def build_ccec_prompt(
     """Build a deterministic prompt for CCEC candidate call-edge synthesis."""
 
     oracle_safe = True
-    payload_json = json.dumps(
+    payload_json = prompt_json(
         _compact_ccec_payload(case, gate, diagnosis, oracle_safe=oracle_safe),
-        indent=2,
-        ensure_ascii=False,
+        dataset_dir=case.get("dataset_dir"),
     )
     oracle_safe_note = (
         "\nOracle-safe mode is enabled: benchmark oracle fields and the full "
@@ -1684,7 +1722,7 @@ def build_ccec_validation_prompt(
         "case": _compact_ccec_payload(case, gate, diagnosis),
         "ccec": ccec,
     }
-    payload_json = json.dumps(payload, indent=2, ensure_ascii=False)
+    payload_json = prompt_json(payload, dataset_dir=case.get("dataset_dir"))
 
     return f"""You are generating validation contracts for Candidate Call-Edge Contracts (CCEC).
 
@@ -1813,7 +1851,7 @@ def build_validation_prompt(evidence: dict[str, Any], ctpc: dict[str, Any]) -> s
         "evidence_pack": _compact_evidence(evidence),
         "ctpc": ctpc,
     }
-    payload_json = json.dumps(payload, indent=2, ensure_ascii=False)
+    payload_json = prompt_json(payload, dataset_dir=ctpc.get("dataset_dir"))
 
     return f"""You are generating validation samples for a CTPC.
 

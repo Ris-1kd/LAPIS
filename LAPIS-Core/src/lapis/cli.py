@@ -40,6 +40,7 @@ from .trace_validation import validate_finding_trace
 from .llm import (
     DEFAULT_LLM_BASE_URL,
     DEFAULT_LLM_MODEL,
+    LLMRequestLog,
     chat_json,
     chat_text,
     config_from_env,
@@ -355,7 +356,12 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
         else:
             targets = []
         for target in targets:
-            for name in _names_in(target):
+            # A set loses the order of a destructuring assignment. The last
+            # newly reached name is recorded, so keep lexical order even for
+            # nested tuples (ast.walk alone is breadth-first).
+            names = (node for node in ast.walk(target) if isinstance(node, ast.Name))
+            for node in sorted(names, key=lambda item: (item.lineno, item.col_offset)):
+                name = node.id
                 if name not in reached_set:
                     reached.append(name)
                     reached_set.add(name)
@@ -2620,13 +2626,15 @@ def _build_static_dataflow_graph(
     if not path_edges:
         frontier_edges = [edge for edge in edges
                           if str(edge["from"]) not in source_reachable and str(edge["to"]) in sink_reachable]
-    source_frontier_nodes = [nodes[item] for item in sorted(source_reachable) if item in nodes and item != source_node]
-    sink_frontier_nodes = [nodes[item] for item in sorted(sink_reachable) if item in nodes and item != sink_node]
+    source_ids = sorted(source_reachable)
+    sink_ids = sorted(sink_reachable)
+    source_frontier_nodes = [nodes[item] for item in source_ids if item in nodes and item != source_node]
+    sink_frontier_nodes = [nodes[item] for item in sink_ids if item in nodes and item != sink_node]
     near_misses = []
     if not path_edges:
-        for left_id in source_reachable:
+        for left_id in source_ids:
             left = nodes.get(left_id) or {}
-            for right_id in sink_reachable:
+            for right_id in sink_ids:
                 right = nodes.get(right_id) or {}
                 if (
                     left_id != right_id
@@ -2876,7 +2884,7 @@ def _extract_inherited_receiver_bindings(
 def _extract_registry_mappings(dataset_dir: Path, case_dir: Path) -> list[dict[str, Any]]:
     """Extract class-level string-keyed registry attributes without executing code."""
     mappings = []
-    for path in dataset_dir.rglob("*.py"):
+    for path in sorted(dataset_dir.rglob("*.py")):
         try:
             module, text = _parse_python(path)
         except (OSError, SyntaxError, UnicodeError):
@@ -4040,7 +4048,7 @@ def _discover_callgraph_scope(
     # collecting unrelated same-name helpers across the repository.
     for _ in range(2):
         reverse_added = False
-        for target_name in list(discovered_names):
+        for target_name in sorted(discovered_names):
             target_records = [item for item in by_name.get(target_name, []) if item.get("owner_class")]
             for caller in records:
                 if target_name not in caller.get("calls", []):
@@ -4057,7 +4065,7 @@ def _discover_callgraph_scope(
                     reverse_added = True
         if not reverse_added:
             break
-    frontier = list(seeds)
+    frontier = sorted(seeds)
     max_discovered_names = 30
     max_discovered_files = 40
     # Keep the evidence bounded while allowing the usual pipeline/orchestrator
@@ -6436,7 +6444,7 @@ dependency_source_dirs=args.dependency_source_dir,
         gate = _load_json(args.gate) if args.gate else None
         diagnosis = _load_json(args.diagnosis) if args.diagnosis else None
         prompt_text = build_ccec_prompt(case, gate, diagnosis, oracle_safe=True)
-        raw_text = chat_text(prompt_text, config)
+        raw_text = chat_text(prompt_text, config, request_log=LLMRequestLog(args.out))
         response = extract_json_object(raw_text)
         write_llm_artifacts(args.out, response, raw_text)
         if args.raw_out:
@@ -6452,7 +6460,7 @@ dependency_source_dirs=args.dependency_source_dir,
         gate = _load_json(args.gate) if args.gate else None
         diagnosis = _load_json(args.diagnosis) if args.diagnosis else None
         prompt_text = build_ccec_validation_prompt(case, ccec, gate, diagnosis)
-        raw_text = chat_text(prompt_text, config)
+        raw_text = chat_text(prompt_text, config, request_log=LLMRequestLog(args.out))
         response = extract_json_object(raw_text)
         write_llm_artifacts(args.out, response, raw_text)
         if args.raw_out:
@@ -6467,7 +6475,7 @@ dependency_source_dirs=args.dependency_source_dir,
         config = _llm_config_from_args(args)
         evidence = _load_json(args.evidence)
         prompt_text = build_ctpc_prompt(evidence)
-        raw_text = chat_text(prompt_text, config)
+        raw_text = chat_text(prompt_text, config, request_log=LLMRequestLog(args.out))
         response = extract_json_object(raw_text)
         write_llm_artifacts(args.out, response, raw_text)
         if args.raw_out:
@@ -6482,7 +6490,7 @@ dependency_source_dirs=args.dependency_source_dir,
         evidence = _load_json(args.evidence)
         ctpc = _load_json(args.ctpc)
         prompt_text = build_validation_prompt(evidence, ctpc)
-        raw_text = chat_text(prompt_text, config)
+        raw_text = chat_text(prompt_text, config, request_log=LLMRequestLog(args.out))
         response = extract_json_object(raw_text)
         write_llm_artifacts(args.out, response, raw_text)
         if args.raw_out:

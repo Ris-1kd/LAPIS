@@ -1,0 +1,49 @@
+{
+  "schema_version": "lapis.ccec_validation.v1",
+  "case_id": "blind-case",
+  "candidates": "/home/unszzz/work/lapis-main-current-20261229/LAPIS-Experiments/reports/litestar-static-driver-retest-20261229-round5/run/e2e/ccec/candidate_edges.llm.json",
+  "status": "accepted",
+  "edge_results": [
+    {
+      "edge_id": "static-path-call-110-ASGIFileResponse",
+      "passed": true,
+      "missing": [],
+      "confidence": 0.9,
+      "checks": {
+        "has_caller": true,
+        "has_callsite": true,
+        "has_callee": true,
+        "has_guards": true,
+        "has_guard_evidence": true,
+        "has_evidence": true,
+        "has_positive_confidence": true,
+        "engine_supported_callee_kind": true,
+        "concrete_dataset_available": true,
+        "concrete_callsite": true,
+        "concrete_target": true,
+        "stdlib_callee_target_consistent": true,
+        "callee_target_consistent": true,
+        "contract_effect_target_consistent": true,
+        "imported_callee_target_consistent": true,
+        "resolved_call_identity": "litestar.response.file.ASGIFileResponse",
+        "target_signature_consistent": true,
+        "callee_symbol": "ASGIFileResponse",
+        "concrete_reason": "ok",
+        "engine_callsite_scope": {
+          "status": "passed",
+          "reason": "no_known_callsite_collision",
+          "intended_count": 1,
+          "conflicting_calls": [],
+          "conflict_count": 0,
+          "unreadable_sources": [],
+          "proves_runtime_dispatch": false
+        },
+        "callback_arguments": {
+          "status": "not_applicable"
+        },
+        "framework_dispatch_verified": false
+      }
+    }
+  ],
+  "note": "This is the structural CCEC validation stage. Graph progress and taint reachability validation happen after applying accepted edges."
+}

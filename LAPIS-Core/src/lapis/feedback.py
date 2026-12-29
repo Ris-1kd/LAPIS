@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .contract_observations import ccec_observations
+from .prompt import prompt_json
 from .trace_validation import has_validated_finding
 
 
@@ -118,6 +119,14 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
     """Translate graph path transfer operators into precise CTPC obligations."""
     nodes = {str(item.get("id")): item for item in graph.get("nodes") or [] if item.get("id")}
     result: list[dict[str, Any]] = []
+
+    def node_fact_name(node: dict[str, Any]) -> str:
+        return {
+            "mapping_key": "mapping_key",
+            "mapping_value": "mapping_value",
+            "sql_structure_value": "sql_structure_value",
+        }.get(str(node.get("kind") or ""), "tainted_symbol")
+
     for edge in graph.get("path_edges") or []:
         kind = str(edge.get("kind") or "")
         evidence = dict(edge.get("evidence") or {})
@@ -138,6 +147,7 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
             result.append({
                 "pattern": "kwargs_mapping_value_to_parameter",
                 "callee": edge.get("callee"), "formal_parameter": edge.get("formal_parameter"),
+                "from_fact": node_fact_name(source_node), "to_fact": node_fact_name(target_node),
                 "reason": "the mapping entry is expanded as a keyword and bound to this resolved formal",
                 "evidence": {**evidence, "mapping_variable": edge.get("mapping_variable"),
                              "mapping_key": edge.get("mapping_key"), "callee": edge.get("callee"),
@@ -271,8 +281,9 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
                     "pattern": "static_evidence_transfer", "event": "assignment",
                     "operator": "call_return_from_local",
                     "reason": "the returned local value is statically bound to this caller assignment",
-                    "evidence": {**evidence, "from": return_site.get("source_access"),
-                                 "to": target_access, "source_symbol": return_site.get("source_access"),
+                    "from_fact": node_fact_name(source_node), "to_fact": node_fact_name(target_node),
+                    "evidence": {**evidence, "from": source_access,
+                                 "to": target_access, "source_symbol": source_access,
                                  "target_access_path": target_access, "operator": "call_return_from_local",
                                  "return_site": return_site, "callee": edge.get("callee")},
                 })
@@ -322,6 +333,8 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
             "constructor_result_to_return", "nested_call_return",
             "call_result_to_assignment",
         }:
+            source_fact = node_fact_name(source_node)
+            target_fact = node_fact_name(target_node)
             result.append({
                 "pattern": "static_evidence_transfer",
                 "event": "sink" if kind == "file_content_to_execution" else (
@@ -331,6 +344,11 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
                     else "assignment"
                 ),
                 "operator": kind,
+                "from_fact": source_fact,
+                # A change of fact family is allowed only at the exact
+                # source-located graph transfer that changes the access-path
+                # container (for example, value -> mapping entry).
+                "to_fact": target_fact,
                 "reason": "this transfer is justified by the concrete source-located AST edges in the sliced path",
                 "evidence": {**evidence,
                              "from": edge.get("source_symbol") or source_access,
@@ -816,9 +834,9 @@ def build_revision_prompt(base_prompt: str, previous: dict[str, Any], feedback: 
     return (
         base_prompt
         + "\n\nPrevious generated contract:\n```json\n"
-        + json.dumps(previous, indent=2, ensure_ascii=False)
+        + prompt_json(previous, dataset_dir=previous.get("dataset_dir"))
         + "\n```\n\nRuntime feedback from the analyzer:\n```json\n"
-        + json.dumps(feedback, indent=2, ensure_ascii=False)
+        + prompt_json(feedback, dataset_dir=previous.get("dataset_dir"))
         + "\n```\n\nRevision rules:\n"
         + "- Generate only a revised contract from the supplied evidence; Core owns diagnosis, evidence collection and execution.\n"
         + "- Use per_edge_application to distinguish observed, unreliable, not_observed and rejected. A wrong or unverifiable actual callsite invalidates application evidence; do not use that run to claim graph completion. Never allocate aggregate match counts to individual edges.\n"

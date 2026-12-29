@@ -60,6 +60,86 @@ def _uast_spread_expression_from_source(text: str) -> str | None:
     return f"{ast_unparse(node.func)}({', '.join(arguments)})"
 
 
+def _uast_call_expression_from_source(text: str) -> str | None:
+    """Render the small source-call subset needed for exact UAST matching.
+
+    The engine prints keyword arguments as ``var name:any=value`` and boolean
+    operators as ``||``/``&&``.  Derive that spelling from Python AST so a
+    diagnostic can be checked against source, file, line, and call structure.
+    Unsupported AST forms return ``None`` and remain unverified.
+    """
+    try:
+        node = ast.parse(text.strip(), mode="eval").body
+    except (SyntaxError, ValueError, TypeError):
+        return None
+    if not isinstance(node, ast.Call):
+        return None
+
+    def render(item: ast.AST) -> str | None:
+        if isinstance(item, ast.BoolOp):
+            operator = "||" if isinstance(item.op, ast.Or) else "&&" if isinstance(item.op, ast.And) else None
+            if operator is None:
+                return None
+            parts = [render(value) for value in item.values]
+            return operator.join(parts) if all(part is not None for part in parts) else None
+        if isinstance(item, ast.UnaryOp) and isinstance(item.op, ast.Not):
+            value = render(item.operand)
+            return "!" + value if value is not None else None
+        if isinstance(item, ast.Call):
+            callee = render(item.func)
+            if callee is None:
+                return None
+            arguments = []
+            for argument in item.args:
+                value = render(argument.value) if isinstance(argument, ast.Starred) else render(argument)
+                if value is None:
+                    return None
+                arguments.append("*" + value if isinstance(argument, ast.Starred) else value)
+            for keyword in item.keywords:
+                value = render(keyword.value)
+                if value is None:
+                    return None
+                if keyword.arg is None:
+                    arguments.append("with({})".format(value))
+                else:
+                    arguments.append("var {}:any={}".format(keyword.arg, value))
+            return "{}({})".format(callee, ", ".join(arguments))
+        if isinstance(item, ast.Attribute):
+            owner = render(item.value)
+            return "{}.{}".format(owner, item.attr) if owner is not None else None
+        if isinstance(item, ast.Name):
+            return item.id
+        if isinstance(item, ast.Subscript):
+            value = render(item.value)
+            if value is None:
+                return None
+            if isinstance(item.slice, ast.Slice):
+                lower = render(item.slice.lower) if item.slice.lower is not None else ""
+                upper = render(item.slice.upper) if item.slice.upper is not None else ""
+                step = render(item.slice.step) if item.slice.step is not None else None
+                if lower is None or upper is None or (item.slice.step is not None and step is None):
+                    return None
+                slice_parts = [lower, upper] if step is None else [lower, upper, step]
+                # UAST4Py renders a Python slice as ``value.[start : end ]``.
+                # Keep this explicit engine spelling tied to the exact source
+                # AST; actual_callsite_check still requires the matching file,
+                # line, and unique source call before accepting it.
+                return "{}.[{} ]".format(value, " : ".join(slice_parts))
+            index = render(item.slice)
+            return "{}[{}]".format(value, index) if index is not None else None
+        if isinstance(item, ast.Constant):
+            return ast_unparse(item)
+        if isinstance(item, ast.Compare):
+            return ast_unparse(item)
+        if isinstance(item, ast.BinOp):
+            return ast_unparse(item)
+        if isinstance(item, ast.Tuple):
+            values = [render(value) for value in item.elts]
+            return "({})".format(", ".join(values)) if all(value is not None for value in values) else None
+        return None
+
+    return render(node)
+
 def source_call_index(root: Path | None) -> dict[str, Any]:
     if root is None or not root.is_dir():
         return {'available': False, 'calls': [], 'errors': ['dataset_unavailable']}
