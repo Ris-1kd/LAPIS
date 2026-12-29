@@ -1,0 +1,413 @@
+{
+  "schema_version": "lapis.runtime_identity_probe.v1",
+  "status": "accepted",
+  "accepted": true,
+  "probe_kind": "runtime_object_identity_from_configured_source_binding_to_sink_argument",
+  "entrypoint": "cve_trigger",
+  "source": {
+    "kind": "assignment_call",
+    "file": "app.py",
+    "line": 33,
+    "symbol": "where_fragment",
+    "call": "get_user_where_fragment",
+    "assignment_observed": true,
+    "call_return_identity_matches_assignment": true,
+    "parameter_binding_observed": false,
+    "parameter_binding_matches_entrypoint_argument": false,
+    "identity_selector": null,
+    "selected_identity_observed": true,
+    "identity_selector_error": null,
+    "sha256": "6126041aaed4b65459a0f747a1b1b0020e3977177b23a350dbcb08acb04736da"
+  },
+  "sink": {
+    "file": "sql/operators.py",
+    "line": 124,
+    "callee": "map",
+    "argument": "self",
+    "invocation_count": 1,
+    "scope": "__str__",
+    "source_identity_at_argument": true,
+    "source_value_contained_at_argument": true,
+    "sha256": "72e876a6f44335b59b5b0138b2ef5dc2cb83c4f949fd2f609f753e895beb6ca1",
+    "observations": [
+      {
+        "line": 124,
+        "scope": "__str__",
+        "source_identity_at_argument": true,
+        "source_value_contained_at_argument": true,
+        "source_value_match": "identity",
+        "argument_type": "And",
+        "execution_stack": [
+          {
+            "file": "sql/operators.py",
+            "line": 124,
+            "function": "__str__"
+          },
+          {
+            "file": "sql/__init__.py",
+            "line": 637,
+            "function": "__str__"
+          },
+          {
+            "file": "app.py",
+            "line": 35,
+            "function": "search"
+          },
+          {
+            "file": "app.py",
+            "line": 42,
+            "function": "run_demo"
+          },
+          {
+            "file": "app.py",
+            "line": 46,
+            "function": "cve_trigger"
+          }
+        ],
+        "identity_paths": [
+          "self[1]"
+        ]
+      }
+    ]
+  },
+  "identity_path_observations": [
+    {
+      "file": "app.py",
+      "line": 34,
+      "function": "search",
+      "locals": {
+        "where_fragment": [
+          "where_fragment"
+        ]
+      }
+    },
+    {
+      "file": "app.py",
+      "line": 27,
+      "function": "build_query",
+      "locals": {
+        "where_fragment": [
+          "where_fragment"
+        ]
+      }
+    },
+    {
+      "file": "app.py",
+      "line": 23,
+      "function": "build_conditions",
+      "locals": {
+        "where_fragment": [
+          "where_fragment"
+        ]
+      }
+    },
+    {
+      "file": "app.py",
+      "line": 24,
+      "function": "build_conditions",
+      "locals": {
+        "where_fragment": [
+          "where_fragment"
+        ]
+      }
+    },
+    {
+      "file": "app.py",
+      "line": 28,
+      "function": "build_query",
+      "locals": {
+        "where_fragment": [
+          "where_fragment"
+        ],
+        "conditions": [
+          "conditions[1]"
+        ]
+      }
+    },
+    {
+      "file": "app.py",
+      "line": 29,
+      "function": "build_query",
+      "locals": {
+        "where_fragment": [
+          "where_fragment"
+        ],
+        "conditions": [
+          "conditions[1]"
+        ],
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 259,
+      "function": "select",
+      "locals": {
+        "kwargs": [
+          "kwargs['where'][1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 1503,
+      "function": "select",
+      "locals": {
+        "kwargs": [
+          "kwargs['where'][1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 431,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 432,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 433,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 434,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 435,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 436,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 437,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 438,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 439,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 440,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 441,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 442,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 443,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 444,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 485,
+      "function": "where",
+      "locals": {
+        "value": [
+          "value[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 486,
+      "function": "where",
+      "locals": {
+        "value": [
+          "value[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 487,
+      "function": "where",
+      "locals": {
+        "value": [
+          "value[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 488,
+      "function": "where",
+      "locals": {
+        "value": [
+          "value[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 445,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 446,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 447,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "sql/__init__.py",
+      "line": 448,
+      "function": "__init__",
+      "locals": {
+        "where": [
+          "where[1]"
+        ]
+      }
+    },
+    {
+      "file": "app.py",
+      "line": 35,
+      "function": "search",
+      "locals": {
+        "where_fragment": [
+          "where_fragment"
+        ]
+      }
+    },
+    {
+      "file": "sql/operators.py",
+      "line": 124,
+      "function": "__str__",
+      "locals": {
+        "self": [
+          "self[1]"
+        ]
+      }
+    }
+  ],
+  "identity_transforms": [],
+  "entrypoint_arguments": {
+    "positional_count": 0,
+    "keyword_names": []
+  },
+  "result_type": "NoneType",
+  "stopped_at_sink": true,
+  "sink_call_prevented": true,
+  "limitation": "proof covers this configured entrypoint execution; it follows identities through bounded built-in containers and object dictionaries, records bounded string/bytes preservation at the sink, records the exact execution stack at that sink, records json.loads only when its exact input is tracked, and binds function-parameter sources only to the configured entrypoint argument; stop_at_sink always prevents the exact configured sink call, while acceptance still requires source identity at that argument"
+}

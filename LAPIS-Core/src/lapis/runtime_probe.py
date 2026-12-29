@@ -10,6 +10,7 @@ import inspect
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -885,6 +886,10 @@ def run_python_runtime_probe(
         # can bypass the environment's site-packages and silently select the
         # system Python instead.
         worker_python = Path(python_executable) if python_executable else Path(sys.executable)
+        if python_executable and not worker_python.is_file():
+            located_python = shutil.which(str(python_executable))
+            if located_python:
+                worker_python = Path(located_python)
         if not worker_python.is_file():
             raise FileNotFoundError("configured runtime probe Python executable is unavailable")
         completed = subprocess.run(

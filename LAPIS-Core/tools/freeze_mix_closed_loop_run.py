@@ -120,10 +120,14 @@ def main() -> int:
             "ccec_contract": relative_artifact("ccec_candidates"),
             "ccec_review": relative_artifact("ccec_llm_b_review"),
             "ccec_evidence": relative_artifact("ccec_review_evidence"),
-            "ctpc_contract": relative_artifact("ctpc_file"),
-            "ctpc_review": relative_artifact("ctpc_llm_b_review"),
-            "ctpc_evidence": relative_artifact("ctpc_review_evidence"),
         }
+        ctpc_required = bool(artifacts.get("ctpc_file"))
+        if ctpc_required:
+            stage_seeds.update({
+                "ctpc_contract": relative_artifact("ctpc_file"),
+                "ctpc_review": relative_artifact("ctpc_llm_b_review"),
+                "ctpc_evidence": relative_artifact("ctpc_review_evidence"),
+            })
     except ValueError as exc:
         shutil.rmtree(archive)
         print(str(exc), file=sys.stderr)
@@ -162,6 +166,7 @@ def main() -> int:
         "accepted": True,
         "report_sha256": report_hash,
         "stage_seeds": stage_seeds,
+        "ctpc_required": ctpc_required,
         "runtime_probe": bool(invocation),
         "runtime_probe_sink_argument_index": invocation.get("sink_argument_index"),
     }

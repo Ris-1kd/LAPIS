@@ -39,14 +39,10 @@ def _run_case(
     case_path = BUNDLE / str(case["portable_case"])
     archive = (BUNDLE / str(record["archive"])).resolve()
     seeds = record.get("stage_seeds") or {}
-    required_seeds = (
-        "ccec_contract",
-        "ccec_review",
-        "ccec_evidence",
-        "ctpc_contract",
-        "ctpc_review",
-        "ctpc_evidence",
-    )
+    required_seeds = ["ccec_contract", "ccec_review", "ccec_evidence"]
+    ctpc_required = record.get("ctpc_required", bool(seeds.get("ctpc_contract")))
+    if ctpc_required:
+        required_seeds.extend(("ctpc_contract", "ctpc_review", "ctpc_evidence"))
     missing = [
         key
         for key in required_seeds
@@ -81,13 +77,16 @@ def _run_case(
         str(archive / seeds["ccec_review"]),
         "--ccec-review-seed-evidence",
         str(archive / seeds["ccec_evidence"]),
-        "--ctpc-seed-contract",
-        str(archive / seeds["ctpc_contract"]),
-        "--ctpc-review-seed",
-        str(archive / seeds["ctpc_review"]),
-        "--ctpc-review-seed-evidence",
-        str(archive / seeds["ctpc_evidence"]),
     ]
+    if ctpc_required:
+        command.extend([
+            "--ctpc-seed-contract",
+            str(archive / seeds["ctpc_contract"]),
+            "--ctpc-review-seed",
+            str(archive / seeds["ctpc_review"]),
+            "--ctpc-review-seed-evidence",
+            str(archive / seeds["ctpc_evidence"]),
+        ])
     probe_seed = record.get("runtime_probe_seed")
     if isinstance(probe_seed, str) and probe_seed:
         seed_path = archive / probe_seed

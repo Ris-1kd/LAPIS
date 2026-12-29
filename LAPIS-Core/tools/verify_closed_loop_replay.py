@@ -250,8 +250,9 @@ def main() -> int:
             seeds = record.get("stage_seeds") or {}
             expected_seed_keys = {
                 "ccec_contract", "ccec_review", "ccec_evidence",
-                "ctpc_contract", "ctpc_review", "ctpc_evidence",
             }
+            if record.get("ctpc_required", True):
+                expected_seed_keys.update({"ctpc_contract", "ctpc_review", "ctpc_evidence"})
             if set(seeds) != expected_seed_keys or any(
                 not (record_root / str(relative)).is_file() for relative in seeds.values()
             ):
