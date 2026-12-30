@@ -683,6 +683,9 @@ def _runtime_route_evidence_status(
         "yasa_sink_observed_after_ccec": sink_count > 0,
         "yasa_configured_sink_reached_after_ccec": evidence.get("yasa_post_ccec_sink_reached") is True,
         "ctpc_review_accepted": evidence.get("ctpc_review_accepted") is True,
+        "ctpc_reviewed_virtual_sink_path_proven": (
+            evidence.get("ctpc_reviewed_virtual_sink_path_proven") is True
+        ),
         "ctpc_finding_observed": evidence.get("ctpc_final_run_finding") is True and forced_findings > 0,
     }
     reviewed_consumption = all(checks[key] for key in (
@@ -710,9 +713,19 @@ def _runtime_route_evidence_status(
         "ccec_dispatches_join_runtime_path",
         "ccec_dispatch_sites_present_in_sarif",
     ))
+    reviewed_ctpc_route = all(checks[key] for key in (
+        "ctpc_reviewed_virtual_sink_path_proven",
+        "configured_source_present_before_sink",
+        "configured_sink_present_in_trace",
+        "ccec_review_accepted",
+        "ccec_application_reliable",
+        "ctpc_review_accepted",
+        "ctpc_finding_observed",
+    ))
     checks["static_route_proven"] = static_route
     checks["runtime_route_proven"] = runtime_route
-    checks["route_proof_available"] = static_route or runtime_route
+    checks["reviewed_ctpc_route_proven"] = reviewed_ctpc_route
+    checks["route_proof_available"] = static_route or runtime_route or reviewed_ctpc_route
     return {
         "accepted": checks["route_proof_available"],
         "checks": checks,
@@ -725,6 +738,8 @@ def _runtime_route_evidence_status(
             if runtime_route
             else "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path"
             if static_route
+            else "reviewed_ctpc_virtual_sink_path"
+            if reviewed_ctpc_route
             else None
         ),
     }

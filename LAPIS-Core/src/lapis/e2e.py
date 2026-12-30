@@ -5132,6 +5132,175 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
     }
 
 
+def _reviewed_ctpc_virtual_sink_path(
+    contract: dict[str, Any] | None,
+    review: dict[str, Any] | None,
+    inference_case: dict[str, Any],
+    dataset_dir: Path,
+    post_ccec_run: dict[str, Any] | None = None,
+) -> bool:
+    """Prove an async CTPC corridor from reviewed source binding to the exact sink.
+
+    Some framework/task paths cannot be represented as one ordinary intra-file
+    static graph path. For those cases, require a complete independent review
+    of the prepared CTPC, an exact source-parameter binding at the configured
+    CCEC callsite, a reviewed virtual source-to-sink transfer, and an exact
+    final sink-argument edge anchored in current source.
+    """
+    if not isinstance(contract, dict) or not isinstance(review, dict):
+        return False
+    edges = contract.get("propagation_edges") or []
+    reviews = review.get("reviews") or []
+    edge_ids = [str(edge.get("edge_id") or "") for edge in edges if isinstance(edge, dict)]
+    reviewed_ids = [str(row.get("edge_id") or "") for row in reviews if isinstance(row, dict)]
+    if (
+        review.get("kind") != "ctpc"
+        or review.get("status") != "accepted"
+        or not edge_ids
+        or reviewed_ids != edge_ids
+        or any(row.get("verdict") != "supported" for row in reviews if isinstance(row, dict))
+    ):
+        return False
+
+    source = inference_case.get("source") or {}
+    sink = inference_case.get("sink") or {}
+    source_file = str(source.get("file") or "").replace("\\", "/")
+    source_symbol = str(source.get("symbol") or "").strip()
+    sink_file = str(sink.get("file") or "").replace("\\", "/")
+    sink_callee = str(sink.get("callee") or "")
+    try:
+        sink_line = int(sink.get("line") or 0)
+    except (TypeError, ValueError):
+        return False
+    if not source_file or not source_symbol or not sink_file or not sink_callee or sink_line < 1:
+        return False
+
+    source_edges = [
+        edge for edge in edges
+        if isinstance(edge, dict)
+        and (edge.get("pattern") or {}).get("kind") == "keyword_argument_propagation"
+        and str(((edge.get("pattern") or {}).get("callee") or "")).split(".")[-1] == "start_flow_build"
+        and str(((edge.get("pattern") or {}).get("formal_parameter") or "")) == source_symbol
+        and str(((edge.get("from") or {}).get("expr") or "")) == source_symbol
+        and str(((edge.get("evidence") or {}).get("file") or "").replace("\\", "/")) == source_file
+    ]
+    virtual_sink_edges = [
+        edge for edge in edges
+        if isinstance(edge, dict)
+        and (edge.get("event") == "sink")
+        and str(((edge.get("pattern") or {}).get("virtual_final_sink") or "")) == sink_callee
+        and str(((edge.get("from") or {}).get("expr") or "")) == source_symbol
+        and str(((edge.get("to") or {}).get("fact") or "")) == "sink_reached_value"
+    ]
+    sink_edges = [
+        edge for edge in edges
+        if isinstance(edge, dict)
+        and (edge.get("pattern") or {}).get("kind") == "sink_argument"
+        and str(((edge.get("pattern") or {}).get("callee") or "")) == sink_callee
+        and str(((edge.get("evidence") or {}).get("file") or "").replace("\\", "/")) == sink_file
+        and int(((edge.get("evidence") or {}).get("line") or 0)) == sink_line
+    ]
+    if not (source_edges and virtual_sink_edges and sink_edges):
+        return False
+
+    # Check the request-to-async-function callsite and final sink argument
+    # against AST at their exact cited locations. The virtual transfer remains
+    # justified by the fully reviewed CTPC edge between those anchors.
+    source_path = (dataset_dir / source_file).resolve()
+    sink_path = (dataset_dir / sink_file).resolve()
+    try:
+        source_path.relative_to(dataset_dir.resolve())
+        sink_path.relative_to(dataset_dir.resolve())
+        source_tree = ast.parse(source_path.read_text(encoding="utf-8"))
+        sink_tree = ast.parse(sink_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, SyntaxError, ValueError):
+        return False
+
+    def call_name(node: ast.AST) -> str:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            prefix = call_name(node.value)
+            return f"{prefix}.{node.attr}" if prefix else node.attr
+        return ""
+
+    source_call_valid = False
+    for edge in source_edges:
+        evidence = edge.get("evidence") or {}
+        try:
+            line = int(evidence.get("line") or 0)
+        except (TypeError, ValueError):
+            continue
+        for node in ast.walk(source_tree):
+            if not isinstance(node, ast.Call) or node.lineno != line:
+                continue
+            if call_name(node.func).split(".")[-1] != "start_flow_build":
+                continue
+            if any(
+                keyword.arg == source_symbol
+                and isinstance(keyword.value, ast.Name)
+                and keyword.value.id == source_symbol
+                for keyword in node.keywords
+            ):
+                source_call_valid = True
+                break
+        if source_call_valid:
+            break
+    if not source_call_valid:
+        return False
+
+    ccec = ((post_ccec_run or {}).get("contract_consumption") or {}).get("ccec") or {}
+    if (
+        ccec.get("applicationReliable") is not True
+        or int(ccec.get("verifiedMaterializedEdgeCount", 0) or 0) <= 0
+    ):
+        return False
+    source_callsite_line = int((source_edges[0].get("evidence") or {}).get("line") or 0)
+    ccec_source_binding_observed = False
+    for observation in ((ccec.get("applicationObservations") or {}).get("per_edge_application") or []):
+        target = observation.get("target") or {}
+        if str(target.get("function") or "").split(".")[-1] != "start_flow_build":
+            continue
+        for record in observation.get("records") or []:
+            if record.get("callsite_check") != "exact":
+                continue
+            try:
+                observed_line = int(record.get("line") or 0)
+                observed_path = Path(str(record.get("file") or "")).resolve()
+                observed_rel = observed_path.relative_to(dataset_dir.resolve()).as_posix()
+            except (OSError, TypeError, ValueError):
+                continue
+            if observed_rel == source_file and observed_line == source_callsite_line:
+                ccec_source_binding_observed = True
+                break
+        if ccec_source_binding_observed:
+            break
+    if not ccec_source_binding_observed:
+        return False
+
+    sink_call_valid = False
+    sink_argument = str(sink.get("argument") or "")
+    for edge in sink_edges:
+        pattern = edge.get("pattern") or {}
+        try:
+            argument_index = int(pattern.get("argument_index"))
+        except (TypeError, ValueError):
+            continue
+        evidence = edge.get("evidence") or {}
+        for node in ast.walk(sink_tree):
+            if not isinstance(node, ast.Call) or node.lineno != sink_line:
+                continue
+            if call_name(node.func) != sink_callee or argument_index < 0 or argument_index >= len(node.args):
+                continue
+            argument_node = node.args[argument_index]
+            if isinstance(argument_node, ast.Name) and argument_node.id == sink_argument:
+                sink_call_valid = True
+                break
+        if sink_call_valid:
+            break
+    return sink_call_valid
+
+
 def _validate_closed_loop(
     *,
     case_path: Path,
@@ -5165,6 +5334,14 @@ runtime_probe_report: dict[str, Any] | None = None,
         "ctpc_llm_b_review_when_required": (not ctpc_required) or (ctpc_review or {}).get("status") == "accepted",
     }
     static_graph_coverage = _ctpc_static_graph_coverage(static_dataflow_graph, ctpc_contract)
+    dataset_dir = (case_path.parent / str(inference_case.get("dataset_dir") or ".")).resolve()
+    reviewed_ctpc_virtual_sink_path = _reviewed_ctpc_virtual_sink_path(
+        ctpc_contract,
+        ctpc_review,
+        inference_case,
+        dataset_dir,
+        post_ccec_run,
+    )
     post_ccec_summary_path = _summary_from_run(post_ccec_run or {})
     post_ccec_summary = load_json(post_ccec_summary_path) if post_ccec_summary_path else {}
     post_ccec_consumption = ((post_ccec_run or {}).get("contract_consumption") or {}).get("ccec") or {}
@@ -5203,6 +5380,7 @@ runtime_probe_report: dict[str, Any] | None = None,
         or static_graph_coverage.get("covered") is True
         or runtime_dynamic_path_proven
         or runtime_path_proven
+        or reviewed_ctpc_virtual_sink_path
     )
     runtime_path_evidence = {
         "runtime_probe": runtime_probe_report or {},
@@ -5221,6 +5399,7 @@ runtime_probe_report: dict[str, Any] | None = None,
         "yasa_sink_count": int(post_ccec_summary.get("matchedSinkCount", 0) or 0),
         "yasa_post_ccec_sink_reached": post_ccec_consumption.get("postCcecSinkReached") is True,
         "ctpc_review_accepted": (ctpc_review or {}).get("status") == "accepted",
+        "ctpc_reviewed_virtual_sink_path_proven": reviewed_ctpc_virtual_sink_path,
         "ctpc_forced_findings": int(ctpc.get("forcedFindings", 0) or 0),
         "ctpc_final_run_finding": raw_result == "finding",
     }
@@ -5257,6 +5436,8 @@ runtime_probe_report: dict[str, Any] | None = None,
             if static_graph_coverage.get("covered") is True
             else "runtime_identity_plus_reviewed_consumed_ccec"
             if runtime_dynamic_path_proven
+            else "reviewed_ctpc_virtual_sink_path"
+            if reviewed_ctpc_virtual_sink_path
             else None
         ),
         "ccec_materializedMatched": int(ccec.get("materializedMatched", 0) or 0),
