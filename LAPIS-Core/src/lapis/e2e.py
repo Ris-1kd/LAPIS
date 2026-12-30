@@ -5061,8 +5061,12 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
                 "constructor_result_to_return", "nested_call_return",
                 "call_result_to_assignment",
                 "call_return_to_assignment",
-            } and pattern.get("operator") != static_operator:
-                continue
+            }:
+                allowed_static_operators = {static_operator}
+                if kind == "call_result_to_assignment":
+                    allowed_static_operators.add("call_return_from_local")
+                if pattern.get("operator") not in allowed_static_operators:
+                    continue
             if kind in {"call_argument_to_parameter", "mapping_key_argument_to_parameter"}:
                 if int(pattern.get("argument_index") if pattern.get("argument_index") is not None else -1) != int(path_edge.get("argument_index") if path_edge.get("argument_index") is not None else -2):
                     continue

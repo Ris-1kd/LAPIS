@@ -355,6 +355,7 @@ def _matching_static_call_result_assignment(
     current source line still implements that assignment.
     """
     pattern = edge.get("pattern") if isinstance(edge.get("pattern"), dict) else {}
+    operator = str(pattern.get("operator") or "")
     source_expr = edge.get("from") if isinstance(edge.get("from"), dict) else {}
     target_expr = edge.get("to") if isinstance(edge.get("to"), dict) else {}
     cited = edge.get("evidence") if isinstance(edge.get("evidence"), dict) else {}
@@ -362,7 +363,7 @@ def _matching_static_call_result_assignment(
     if (
         edge.get("event") != "assignment"
         or pattern.get("kind") != "static_evidence_transfer"
-        or pattern.get("operator") != "call_result_to_assignment"
+        or operator not in {"call_result_to_assignment", "call_return_from_local"}
         or graph.get("path_found") is not True
         or dataset_root is None
     ):
@@ -375,8 +376,33 @@ def _matching_static_call_result_assignment(
     if not cited_file or cited_line < 1:
         return None
 
+    # The selected source-to-sink path is one witness, but a reviewed edge can
+    # also be on a valid source-to-sink corridor without being chosen by the
+    # path selector. Accept such an edge only when its source is in the
+    # source-forward frontier and its destination is in the sink-backward
+    # frontier; the exact source line and call/assignment are still checked
+    # below.
+    source_frontier_ids = {
+        str(item.get("id")) for item in graph.get("source_frontier_nodes") or []
+        if isinstance(item, dict) and item.get("id")
+    }
+    sink_frontier_ids = {
+        str(item.get("id")) for item in graph.get("sink_frontier_nodes") or []
+        if isinstance(item, dict) and item.get("id")
+    }
+    eligible_edges = list(graph.get("path_edges") or [])
+    eligible_ids = {str(item.get("edge_id") or "") for item in eligible_edges}
+    for candidate in graph.get("candidate_edges") or []:
+        if (
+            isinstance(candidate, dict)
+            and str(candidate.get("edge_id") or "") not in eligible_ids
+            and str(candidate.get("from") or "") in source_frontier_ids
+            and str(candidate.get("to") or "") in sink_frontier_ids
+        ):
+            eligible_edges.append(candidate)
+
     matches: list[dict[str, Any]] = []
-    for path_edge in graph.get("path_edges") or []:
+    for path_edge in eligible_edges:
         if path_edge.get("kind") != "call_result_to_assignment":
             continue
         if path_edge.get("resolution") not in {"unique", "unique_static_dispatch"}:
@@ -450,6 +476,8 @@ _STATIC_PATH_TRANSFER_OPERATORS = {
     "comprehension_iterable_element", "sequence_concatenation_element",
     "object_field_receiver_alias", "object_field_value_read", "mapping_lookup_default",
     "call_result_to_assignment",
+    # Legacy reviewed CTPCs name a local call-result assignment this way.
+    "call_return_from_local",
 }
 
 
@@ -462,6 +490,11 @@ def _matching_static_path_transfer(
     target = edge.get("to") if isinstance(edge.get("to"), dict) else {}
     cited = edge.get("evidence") if isinstance(edge.get("evidence"), dict) else {}
     operator = str(pattern.get("operator") or "")
+    graph_operator = (
+        "call_result_to_assignment"
+        if operator == "call_return_from_local"
+        else operator
+    )
     graph = evidence.get("static_dataflow_graph") or {}
     if (
         edge.get("event") not in {"assignment", "function_call"}
@@ -489,7 +522,7 @@ def _matching_static_path_transfer(
     }
     matches: list[dict[str, Any]] = []
     for path_edge in graph.get("path_edges") or []:
-        if path_edge.get("kind") != operator:
+        if path_edge.get("kind") != graph_operator:
             continue
         from_node = node_by_id.get(str(path_edge.get("from") or ""), {})
         to_node = node_by_id.get(str(path_edge.get("to") or ""), {})
@@ -696,10 +729,20 @@ def _parse_reviews(
             pattern = edge.get("pattern") if isinstance(edge.get("pattern"), dict) else {}
             static_call_result = None
             static_path_transfer = None
+            runtime_source_assignment = None
+            source_assignment_operator = pattern.get("operator") in {
+                "call_result_to_assignment", "call_return_from_local",
+            }
             if (review.get("verdict") == "supported"
                     and pattern.get("kind") == "static_evidence_transfer"
-                    and pattern.get("operator") == "call_result_to_assignment"
-                    and _matching_runtime_source_assignment(edge, evidence or {}, dataset_root) is None):
+                    and source_assignment_operator):
+                runtime_source_assignment = _matching_runtime_source_assignment(
+                    edge, evidence or {}, dataset_root
+                )
+            if (review.get("verdict") == "supported"
+                    and pattern.get("kind") == "static_evidence_transfer"
+                    and source_assignment_operator
+                    and runtime_source_assignment is None):
                 static_call_result = _matching_static_call_result_assignment(
                     edge, evidence or {}, dataset_root
                 )
@@ -714,12 +757,16 @@ def _parse_reviews(
                     and (
                         (pattern.get("operator") == "callback_argument_to_parameter"
                          and _matching_runtime_callback_binding(edge, evidence or {}, dataset_root) is None)
-                        or (pattern.get("operator") == "call_result_to_assignment"
-                            and _matching_runtime_source_assignment(edge, evidence or {}, dataset_root) is None
+                        or (source_assignment_operator
+                            and runtime_source_assignment is None
                             and static_call_result is None
                             and static_path_transfer is None)
                         or (pattern.get("operator") in _STATIC_PATH_TRANSFER_OPERATORS
-                            and static_path_transfer is None)
+                            and static_path_transfer is None
+                            and not (source_assignment_operator and (
+                                runtime_source_assignment is not None
+                                or static_call_result is not None
+                            )))
                     )):
                 review = dict(review)
                 review["llm_verdict"] = review["verdict"]
@@ -732,6 +779,9 @@ def _parse_reviews(
             elif static_call_result is not None:
                 review = dict(review)
                 review["core_static_path_witness"] = static_call_result
+            elif runtime_source_assignment is not None:
+                review = dict(review)
+                review["core_runtime_source_assignment_witness"] = runtime_source_assignment
             elif static_path_transfer is not None:
                 review = dict(review)
                 review["core_static_path_witness"] = static_path_transfer

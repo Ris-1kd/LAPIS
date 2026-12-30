@@ -289,16 +289,27 @@ def _runtime_route_evidence_status(
             and int(getattr(node, "lineno", 0) or 0) == target_line
             and node.name == target_function
         ]
-        same_name_definitions = [
-            node for node in ast.walk(tree)
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name == target_function
-        ]
-        if len(definitions) != 1 or len(same_name_definitions) != 1:
+        # The exact source line plus function name identifies the reviewed
+        # target. Python commonly has several __str__ methods in one module,
+        # so requiring a unique function name in the file rejects valid
+        # location-resolved CCEC targets.
+        if len(definitions) != 1:
             return None
         definition = definitions[0]
         definition_start = int(getattr(definition, "lineno", target_line) or target_line)
         definition_end = int(getattr(definition, "end_lineno", definition_start) or definition_start)
+        parents = {
+            child: node for node in ast.walk(tree)
+            for child in ast.iter_child_nodes(node)
+        }
+        owner_name = ""
+        owner = parents.get(definition)
+        while owner is not None:
+            if isinstance(owner, ast.ClassDef):
+                owner_name = owner.name
+                break
+            owner = parents.get(owner)
+        target_symbol = f"{owner_name}.{target_function}" if owner_name else target_function
 
         # A CCEC dispatch can be the control-flow bridge into the method that
         # owns the statically proven sink, even when its caller-side callsite
@@ -331,6 +342,30 @@ def _runtime_route_evidence_status(
                         and site_line == expected_sink_line):
                     return site_file.resolve(), site_line
 
+        target_prefix = "{}::{}::".format(
+            str(dispatch.get("target_file") or "").replace("\\", "/").lstrip("/"),
+            target_symbol,
+        )
+        target_indexes = [
+            index for index, edge in enumerate(path_edges)
+            if target_prefix in str(edge.get("from") or "")
+            or target_prefix in str(edge.get("to") or "")
+        ]
+        if target_indexes:
+            target_path_index = target_indexes[0]
+            for edge in reversed(path_edges[target_path_index:]):
+                sink_node = str(edge.get("to") or "")
+                if edge.get("kind") not in {"sink_argument", "sink_receiver_argument"} and "::sink:" not in sink_node:
+                    continue
+                site = edge.get("evidence") or {}
+                site_file = _artifact_path(dataset_dir, str(site.get("file") or ""))
+                try:
+                    site_line = int(site.get("line") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if site_file is not None and site_line > 0:
+                    return site_file.resolve(), site_line
+
         dispatch_indexes = [
             index for index, edge in enumerate(path_edges)
             if edge.get("kind") in transfer_kinds
@@ -339,18 +374,15 @@ def _runtime_route_evidence_status(
         ]
         if len(dispatch_indexes) != 1:
             return None
-        target_prefix = "{}::{}::".format(
-            str(dispatch.get("target_file") or "").replace("\\", "/").lstrip("/"),
-            target_function,
-        )
+        dispatch_path_index = dispatch_indexes[0]
         target_on_path = any(
             target_prefix in str(edge.get("from") or "")
             or target_prefix in str(edge.get("to") or "")
-            for edge in path_edges[dispatch_indexes[0]:]
+            for edge in path_edges[dispatch_path_index:]
         )
         if not target_on_path:
             return None
-        for edge in reversed(path_edges[dispatch_indexes[0]:]):
+        for edge in reversed(path_edges[dispatch_path_index:]):
             sink_node = str(edge.get("to") or "")
             if edge.get("kind") not in {"sink_argument", "sink_receiver_argument"} and "::sink:" not in sink_node:
                 continue
