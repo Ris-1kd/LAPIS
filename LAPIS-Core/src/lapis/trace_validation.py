@@ -40,7 +40,7 @@ def _artifact_path(dataset_dir: Path, uri: str) -> Path | None:
 
 
 def _parameter_first_use(path: Path, endpoint: dict[str, Any], line: int) -> bool:
-    """A definition-line parameter may be reported at its first actual read."""
+    """A definition-line parameter may be reported at any unmodified actual read."""
     symbol = endpoint.get("symbol")
     if not isinstance(symbol, str) or not symbol.isidentifier():
         return False
@@ -73,22 +73,25 @@ def _parameter_first_use(path: Path, endpoint: dict[str, Any], line: int) -> boo
     reads = [n for n in names if isinstance(n.ctx, ast.Load)]
     if not reads:
         return False
-    first = min(reads, key=lambda n: (n.lineno, n.col_offset))
+    selected_reads = [node for node in reads if node.lineno == line]
+    if not selected_reads:
+        return False
+    selected = min(selected_reads, key=lambda n: n.col_offset)
     stores = [n for n in names if isinstance(n.ctx, (ast.Store, ast.Del))]
-    overwritten = any(n.lineno < first.lineno for n in stores)
-    for store in (n for n in stores if n.lineno == first.lineno):
+    overwritten = any(n.lineno < line for n in stores)
+    for store in (n for n in stores if n.lineno == line):
         # An assignment evaluates its RHS before rebinding its targets. A
         # separate earlier statement on the same line does not preserve the
         # input parameter, even though a later read spells the same name.
         read_before_binding = any(
             isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None
-            and first in ast.walk(node.value)
+            and selected in ast.walk(node.value)
             and any(store in ast.walk(target) for target in
                     (node.targets if isinstance(node, ast.Assign) else [node.target]))
             for node in ast.walk(functions[0])
         )
         overwritten = overwritten or not read_before_binding
-    return not overwritten and line == first.lineno
+    return not overwritten
 
 
 def _assigned_variable_first_use(path: Path, endpoint: dict[str, Any], line: int) -> bool:
@@ -258,6 +261,14 @@ def _runtime_route_evidence_status(
             observed_sites[(path.resolve(), line)] += 1
     required_sites = Counter()
     path_edges_complete = bool(path_edges)
+    native_static_kinds = {
+        "source_anchor", "assignment", "sink_argument", "return_value",
+        "tuple_return_mapping_to_assignment",
+        "mapping_value_lookup_argument_to_parameter",
+        "sequence_append_element",
+        "tuple_return_collection_to_assignment",
+    }
+    native_static_sites: set[tuple[Path, int]] = set()
     for edge in path_edges:
         site = edge.get("evidence") or {}
         path = _artifact_path(dataset_dir, str(site.get("file") or ""))
@@ -265,10 +276,27 @@ def _runtime_route_evidence_status(
         if path is None or not isinstance(line, int):
             path_edges_complete = False
             continue
-        required_sites[(path.resolve(), line)] += 1
+        site_key = (path.resolve(), line)
+        required_sites[site_key] += 1
+        if edge.get("kind") in native_static_kinds or (
+            edge.get("kind") == "object_field_persistence"
+            and edge.get("resolution") == "same_constructor_object"
+        ):
+            # The static graph resolves this field handoff by proving that
+            # construction and the later sink method use the same instance.
+            # It is a native object-identity transfer, like the equivalent
+            # exception in _ctpc_static_graph_coverage; requiring a separate
+            # SARIF location for the field read would reject otherwise fully
+            # covered CCEC+CTPC paths whose target method contains the sink.
+            native_static_sites.add(site_key)
 
-    def _dispatch_target_sink_site(dispatch: dict[str, Any]) -> tuple[Path, int] | None:
-        """Return the sink site when the exact consumed target joins the static path."""
+    def _dispatch_target_sink_site(
+        dispatch: dict[str, Any], active_edge_ids: frozenset[str] = frozenset(),
+    ) -> tuple[Path, int] | None:
+        """Return the sink site reached by an exact consumed CCEC dispatch chain."""
+        edge_id = str(dispatch.get("edge_id") or "")
+        if not edge_id or edge_id in active_edge_ids:
+            return None
         target_file = _artifact_path(dataset_dir, str(dispatch.get("target_file") or ""))
         target_function = str(dispatch.get("target_function") or "").rsplit(".", 1)[-1]
         try:
@@ -289,10 +317,6 @@ def _runtime_route_evidence_status(
             and int(getattr(node, "lineno", 0) or 0) == target_line
             and node.name == target_function
         ]
-        # The exact source line plus function name identifies the reviewed
-        # target. Python commonly has several __str__ methods in one module,
-        # so requiring a unique function name in the file rejects valid
-        # location-resolved CCEC targets.
         if len(definitions) != 1:
             return None
         definition = definitions[0]
@@ -342,29 +366,32 @@ def _runtime_route_evidence_status(
                         and site_line == expected_sink_line):
                     return site_file.resolve(), site_line
 
-        target_prefix = "{}::{}::".format(
-            str(dispatch.get("target_file") or "").replace("\\", "/").lstrip("/"),
-            target_symbol,
-        )
-        target_indexes = [
-            index for index, edge in enumerate(path_edges)
-            if target_prefix in str(edge.get("from") or "")
-            or target_prefix in str(edge.get("to") or "")
-        ]
-        if target_indexes:
-            target_path_index = target_indexes[0]
-            for edge in reversed(path_edges[target_path_index:]):
-                sink_node = str(edge.get("to") or "")
-                if edge.get("kind") not in {"sink_argument", "sink_receiver_argument"} and "::sink:" not in sink_node:
-                    continue
-                site = edge.get("evidence") or {}
-                site_file = _artifact_path(dataset_dir, str(site.get("file") or ""))
-                try:
-                    site_line = int(site.get("line") or 0)
-                except (TypeError, ValueError):
-                    continue
-                if site_file is not None and site_line > 0:
-                    return site_file.resolve(), site_line
+        # A reviewed entrypoint edge may dispatch into a method that contains
+        # another exactly consumed CCEC call. Follow that call only when its
+        # callsite is inside the uniquely resolved target body. This proves a
+        # chain such as BaseStore.search -> SqliteStore.batch -> _batch_search_ops
+        # without claiming that the first target itself owns the configured sink.
+        next_active = active_edge_ids | {edge_id}
+        for downstream in dispatches:
+            downstream_edge_id = str(downstream.get("edge_id") or "")
+            if downstream_edge_id in next_active:
+                continue
+            downstream_file = _artifact_path(
+                dataset_dir, str(downstream.get("callsite_file") or "")
+            )
+            try:
+                downstream_line = int(downstream.get("callsite_line") or 0)
+                downstream_matches = int(downstream.get("runtime_match_count") or 0)
+            except (TypeError, ValueError):
+                continue
+            if (downstream_file is None
+                    or downstream_file.resolve() != target_file.resolve()
+                    or not definition_start <= downstream_line <= definition_end
+                    or downstream_matches <= 0):
+                continue
+            sink_site = _dispatch_target_sink_site(downstream, next_active)
+            if sink_site is not None:
+                return sink_site
 
         dispatch_indexes = [
             index for index, edge in enumerate(path_edges)
@@ -374,15 +401,18 @@ def _runtime_route_evidence_status(
         ]
         if len(dispatch_indexes) != 1:
             return None
-        dispatch_path_index = dispatch_indexes[0]
+        target_prefix = "{}::{}::".format(
+            str(dispatch.get("target_file") or "").replace("\\", "/").lstrip("/"),
+            target_symbol,
+        )
         target_on_path = any(
             target_prefix in str(edge.get("from") or "")
             or target_prefix in str(edge.get("to") or "")
-            for edge in path_edges[dispatch_path_index:]
+            for edge in path_edges[dispatch_indexes[0]:]
         )
         if not target_on_path:
             return None
-        for edge in reversed(path_edges[dispatch_path_index:]):
+        for edge in reversed(path_edges[dispatch_indexes[0]:]):
             sink_node = str(edge.get("to") or "")
             if edge.get("kind") not in {"sink_argument", "sink_receiver_argument"} and "::sink:" not in sink_node:
                 continue
@@ -646,6 +676,11 @@ def _runtime_route_evidence_status(
         observed_sites[site] > 0
         or (site == expected_source_site and configured_source_precedes_sink)
         or site in static_ccec_bridge_sites
+        or (
+            site in native_static_sites
+            and evidence.get("static_dataflow_path_proven") is True
+            and evidence.get("ctpc_static_path_covered") is True
+        )
         for site in required_sites
     )
 

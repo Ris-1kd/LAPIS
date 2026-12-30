@@ -1,0 +1,152 @@
+{
+  "schema_version": "lapis.independent_contract_review.v1",
+  "kind": "ccec",
+  "status": "accepted",
+  "model": "deepseek-chat",
+  "review_mode": "batch",
+  "reviews": [
+    {
+      "edge_id": "intake-ccec-1",
+      "reviewed_target": {
+        "file": "intake/catalog/base.py",
+        "line": 345,
+        "function": "_get_entry"
+      },
+      "positive_example": {
+        "scenario": "A Catalog instance is indexed with a key present in self._entries, so __getitem__ executes the guarded branch and calls self._get_entry(key).",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A Catalog instance is indexed with a key absent from self._entries, so the guarded branch is skipped and self._get_entry is not called.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "intake/catalog/base.py:470-472",
+        "intake/catalog/base.py:345-355",
+        "call_boundary_diagnostics:missing_graph_edge at intake/catalog/base.py:472"
+      ],
+      "verdict": "supported",
+      "reason": "The exact source callsite self._get_entry(key) is present at base.py:472 under the key-in-self guard, and the supplied target definition is Catalog._get_entry at base.py:345. The callgraph diagnostic marks this exact callsite as a missing graph edge, so the local CCEC repair is supported."
+    },
+    {
+      "edge_id": "intake-ccec-2",
+      "reviewed_target": {
+        "file": "intake/catalog/entry.py",
+        "line": 58,
+        "function": "__call__"
+      },
+      "positive_example": {
+        "scenario": "_get_entry resolves a LocalCatalogEntry (a CatalogEntry subclass) and executes return entry(), invoking CatalogEntry.__call__.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "The resolved entry object is not callable or is a different object type, so entry() does not dispatch to CatalogEntry.__call__.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "intake/catalog/base.py:346-355",
+        "intake/catalog/entry.py:58-63",
+        "intake/catalog/local.py:138",
+        "call_boundary_diagnostics:symbolic_target at intake/catalog/base.py:355"
+      ],
+      "verdict": "supported",
+      "reason": "The exact callsite entry() is at base.py:355 and the supplied target is CatalogEntry.__call__ at entry.py:58. The parser constructs LocalCatalogEntry, which subclasses CatalogEntry, so the concrete receiver is compatible with the target; the diagnostic records the callsite as a symbolic target rather than a resolved graph edge."
+    },
+    {
+      "edge_id": "intake-ccec-3",
+      "reviewed_target": {
+        "file": "intake/catalog/local.py",
+        "line": 307,
+        "function": "get"
+      },
+      "positive_example": {
+        "scenario": "CatalogEntry.__call__ runs on a LocalCatalogEntry instance and executes self.get(**kwargs), dispatching to LocalCatalogEntry.get.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "CatalogEntry.__call__ runs on a plain CatalogEntry whose get raises NotImplementedError, so the call does not reach LocalCatalogEntry.get.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "intake/catalog/entry.py:58-60",
+        "intake/catalog/local.py:138",
+        "intake/catalog/local.py:307-323",
+        "intake/catalog/entry.py:42-56"
+      ],
+      "verdict": "supported",
+      "reason": "The exact callsite self.get(**kwargs) is at entry.py:60 and the supplied target is LocalCatalogEntry.get at local.py:307. LocalCatalogEntry subclasses CatalogEntry and overrides get, and the parser constructs LocalCatalogEntry, so the concrete receiver binding is supported."
+    },
+    {
+      "edge_id": "intake-ccec-4",
+      "reviewed_target": {
+        "file": "intake/catalog/local.py",
+        "line": 254,
+        "function": "_create_open_args"
+      },
+      "positive_example": {
+        "scenario": "LocalCatalogEntry.get runs on a LocalCatalogEntry instance and executes self._create_open_args(user_parameters), invoking LocalCatalogEntry._create_open_args.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A different receiver class without this override is used, so self._create_open_args does not resolve to LocalCatalogEntry._create_open_args.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "intake/catalog/local.py:307-312",
+        "intake/catalog/local.py:254-305",
+        "local_structure_evidence:requires_receiver_evidence at intake/catalog/local.py:312"
+      ],
+      "verdict": "supported",
+      "reason": "The exact callsite self._create_open_args(user_parameters) is at local.py:312 and the supplied target is LocalCatalogEntry._create_open_args at local.py:254. The callsite is inside LocalCatalogEntry.get, so the receiver is the same LocalCatalogEntry instance; the diagnostic notes receiver evidence is required but the enclosing class supplies it."
+    },
+    {
+      "edge_id": "intake-ccec-5",
+      "reviewed_target": {
+        "file": "intake/catalog/utils.py",
+        "line": 181,
+        "function": "merge_pars"
+      },
+      "positive_example": {
+        "scenario": "LocalCatalogEntry._create_open_args executes the exact merge_pars(params, user_parameters, self._user_parameters, getshell=..., getenv=..., client=False) call, invoking intake.catalog.utils.merge_pars.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A different function named merge_pars is imported or the call is not executed, so the call does not reach intake.catalog.utils.merge_pars.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "intake/catalog/local.py:273-280",
+        "intake/catalog/utils.py:181-257",
+        "local_structure_evidence:resolved boundary at intake/catalog/local.py:273"
+      ],
+      "verdict": "supported",
+      "reason": "The exact multi-line merge_pars call is at local.py:273 and the supplied target is intake.catalog.utils.merge_pars at utils.py:181. The local structure evidence marks this boundary as resolved, and the argument list matches the target signature."
+    },
+    {
+      "edge_id": "intake-ccec-6",
+      "reviewed_target": {
+        "file": "intake/catalog/utils.py",
+        "line": 143,
+        "function": "expand_defaults"
+      },
+      "positive_example": {
+        "scenario": "merge_pars iterates a spec parameter whose user input is a string, so it executes expand_defaults(val, getenv=getenv, getshell=getshell, client=client), invoking intake.catalog.utils.expand_defaults.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "The parameter value is not a string, so the isinstance(val, str) guard is false and expand_defaults is not called.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "intake/catalog/utils.py:233-237",
+        "intake/catalog/utils.py:143-178",
+        "local_structure_evidence:module_rebinding_or_guarded_dispatch at intake/catalog/utils.py:237"
+      ],
+      "verdict": "supported",
+      "reason": "The exact callsite expand_defaults(val, getenv=getenv, getshell=getshell, client=client) is at utils.py:237 under the string-value guard, and the supplied target is intake.catalog.utils.expand_defaults at utils.py:143. The diagnostic notes multiple same-named definitions, but the module-level call in utils.py resolves to the local function, and the target signature matches."
+    }
+  ],
+  "missing_edge_ids": [],
+  "summary": "All six CCEC edges are supported by exact source callsites and matching target definitions. The chain from Catalog.__getitem__ through _get_entry, CatalogEntry.__call__, LocalCatalogEntry.get, _create_open_args, merge_pars, and expand_defaults is locally evidenced; the callgraph diagnostics mark several boundaries as missing or symbolic, which is consistent with local CCEC repair rather than a complete source-to-sink path.",
+  "feedback": []
+}

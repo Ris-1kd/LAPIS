@@ -9,6 +9,7 @@ from typing import Any
 
 from .python_binding import definition_identity
 from .path_compat import ast_unparse
+from .python_ast_compat import parse_python_text
 from .task_queue_dispatch import discover_registered_task_dispatches
 
 
@@ -118,7 +119,7 @@ def inspect_call_boundaries(dataset: Path | None, graph_path: Path | None,
     for file in sorted(files - {None}):
         try:
             text = (dataset / file).read_text(encoding="utf-8")
-            tree = ast.parse(text)
+            tree = parse_python_text(text)
         except (OSError, UnicodeError, SyntaxError) as error:
             result["read_errors"].append({"file": file, "error": type(error).__name__})
             continue
@@ -137,8 +138,58 @@ def inspect_call_boundaries(dataset: Path | None, graph_path: Path | None,
             child, current = current, parents.get(current)
         return None
 
+    source_lines_cache: dict[int, list[bytes]] = {}
+
+    def source_lines(text: str) -> list[bytes]:
+        """Split a source file once using the same newline rules as ast.py."""
+        cache_key = id(text)
+        cached = source_lines_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        lines: list[bytes] = []
+        start = 0
+        index = 0
+        while index < len(text):
+            char = text[index]
+            if char == "\r":
+                index += 1
+                if index < len(text) and text[index] == "\n":
+                    index += 1
+                lines.append(text[start:index].encode("utf-8"))
+                start = index
+                continue
+            if char == "\n":
+                index += 1
+                lines.append(text[start:index].encode("utf-8"))
+                start = index
+                continue
+            index += 1
+        if start < len(text):
+            lines.append(text[start:].encode("utf-8"))
+        source_lines_cache[cache_key] = lines
+        return lines
+
     def expression(text, node):
-        return ast.get_source_segment(text, node) or ast_unparse(node)
+        """Extract source text without rescanning the entire file per AST node."""
+        try:
+            start_line = int(node.lineno) - 1
+            end_line = int(node.end_lineno) - 1
+            start_column = int(node.col_offset)
+            end_column = int(node.end_col_offset)
+        except (AttributeError, TypeError, ValueError):
+            return ast_unparse(node)
+        lines = source_lines(text)
+        if start_line < 0 or end_line < start_line or end_line >= len(lines):
+            return ast_unparse(node)
+        try:
+            if end_line == start_line:
+                return lines[start_line][start_column:end_column].decode("utf-8") or ast_unparse(node)
+            first = lines[start_line][start_column:].decode("utf-8")
+            middle = [line.decode("utf-8") for line in lines[start_line + 1:end_line]]
+            last = lines[end_line][:end_column].decode("utf-8")
+            return "".join([first, *middle, last]) or ast_unparse(node)
+        except (IndexError, UnicodeDecodeError):
+            return ast_unparse(node)
 
     def assigned_targets(node, parents, text):
         assignment = parents.get(node)

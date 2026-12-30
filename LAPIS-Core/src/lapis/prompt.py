@@ -278,6 +278,7 @@ Goal:
     direct_assignment, constructor_keyword_capture, path_join_keep_filename,
     filesystem_path_assignment, filesystem_sink_argument, sink_argument,
     method_argument_propagation, receiver_argument_propagation,
+    keyword_argument_propagation,
     static_evidence_transfer
   - function_summaries[].pattern.kind: return_fact_from_argument
   - kill_conditions[].pattern.kind: membership_rejection_guard, missing_mapping_key_fact
@@ -369,9 +370,16 @@ Goal:
   the graph edge's event, source and target access paths, operator, and exact
   source file, line, and code. Core and LLM-B validate that the edge is part of
   the source-to-sink path and still matches the dataset source. Supported
-  operators include mapping/collection element transfer, sequence concatenation,
-  object-field reads and receiver aliases, and mapping lookup defaults. Do not
+  operators include mapping/collection element transfer, exact mapping-entry
+  copies and argument bindings, object-field argument/return aliases, transfer
+  through a uniquely resolved model class's AST-declared field, sequence
+  concatenation, object-field reads and receiver aliases, mapping lookup
+  defaults, and the narrowly verified `archive_member_content_read` transfer. Do not
   infer an adjacent transfer from a matching variable name or line alone.
+- For a call with an exact named source argument such as
+  `backend(..., path_or_stream=path_or_stream)`, use
+  `keyword_argument_propagation` with the configured keyword and resolved formal.
+  Do not model the unrelated receiver `self` as the source argument.
 - When the Evidence Pack contains top_k_edges with kind method_argument_propagation,
   emit one propagation edge for each source-to-sink-relevant callsite in that list.
   Do not substitute unrelated percent_mapping_key or diagnostic-string edges for
@@ -924,9 +932,25 @@ def _find_later_call_to_symbol(function: ast.FunctionDef, assignment: ast.Assign
     return min(calls, key=lambda call: (call.lineno, call.col_offset)) if calls else None
 
 
-def _dynamic_getattr_boundaries(dataset_dir: Path) -> list[dict[str, Any]]:
+def _dynamic_getattr_boundaries(
+    dataset_dir: Path, candidate_files: list[Path] | None = None,
+) -> list[dict[str, Any]]:
     boundaries = []
-    for file_path in sorted(dataset_dir.rglob("*.py")):
+    dataset_root = dataset_dir.resolve()
+    if candidate_files is None:
+        files = sorted(dataset_root.rglob("*.py"))
+    else:
+        files = []
+        for candidate in candidate_files:
+            try:
+                resolved = candidate.resolve() if candidate.is_absolute() else (dataset_root / candidate).resolve()
+                resolved.relative_to(dataset_root)
+            except (OSError, ValueError):
+                continue
+            if resolved.is_file() and resolved.suffix == ".py":
+                files.append(resolved)
+        files = sorted(set(files))
+    for file_path in files:
         try:
             text = file_path.read_text(encoding="utf-8")
             module = ast.parse(text)
@@ -1346,7 +1370,26 @@ def _static_ccec_evidence(case: dict[str, Any]) -> dict[str, Any] | None:
     boundary = None
 
     if not boundary:
-        for candidate_boundary in _dynamic_getattr_boundaries(dataset_path):
+        scope = case.get("analysis_scope") or {}
+        scoped_files = scope.get("source_files") or scope.get("sink_files") or None
+        candidate_files: list[Path] | None = None
+        if isinstance(scoped_files, list) and scoped_files:
+            candidate_files = []
+            for relative in scoped_files:
+                raw = Path(str(relative).replace("\\", "/"))
+                candidates = [raw] if raw.is_absolute() else [dataset_path / raw]
+                if not raw.is_absolute() and raw.parts and raw.parts[0] in {"source", "dataset"}:
+                    candidates.append(dataset_path.joinpath(*raw.parts[1:]))
+                for candidate_path in candidates:
+                    try:
+                        resolved = candidate_path.resolve()
+                        resolved.relative_to(dataset_path.resolve())
+                    except (OSError, ValueError):
+                        continue
+                    if resolved.is_file() and resolved.suffix == ".py":
+                        candidate_files.append(resolved)
+                        break
+        for candidate_boundary in _dynamic_getattr_boundaries(dataset_path, candidate_files):
             path = _resolve_dataset_file(dataset_path, candidate_boundary["file"])
             if path is None or not path.exists() or path.suffix != ".py":
                 continue

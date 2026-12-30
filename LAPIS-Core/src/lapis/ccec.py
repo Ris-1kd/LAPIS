@@ -12,8 +12,10 @@ from typing import Any
 from .prompt import _static_ccec_evidence
 from .python_binding import call_identity, definition_identity, matching_calls, module_identity
 from .path_compat import ast_unparse
+from .source_scope import parse_source_scope
 from .ccec_execution import source_call_index, check_engine_boundary, check_callback_arguments
 from .task_queue_dispatch import TASK_QUEUE_DISPATCH_ROLE, verify_registered_task_dispatch_edge
+from .factory_dispatch import verify_configured_constructor_dispatch
 
 
 CCEC_REQUIRED_SAMPLES = {
@@ -279,11 +281,17 @@ def _evidence_pack_candidates(evidence: dict[str, Any]) -> list[dict[str, Any]]:
             if not caller or not callsite or not callee or not target:
                 continue
             framework_dispatch = suggested.get("framework_dispatch") or candidate.get("framework_dispatch")
+            configured_dispatch = suggested.get("configured_constructor_dispatch")
             condition = (
                 f"the exact Pydantic field_validator registration dispatches model field "
                 f"{framework_dispatch.get('field')} to the sink-reaching validator"
                 if isinstance(framework_dispatch, dict)
-                else f"receiver call {callsite} resolves to same-name sink-reaching definition"
+                else (
+                    f"the source parameter is forwarded through the configured backend parameter to "
+                    f"{configured_dispatch.get('target_class')}.__init__ under the recorded format-option mapping"
+                    if isinstance(configured_dispatch, dict)
+                    else f"receiver call {callsite} resolves to same-name sink-reaching definition"
+                )
             )
             evidence_record = {
                 "file": boundary.get("file"),
@@ -323,6 +331,8 @@ def _evidence_pack_candidates(evidence: dict[str, Any]) -> list[dict[str, Any]]:
                 **({"keyword": suggested.get("keyword")} if suggested.get("keyword") else {}),
                 "target": target,
                 **({"framework_dispatch": framework_dispatch} if isinstance(framework_dispatch, dict) else {}),
+                **({"configured_constructor_dispatch": suggested.get("configured_constructor_dispatch")}
+                   if isinstance(suggested.get("configured_constructor_dispatch"), dict) else {}),
                 "confidence": 0.8,
                 "guards": [condition],
                 "guard_evidence": [{
@@ -330,10 +340,24 @@ def _evidence_pack_candidates(evidence: dict[str, Any]) -> list[dict[str, Any]]:
                     "derived_from": (
                         "pydantic_field_validator_registration"
                         if isinstance(framework_dispatch, dict)
-                        else "scoped_ast_sink_reachability"
+                        else (
+                            "configured_constructor_parameter_and_option_binding"
+                            if isinstance(configured_dispatch, dict)
+                            else "scoped_ast_sink_reachability"
+                        )
                     ),
                     "evidence": evidence_record,
-                }],
+                }] + ([{
+                    "condition": condition,
+                    "derived_from": "configured_format_option_binding",
+                    "evidence": {
+                        "file": mapping.get("file"), "line": mapping.get("line"),
+                        "code": mapping.get("option_call") or mapping.get("key"),
+                    },
+                } for mapping in configured_dispatch.get("configured_mappings", [])]
+                      if isinstance(configured_dispatch, dict) else []),
+                **({"configured_constructor_dispatch": configured_dispatch}
+                   if isinstance(configured_dispatch, dict) else {}),
                 "evidence": [candidate.get("reason") or suggested.get("reason") or condition],
                 "contract": {
                     "preconditions": [condition],
@@ -966,17 +990,18 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
     canonical = re.search(r"\.py:\d+:([^:]+):(.+)$", callsite, re.DOTALL)
     if call_file:
         try:
-            call_ast = ast.parse(call_file.read_text(encoding="utf-8", errors="ignore"))
+            call_ast = parse_source_scope(call_file, call_line)
             caller_hint = canonical.group(1) if canonical else ""
             # Earlier prepared contracts used the literal ``call`` in the
             # caller slot. The exact file, line and expression still select
             # the callsite, so retain compatibility with that encoding.
             if caller_hint == "call":
                 caller_hint = ""
-            matched = matching_calls(call_ast, call_line, _callsite_expression(edge), caller_hint)
-            if len(matched) == 1:
-                observed_call = matched[0]
-                callsite_ok = True
+            if call_ast is not None:
+                matched = matching_calls(call_ast, call_line, _callsite_expression(edge), caller_hint)
+                if len(matched) == 1:
+                    observed_call = matched[0]
+                    callsite_ok = True
         except (OSError, SyntaxError):
             pass
     target = edge.get("target") if isinstance(edge.get("target"), dict) else {}
@@ -988,7 +1013,9 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
     target_args_ok = True
     if target_file and target_line > 0:
         try:
-            target_ast = ast.parse(target_file.read_text(encoding="utf-8", errors="ignore"))
+            target_ast = parse_source_scope(target_file, target_line)
+            if target_ast is None:
+                raise SyntaxError("target scope could not be parsed")
             parents: dict[ast.AST, ast.AST] = {
                 child: parent for parent in ast.walk(target_ast) for child in ast.iter_child_nodes(parent)
             }
@@ -1050,7 +1077,9 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         # do not fall back to arbitrary same-name functions in the module.
         nested_identities = {f"{module}.{function}" for module in target_modules}
         try:
-            target_ast = ast.parse(target_file.read_text(encoding="utf-8", errors="ignore"))
+            target_ast = parse_source_scope(target_file, target_line)
+            if target_ast is None:
+                raise SyntaxError("target scope could not be parsed")
             enclosing: list[tuple[int, int, str]] = []
             for node in ast.walk(target_ast):
                 if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -1111,6 +1140,26 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
     )
     if constructor_call_target:
         import_target_ok = True
+    dynamic_constructor_callable = False
+    if (target_ok and target_identity and target_identity.endswith(".__init__")
+            and observed_call is not None and isinstance(observed_call.func, ast.Name)):
+        caller_hint = canonical.group(1) if canonical else ""
+        if caller_hint == "call":
+            caller_hint = ""
+        caller_nodes = [
+            node for node in ast.walk(call_ast) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and (not caller_hint or node.name == caller_hint)
+            and node.lineno <= call_line <= int(getattr(node, "end_lineno", node.lineno) or node.lineno)
+        ] if call_ast is not None else []
+        caller_node = min(
+            caller_nodes,
+            key=lambda node: int(getattr(node, "end_lineno", node.lineno) or node.lineno) - int(node.lineno),
+        ) if caller_nodes else None
+        if caller_node is not None:
+            formal_names = [arg.arg for arg in [
+                *caller_node.args.posonlyargs, *caller_node.args.args, *caller_node.args.kwonlyargs
+            ]]
+            dynamic_constructor_callable = observed_call.func.id in formal_names
     registered_task_dispatch = None
     if edge.get("semantic_role") == TASK_QUEUE_DISPATCH_ROLE:
         registered_task_dispatch = verify_registered_task_dispatch_edge(edge, dataset_root)
@@ -1119,6 +1168,18 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
             # verified worker later invokes the exact registered function.
             # This is a source-backed deferred dispatch, not a direct import.
             import_target_ok = True
+    configured_constructor_dispatch = None
+    configured_constructor_dispatch_required = (
+        edge.get("semantic_role") == "configured_constructor_dispatch" or dynamic_constructor_callable
+    )
+    if configured_constructor_dispatch_required:
+        configured_constructor_dispatch = verify_configured_constructor_dispatch(edge, dataset_root)
+        if configured_constructor_dispatch.get("status") == "passed":
+            # A callable formal is intentionally unresolved by import lookup;
+            # this AST proof binds it to the exact configured class constructor.
+            import_target_ok = True
+        else:
+            import_target_ok = False
     reason = "ok"
     if not callsite_ok or not target_ok:
         reason = "definition_or_callsite_not_found"
@@ -1128,6 +1189,10 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         reason = "callee_target_mismatch"
     elif not effect_target_ok:
         reason = "contract_effect_target_mismatch"
+    elif configured_constructor_dispatch_required and (
+        not configured_constructor_dispatch or configured_constructor_dispatch.get("status") != "passed"
+    ):
+        reason = "configured_constructor_dispatch_source_proof_failed"
     elif import_target_ok is False:
         reason = "imported_callee_target_mismatch"
     elif not target_args_ok:
@@ -1136,6 +1201,10 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         not registered_task_dispatch or registered_task_dispatch.get("status") != "passed"
     ):
         reason = "registered_task_dispatch_source_proof_failed"
+    elif edge.get("semantic_role") == "configured_constructor_dispatch" and (
+        not configured_constructor_dispatch or configured_constructor_dispatch.get("status") != "passed"
+    ):
+        reason = "configured_constructor_dispatch_source_proof_failed"
     return {
         "available": True,
         "callsite": callsite_ok,
@@ -1150,6 +1219,8 @@ def _concrete_ccec_checks(edge: dict[str, Any], dataset_root: Path | None) -> di
         "callee_symbol": callee_symbol,
         "reason": reason,
         "registered_task_dispatch": registered_task_dispatch,
+        "configured_constructor_dispatch": configured_constructor_dispatch,
+        "configured_constructor_dispatch_required": configured_constructor_dispatch_required,
     }
 
 
@@ -1262,6 +1333,9 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
         if (edge.get("semantic_role") == TASK_QUEUE_DISPATCH_ROLE
                 and (concrete.get("registered_task_dispatch") or {}).get("status") != "passed"):
             missing.append("registered_task_dispatch_source_proof_unverified")
+        if (concrete.get("configured_constructor_dispatch_required")
+                and (concrete.get("configured_constructor_dispatch") or {}).get("status") != "passed"):
+            missing.append("configured_constructor_dispatch_source_proof_unverified")
         execution_scope = check_engine_boundary(edge, call_index, dataset_root)
         if execution_scope["status"] != "passed":
             missing.append(execution_scope["reason"])
@@ -1295,6 +1369,8 @@ def validate_ccec_candidates(candidates_path: Path, out_path: Path) -> dict[str,
                     "resolved_call_identity": concrete.get("resolved_call_identity"),
                     "target_signature_consistent": concrete.get("target_signature_consistent"),
                     "registered_task_dispatch_source_proof": concrete.get("registered_task_dispatch"),
+                    "configured_constructor_dispatch_source_proof": concrete.get("configured_constructor_dispatch"),
+                    "configured_constructor_dispatch_required": concrete.get("configured_constructor_dispatch_required"),
                     "callee_symbol": concrete.get("callee_symbol"),
                     "concrete_reason": concrete["reason"],
                     "engine_callsite_scope": execution_scope,

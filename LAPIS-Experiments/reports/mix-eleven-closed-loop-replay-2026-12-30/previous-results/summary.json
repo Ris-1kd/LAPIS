@@ -1,0 +1,131 @@
+{
+  "schema_version": "lapis.mix_eleven_replay_results.v1",
+  "source_report": "LAPIS local 2026-12-30 final evidence replay",
+  "accepted": 11,
+  "total": 11,
+  "standard_closure": true,
+  "strict_actual_trace_accepted": false,
+  "cases": [
+    {
+      "case_id": "cve-2025-55156-pyload",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 1,
+      "ccec_verified": 1,
+      "ctpc_forced": 4
+    },
+    {
+      "case_id": "cve-2024-9774-python-sql",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 6,
+      "ccec_verified": 2,
+      "ctpc_forced": 2
+    },
+    {
+      "case_id": "cve-2025-54412-skops",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 6,
+      "ccec_verified": 2,
+      "ctpc_forced": 20
+    },
+    {
+      "case_id": "cve-2026-24486-python-multipart",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 9,
+      "ccec_verified": 5,
+      "ctpc_forced": 4
+    },
+    {
+      "case_id": "cve-2026-42352-pygeoapi",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 9,
+      "ccec_verified": 3,
+      "ctpc_forced": 4
+    },
+    {
+      "case_id": "cve-2026-33310-intake",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 6,
+      "ccec_verified": 6,
+      "ctpc_forced": 4
+    },
+    {
+      "case_id": "cve-2026-33509-pyload",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 4,
+      "ccec_verified": 1,
+      "ctpc_forced": 4
+    },
+    {
+      "case_id": "cve-2026-40162-bugsink",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 2,
+      "ccec_verified": 1,
+      "ctpc_forced": 8
+    },
+    {
+      "case_id": "cve-2025-64104-langgraph",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 2,
+      "ccec_verified": 2,
+      "ctpc_forced": 2
+    },
+    {
+      "case_id": "cve-2026-44018-docling",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 6,
+      "ccec_verified": 2,
+      "ctpc_forced": 12
+    },
+    {
+      "case_id": "cve-2026-54499-stanza",
+      "final_result": "finding",
+      "closure_accepted": true,
+      "closure_failures": [],
+      "trace_validation_accepted": true,
+      "strict_actual_trace_accepted": false,
+      "ccec_materialized": 1,
+      "ccec_verified": 1,
+      "ctpc_forced": 3
+    }
+  ]
+}

@@ -5,8 +5,12 @@ from __future__ import annotations
 import ast
 
 
-def definition_identity(tree: ast.Module, node: ast.AST, filename: str) -> str:
-    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+def definition_identity(
+    tree: ast.Module, node: ast.AST, filename: str,
+    parents: dict[ast.AST, ast.AST] | None = None,
+) -> str:
+    if parents is None:
+        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     names = []
     while node is not None:
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -51,14 +55,18 @@ def module_identity(filename: str) -> str:
     return '.'.join(parts)
 
 
-def call_identity(tree: ast.Module, call: ast.Call, filename: str) -> str | None:
+def call_identity(
+    tree: ast.Module, call: ast.Call, filename: str,
+    parents: dict[ast.AST, ast.AST] | None = None,
+) -> str | None:
     """Resolve simple lexical calls, leaving dynamic/ambiguous bindings unknown.
 
     Local parameters and assignments shadow imports throughout their function.
     Conditional writes invalidate a binding. Constructor aliases are followed
     only for a class definition known in this source file.
     """
-    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    if parents is None:
+        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     scopes = []
     current = parents.get(call)
     while current is not None:

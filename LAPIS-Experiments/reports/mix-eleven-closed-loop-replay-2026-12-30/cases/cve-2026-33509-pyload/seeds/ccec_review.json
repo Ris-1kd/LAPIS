@@ -1,0 +1,37 @@
+{
+  "schema_version": "lapis.independent_contract_review.v1",
+  "kind": "ccec",
+  "status": "accepted",
+  "model": "deepseek-chat",
+  "review_mode": "batch",
+  "reviews": [
+    {
+      "edge_id": "auto_scoped_0_0",
+      "reviewed_target": {
+        "file": "src/pyload/core/managers/thread_manager.py",
+        "line": 157,
+        "function": "try_reconnect"
+      },
+      "positive_example": {
+        "scenario": "A ThreadManager instance executes run(); at line 128 self is that ThreadManager, so self.try_reconnect() dispatches to ThreadManager.try_reconnect at line 157, which reaches subprocess.run(reconnect_script) at line 199.",
+        "expected": "link_or_flow"
+      },
+      "negative_example": {
+        "scenario": "A subclass or unrelated object defines its own try_reconnect that does not call subprocess.run, and run() is invoked on that object; the same-name call at line 128 would not reach the line-157 definition.",
+        "expected": "no_link_or_flow"
+      },
+      "evidence_refs": [
+        "src/pyload/core/managers/thread_manager.py:128",
+        "src/pyload/core/managers/thread_manager.py:157",
+        "src/pyload/core/managers/thread_manager.py:199",
+        "src/pyload/core/__init__.py:226",
+        "src/pyload/core/__init__.py:453"
+      ],
+      "verdict": "supported",
+      "reason": "The callsite self.try_reconnect() at line 128 is inside ThreadManager.run, and the only candidate definition is ThreadManager.try_reconnect at line 157, which directly reaches subprocess.run at line 199. The receiver is the enclosing ThreadManager instance (constructed at core/__init__.py:226 and dispatched at core/__init__.py:453), so the local receiver binding is established by the enclosing class rather than by name equality alone; the guard correctly conditions the edge on that resolution."
+    }
+  ],
+  "missing_edge_ids": [],
+  "summary": "Single CCEC edge is supported: the local callsite and target definition are in the same class, the receiver is the enclosing ThreadManager instance, and the target directly reaches the configured subprocess.run sink. No runtime callback or factory evidence is claimed or needed.",
+  "feedback": []
+}

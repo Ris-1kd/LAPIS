@@ -641,6 +641,18 @@ def _write_inference_case(case_path: Path, out_path: Path) -> Path:
         value = clean.get(key)
         if value and not Path(value).is_absolute():
             clean[key] = str((case_dir / value).resolve())
+    static_proof = clean.get("static_dataflow_proof")
+    if static_proof:
+        proof_source = Path(str(static_proof))
+        if not proof_source.is_absolute():
+            proof_source = (case_dir / proof_source).resolve()
+        if not proof_source.is_file():
+            raise ValueError(f"static_dataflow_proof does not exist: {proof_source}")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        proof_copy = out_path.parent / proof_source.name
+        if proof_source.resolve() != proof_copy.resolve():
+            proof_copy.write_bytes(proof_source.read_bytes())
+        clean["static_dataflow_proof"] = proof_copy.name
     runtime_invocation = clean.get("runtime_probe_invocation")
     if isinstance(runtime_invocation, dict):
         probe_dataset = runtime_invocation.get("dataset_dir")
@@ -1977,12 +1989,17 @@ def _attach_poc_receiver_bindings(case: dict[str, Any], evidence_path: Path) -> 
                     }
                     receiver_bindings.append({
                         "kind": "poc_observed_receiver_binding",
+                        "source_entrypoint_binding": True,
                         "callsite": {
                             "file": source_file,
                             "line": call.lineno,
                             "function": entrypoint,
                             "receiver": "self",
                             "method": call.func.attr,
+                            "expr": ast.get_source_segment(
+                                (dataset_dir / source_file).read_text(encoding="utf-8", errors="ignore"),
+                                call,
+                            ) or f"self.{call.func.attr}(...)" ,
                         },
                         "target_class": concrete_class,
                         "operation_type": operation_type,
@@ -2066,6 +2083,26 @@ def _attach_poc_receiver_bindings(case: dict[str, Any], evidence_path: Path) -> 
         for item in existing if isinstance(item, dict)
     }
     for item in receiver_bindings:
+        if item.get("source_entrypoint_binding"):
+            # Keep the entrypoint receiver fact when the PoC reaches a
+            # concrete implementation and a same-class downstream boundary
+            # reaches the configured sink. The source call itself need not be
+            # a connectivity candidate: it is the missing dispatch edge CCEC
+            # must be able to materialize.
+            has_sink_reaching_implementation = any(
+                downstream.get("requires_source_sink_bridge")
+                and downstream.get("target_class") == item.get("target_class")
+                and downstream.get("operation_type") == item.get("operation_type")
+                and (downstream.get("evidence") or {}).get("sink_calls")
+                for downstream in receiver_bindings
+            )
+            if not has_sink_reaching_implementation:
+                continue
+            key = (item["callsite"]["file"], item["callsite"]["line"], item["target_class"])
+            if key not in known:
+                existing.append(item)
+                known.add(key)
+            continue
         matching_candidate = next((
             candidate for candidate in connectivity
             if str(((candidate.get("boundary_callsite") or {}).get("file")) or "") == item["callsite"]["file"]
@@ -2633,6 +2670,100 @@ def _add_poc_bound_ccec_edges(contract: dict[str, Any], evidence: dict[str, Any]
                 "ccec_location_source": "poc_receiver_binding",
             })
             existing.add(fingerprint)
+    # The first dispatch in an inherited entrypoint is often outside every
+    # connectivity candidate: YASA's sink anchored candidates begin at the
+    # concrete implementation's inner operation. When the PoC fixes the
+    # receiver class and a same-class downstream candidate reaches the exact
+    # configured sink, materialize the uniquely declared entrypoint method.
+    scoped = structure.get("scoped_function_evidence") or {}
+    function_records = scoped.get("functions") or []
+    sink = evidence.get("sink") or {}
+    for binding in structure.get("factory_resolved_targets") or []:
+        if not isinstance(binding, dict) or not binding.get("source_entrypoint_binding"):
+            continue
+        boundary = binding.get("callsite") or {}
+        boundary_file = str(boundary.get("file") or "")
+        boundary_line = int(boundary.get("line") or 0)
+        boundary_function = str(boundary.get("function") or "")
+        method = str(boundary.get("method") or "")
+        target_class = str(binding.get("target_class") or "")
+        operation_type = str(binding.get("operation_type") or "")
+        if not boundary_file or not boundary_line or not boundary_function or not method or not target_class:
+            continue
+        downstream = next((item for item in structure.get("factory_resolved_targets") or []
+                           if isinstance(item, dict)
+                           and item.get("requires_source_sink_bridge")
+                           and item.get("target_class") == target_class
+                           and item.get("operation_type") == operation_type
+                           and any(str(call.get("file") or "") == str(sink.get("file") or "")
+                                   and int(call.get("line") or 0) == int(sink.get("line") or 0)
+                                   for call in ((item.get("evidence") or {}).get("sink_calls") or []))))
+        if downstream is None:
+            continue
+        method_targets = [item for item in function_records
+                          if str(item.get("owner_class") or "") == target_class
+                          and str(item.get("name") or "") == method]
+        if len(method_targets) != 1:
+            continue
+        target_record = method_targets[0]
+        target_file = str(target_record.get("file") or "")
+        target_line = int(target_record.get("line") or 0)
+        if not target_file or not target_line:
+            continue
+        boundary_text = str(boundary.get("expr") or "")
+        boundary_identity = f"{boundary_file}:{boundary_line}:{boundary_function}:{boundary_text}"
+        fingerprint = (boundary_identity, target_file, target_line)
+        if fingerprint in existing:
+            continue
+        poc_evidence = binding.get("evidence") or {}
+        downstream_evidence = downstream.get("evidence") or {}
+        downstream_callsite = downstream.get("callsite") or {}
+        downstream_sink_calls = downstream_evidence.get("sink_calls") or []
+        edge_id = "poc-bound-entry-dispatch-" + re.sub(
+            r"[^A-Za-z0-9_-]+", "-", f"{Path(boundary_file).stem}-{boundary_line}-{target_class}-{method}"
+        ).strip("-")
+        callee = f"{target_class}.{method}#line_{target_line}"
+        additions.append({
+            "edge_id": edge_id,
+            "caller": boundary_function,
+            "callsite": f"{boundary_file}:{boundary_line}",
+            "boundary_callsite": boundary_identity,
+            "callee": callee,
+            "callee_kind": "real_function",
+            "target": {"file": target_file, "line": target_line,
+                       "function": method, "args": target_record.get("args") or []},
+            "confidence": 0.8,
+            "guards": [
+                f"the checked-in PoC constructs {target_class} and invokes the declared entrypoint",
+                f"the exact {target_class}.{method} implementation contains a downstream call boundary reaching the configured sink",
+            ],
+            "guard_evidence": [
+                {"condition": "PoC concrete receiver and entrypoint invocation",
+                 "derived_from": "poc_observed_receiver_binding",
+                 "evidence": {"file": poc_evidence.get("file"), "line": poc_evidence.get("line"),
+                              "code": poc_evidence.get("code"),
+                              "receiver_construction_code": poc_evidence.get("receiver_construction_code")}},
+                {"condition": "same-class downstream candidate reaches the configured sink",
+                 "derived_from": "sink_reaching_connectivity_candidate",
+                 "evidence": {"file": downstream_callsite.get("file"), "line": downstream_callsite.get("line"),
+                              "code": (downstream_evidence.get("code") or downstream_callsite.get("code")),
+                              "sink_calls": downstream_sink_calls}},
+            ],
+            "evidence": [
+                f"PoC receiver binding: {poc_evidence.get('file')}:{poc_evidence.get('line')}",
+                f"declared entrypoint dispatch: {boundary_file}:{boundary_line}: {boundary_text}",
+                f"unique concrete method: {target_file}:{target_line}:{target_class}.{method}",
+                f"same-class sink-reaching boundary: {downstream_callsite.get('file')}:{downstream_callsite.get('line')}",
+            ],
+            "contract": {
+                "preconditions": [f"the entrypoint receiver is the PoC-constructed {target_class}"],
+                "effects": [{"kind": "add_call_edge", "from": boundary_function,
+                             "to": callee, "at": boundary_text}],
+                "must_not_apply_when": ["the receiver type or concrete method definition is ambiguous"],
+            },
+            "ccec_location_source": "poc_receiver_binding_and_sink_reaching_implementation",
+        })
+        existing.add(fingerprint)
     if additions:
         contract = dict(contract)
         contract["candidate_edges"] = edges + additions
@@ -3283,6 +3414,45 @@ def _normalize_materialized_ccec_targets(
                         if constrained:
                             ranked = constrained
                             receiver_type_constrained = True
+                    # A source-rooted receiver-call candidate can carry an
+                    # independently resolved target from the caller's
+                    # source-declared MRO. Preserve that proof here instead
+                    # of rejecting it because the receiver expression is
+                    # only ``self`` and the model did not repeat the exact
+                    # target line. Require an exact callsite match, a unique
+                    # source-rooted definition, a non-empty MRO, and an
+                    # exact agreement between the candidate definition and
+                    # its suggested materialized edge.
+                    if (
+                        candidate.get("boundary_binding_status") == "resolved_by_source_declared_mro"
+                        and candidate.get("source_rooted") is True
+                        and candidate.get("source_argument_names")
+                        and candidate.get("source_declared_mro")
+                    ):
+                        definitions = candidate.get("candidate_definitions") or []
+                        mro_names = {
+                            str(item.get("class") or "")
+                            for item in (candidate.get("source_declared_mro") or [])
+                            if isinstance(item, dict) and item.get("class")
+                        }
+                        if len(definitions) == 1:
+                            definition = definitions[0]
+                            definition_owner = str(definition.get("owner_class") or "")
+                            definition_file = str(definition.get("file") or "")
+                            definition_line = int(definition.get("line") or 0)
+                            definition_name = str(definition.get("name") or "")
+                            exact_mro_suggestions = [
+                                item for item in suggested
+                                if (
+                                    str((item.get("target") or {}).get("file") or "") == definition_file
+                                    and int((item.get("target") or {}).get("line") or 0) == definition_line
+                                    and str((item.get("target") or {}).get("function") or "") == definition_name
+                                    and definition_name == method
+                                )
+                            ]
+                            if definition_owner in mro_names and len(exact_mro_suggestions) == 1:
+                                ranked = exact_mro_suggestions
+                                receiver_type_constrained = True
                     best_score = target_score(ranked[0]) if ranked else 0
                     tied = [item for item in ranked if target_score(item) == best_score]
                     # A plain ``self.method`` with multiple external targets
@@ -3542,7 +3712,37 @@ def _reuse_review_if_inputs_match(
 
     def contract_for_review(value: dict[str, Any]) -> dict[str, Any]:
         normalized = json.loads(json.dumps(value))
+        dataset_value = str(value.get("dataset_dir") or "")
+        dataset_root_for_value = Path(dataset_value).resolve() if dataset_value else None
         normalized.pop("dataset_dir", None)
+        # Frozen contracts can come from a different checkout or machine. Keep
+        # their source references comparable by reducing absolute paths beneath
+        # the recorded dataset root to dataset-relative paths. Older seeds may
+        # point to a prior replay directory; the final /dataset/<path> suffix
+        # still identifies the same snapshot member and every edge is
+        # independently revalidated against the current source before reuse.
+        normalized.pop("case", None)
+
+        def portable_source_path(raw: Any) -> Any:
+            if not isinstance(raw, str) or not raw:
+                return raw
+            path = Path(raw)
+            if not path.is_absolute():
+                return path.as_posix()
+            if dataset_root_for_value is not None:
+                try:
+                    return path.resolve().relative_to(dataset_root_for_value).as_posix()
+                except (OSError, ValueError):
+                    pass
+            parts = path.parts
+            dataset_indexes = [index for index, part in enumerate(parts) if part == "dataset"]
+            if dataset_indexes and dataset_indexes[-1] + 1 < len(parts):
+                return Path(*parts[dataset_indexes[-1] + 1:]).as_posix()
+            return raw
+
+        source_origin = normalized.get("source_origin")
+        if isinstance(source_origin, dict) and "file" in source_origin:
+            source_origin["file"] = portable_source_path(source_origin.get("file"))
         for edge in normalized.get(edge_key) or []:
             if isinstance(edge, dict):
                 edge.pop("ccec_location_source", None)
@@ -4292,6 +4492,18 @@ def _ensure_ctpc_from_static_candidates(
     # could not verify. Filesystem obligations must come from concrete
     # source/sink-slice candidates above or from the reviewed LLM contract.
     edges = _deduplicate_ctpc_edges([edge for edge in edges if _has_concrete_ctpc_evidence(edge)])
+    # Keep the frozen source anchor first. YASA consumes CTPC facts in this
+    # order when building a full SARIF flow; appending the source edge last
+    # made an internal synthetic fact appear as the trace origin even though
+    # the exact source-to-sink path and source-origin metadata were present.
+    source_edges = [
+        edge for edge in edges
+        if edge.get("event") == "source"
+        or str((edge.get("pattern") or {}).get("kind") or "") == "source_anchor"
+    ]
+    if source_edges:
+        source_ids = {id(edge) for edge in source_edges}
+        edges = source_edges + [edge for edge in edges if id(edge) not in source_ids]
     fact_types = contract.get("fact_types") if isinstance(contract.get("fact_types"), list) else []
     declared_fact_names = {
         str(item.get("name") or "") for item in fact_types if isinstance(item, dict)
@@ -4460,7 +4672,7 @@ def _ctpc_static_gate(diagnosis: dict[str, Any]) -> bool:
         and diagnosis.get("predicted_gap_type") == "propagation_gap"
         and diagnosis.get("next_step") != "defer"
         and features.get("source_hit")
-        and features.get("sink_hit")
+        and (features.get("sink_hit") or features.get("reviewed_ccec_path_joined"))
         and features.get("callgraph_path_proven")
         and features.get("callgraph_complete_for_taint_path")
     )
@@ -4914,7 +5126,17 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
     if not graph:
         return {"available": False, "path_found": None, "covered": False, "missing": [], "reason": "static dataflow graph is missing"}
     edges = (contract or {}).get("propagation_edges") or []
-    native_kinds = {"source_anchor", "assignment", "sink_argument", "return_value"}
+    native_kinds = {
+        "source_anchor", "assignment", "sink_argument", "return_value",
+        # These edges encode ordinary Python container/return semantics that
+        # the AST graph builder resolves at exact source sites. They do not
+        # require a model-authored CTPC operator once the builder has proven
+        # the unique call target, mapping lookup, or append operation.
+        "tuple_return_mapping_to_assignment",
+        "mapping_value_lookup_argument_to_parameter",
+        "sequence_append_element",
+        "tuple_return_collection_to_assignment",
+    }
     operator_pattern = {
         "call_argument_to_parameter": "method_argument_propagation",
         "filesystem_path_assignment": "filesystem_path_assignment",
@@ -4935,6 +5157,11 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
         "iterable_tuple_item": "static_evidence_transfer",
         "iterable_item_field": "static_evidence_transfer",
         "mapping_value_to_container_values": "static_evidence_transfer",
+        "mapping_value_to_model_field": "static_evidence_transfer",
+        "mapping_entry_unpack": "static_evidence_transfer",
+        "mapping_entry_copy": "static_evidence_transfer",
+        "object_field_argument_alias": "static_evidence_transfer",
+        "object_field_return_alias": "static_evidence_transfer",
         "generator_yield_value": "static_evidence_transfer",
         "generator_yield_tuple_item": "static_evidence_transfer",
         "generator_yield_mapping_value": "static_evidence_transfer",
@@ -4977,6 +5204,7 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
         "constructor_result_to_return": "static_evidence_transfer",
         "nested_call_return": "static_evidence_transfer",
         "call_result_to_assignment": "static_evidence_transfer",
+        "archive_member_content_read": "static_evidence_transfer",
         "dict_literal_key": "dict_literal_key",
         "dict_literal_value": "dict_literal_value",
         "dict_item_value": "dict_item_value",
@@ -5040,6 +5268,10 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
                 "tuple_unpack_assignment", "dict_constructor_keyword_value", "inline_mapping_iteration_value",
                 "inline_mapping_iteration_key", "mapping_iteration_value", "mapping_iteration_key",
                 "iterable_item", "iterable_tuple_item", "iterable_item_field", "mapping_value_to_container_values",
+                "mapping_value_to_model_field",
+                "mapping_entry_unpack",
+                "mapping_entry_copy",
+                "object_field_argument_alias", "object_field_return_alias",
                 "generator_yield_value", "generator_yield_tuple_item", "generator_yield_mapping_value",
                 "generator_yield_mapping_values", "generator_yield_to_assignment",
                 "callback_generator_result_to_assignment", "iterable_argument_to_parameter",
@@ -5060,6 +5292,7 @@ def _ctpc_static_graph_coverage(graph: dict[str, Any] | None, contract: dict[str
                 "kwargs_mapping_entry_forward", "constructor_field_to_object",
                 "constructor_result_to_return", "nested_call_return",
                 "call_result_to_assignment",
+                "archive_member_content_read",
                 "call_return_to_assignment",
             }:
                 allowed_static_operators = {static_operator}
@@ -5528,12 +5761,15 @@ def _refresh_ccec_evidence(case_path: Path, run: dict[str, Any], directory: Path
         evidence, ccec_contract, ccec_validation, ccec_review, run,
         case_path=case_path,
     )
+    external_proof_applied = False
     if evidence.get("external_static_dataflow_proof"):
         from .cli import _apply_external_static_dataflow_proof
         case = load_json(case_path)
         dataset_dir = (case_path.parent / str(case.get("dataset_dir") or ".")).resolve()
-        _apply_external_static_dataflow_proof(evidence, case_path.parent, dataset_dir, case)
-    if dispatch_evidence.get("applied"):
+        external_proof_applied = _apply_external_static_dataflow_proof(
+            evidence, case_path.parent, dataset_dir, case
+        ) is not None
+    if dispatch_evidence.get("applied") or external_proof_applied:
         evidence_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     gate_path = directory / "evidence_gate.json"
     gate = build_evidence_gate_report(
@@ -6341,7 +6577,21 @@ dependency_source_dirs: list[Path] | None = None,
                 accepted_ccec_path_base.get("run") or post_ccec_run,
                 case_path=inference_case_path,
             )
-            if post_ccec_dispatch_evidence.get("applied"):
+            external_post_ccec_proof_applied = False
+            if post_ccec_evidence.get("external_static_dataflow_proof"):
+                from .cli import _apply_external_static_dataflow_proof
+                inference_case = load_json(inference_case_path)
+                dataset_dir = (
+                    inference_case_path.parent
+                    / str(inference_case.get("dataset_dir") or ".")
+                ).resolve()
+                external_post_ccec_proof_applied = _apply_external_static_dataflow_proof(
+                    post_ccec_evidence,
+                    inference_case_path.parent,
+                    dataset_dir,
+                    inference_case,
+                ) is not None
+            if post_ccec_dispatch_evidence.get("applied") or external_post_ccec_proof_applied:
                 post_ccec_evidence_path.write_text(
                     json.dumps(post_ccec_evidence, indent=2, ensure_ascii=False) + "\n",
                     encoding="utf-8",
