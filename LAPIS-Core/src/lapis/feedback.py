@@ -318,7 +318,9 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
         elif kind in {
             "tuple_unpack_assignment", "inline_mapping_iteration_value", "inline_mapping_iteration_key",
             "mapping_iteration_value", "mapping_iteration_key", "iterable_item", "iterable_tuple_item",
-            "iterable_item_field", "mapping_value_to_container_values", "generator_yield_value",
+            "iterable_item_field", "mapping_value_to_container_values", "mapping_value_to_model_field",
+            "mapping_entry_unpack", "mapping_entry_copy", "object_field_argument_alias",
+            "object_field_return_alias", "generator_yield_value",
             "generator_yield_tuple_item", "generator_yield_mapping_value", "generator_yield_mapping_values",
             "generator_yield_to_assignment", "callback_generator_result_to_assignment",
             "iterable_argument_to_parameter", "callback_argument_to_parameter", "file_content_to_execution",
@@ -339,7 +341,7 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
             "sequence_subclass_constructor", "keyword_argument_to_kwargs_value",
             "kwargs_mapping_entry_forward", "constructor_field_to_object",
             "constructor_result_to_return", "nested_call_return",
-            "call_result_to_assignment",
+            "call_result_to_assignment", "archive_member_content_read",
         }:
             source_fact = node_fact_name(source_node)
             target_fact = node_fact_name(target_node)
@@ -348,6 +350,7 @@ def _path_obligations_from_static_graph(graph: dict[str, Any]) -> list[dict[str,
                 "event": "sink" if kind == "file_content_to_execution" else (
                     "function_call" if kind in {"iterable_argument_to_parameter", "callback_argument_to_parameter", "closure_capture", "object_field_load", "object_field_receiver_alias",
                                                   "mapping_value_argument_to_parameter", "kwargs_mapping_argument_to_parameter",
+                                                  "object_field_argument_alias",
                                                   "kwargs_mapping_key_argument_to_parameter"}
                     else "assignment"
                 ),

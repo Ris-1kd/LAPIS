@@ -1,0 +1,355 @@
+{
+  "schema_version": "lapis.mix_eleven_frozen_replay.v1",
+  "target_main_commit": "9889ccdc01ea77c1b01c8ed3fb3523b87382df54",
+  "local_source_commit": "3b84241ad19f4c2ed59d8fc2f327bc2d41a618ee",
+  "python_tested": "3.8.10",
+  "llm_api_called": false,
+  "oracle_accessed": false,
+  "acceptance_standard": "closure_validation.accepted=true and closure_validation.trace_validation.accepted=true; strict_actual_trace_accepted is recorded but not required by the existing standard gate",
+  "cases": [
+    {
+      "case_id": "cve-2025-55156-pyload",
+      "portable_case": "cases/cve-2025-55156-pyload/case.inference.json",
+      "archive_root": "cases/cve-2025-55156-pyload",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": true,
+      "runtime_probe_seed": "seeds/runtime_probe.seed.json",
+      "runtime_probe_sink_argument_index": 0,
+      "previous_result": {
+        "case_id": "cve-2025-55156-pyload",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 1,
+        "ccec_verified": 1,
+        "ctpc_forced": 4
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2025-55156-pyload",
+      "dataset_excluded_files": [],
+      "dataset_fingerprint_sha256": "f40b010655e66485cc7a85ff90b45c9615dd5f175751bcde386425a9e2c873cf"
+    },
+    {
+      "case_id": "cve-2024-9774-python-sql",
+      "portable_case": "cases/cve-2024-9774-python-sql/case.inference.json",
+      "archive_root": "cases/cve-2024-9774-python-sql",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": true,
+      "runtime_probe_seed": "seeds/runtime_probe.seed.json",
+      "previous_result": {
+        "case_id": "cve-2024-9774-python-sql",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 6,
+        "ccec_verified": 2,
+        "ctpc_forced": 2
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2024-9774-python-sql",
+      "dataset_excluded_files": [],
+      "dataset_fingerprint_sha256": "96f4cb787a38c95d70dc3dee174b758750a79d5613db081ae349a827b5e59d84"
+    },
+    {
+      "case_id": "cve-2025-54412-skops",
+      "portable_case": "cases/cve-2025-54412-skops/case.inference.json",
+      "archive_root": "cases/cve-2025-54412-skops",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": true,
+      "runtime_probe_seed": "seeds/runtime_probe.seed.json",
+      "previous_result": {
+        "case_id": "cve-2025-54412-skops",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 6,
+        "ccec_verified": 2,
+        "ctpc_forced": 20
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2025-54412-skops",
+      "dataset_excluded_files": [],
+      "dataset_fingerprint_sha256": "59c758030d5c62beee4717ae2980c8d9d419579ee002ca68ca95494e4e772011"
+    },
+    {
+      "case_id": "cve-2026-24486-python-multipart",
+      "portable_case": "cases/cve-2026-24486-python-multipart/case.inference.json",
+      "archive_root": "cases/cve-2026-24486-python-multipart",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": true,
+      "runtime_probe_seed": "seeds/runtime_probe.seed.json",
+      "previous_result": {
+        "case_id": "cve-2026-24486-python-multipart",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 9,
+        "ccec_verified": 5,
+        "ctpc_forced": 4
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-24486-python-multipart",
+      "dataset_excluded_files": [],
+      "dataset_fingerprint_sha256": "67569928947dd83184f443ef7a9dd03234f81263e57af76e60d0b882d1d1a0e6"
+    },
+    {
+      "case_id": "cve-2026-42352-pygeoapi",
+      "portable_case": "cases/cve-2026-42352-pygeoapi/case.inference.json",
+      "archive_root": "cases/cve-2026-42352-pygeoapi",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": true,
+      "runtime_probe_seed": "seeds/runtime_probe.seed.json",
+      "previous_result": {
+        "case_id": "cve-2026-42352-pygeoapi",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 9,
+        "ccec_verified": 3,
+        "ctpc_forced": 4
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-42352-pygeoapi",
+      "dataset_excluded_files": [],
+      "dataset_fingerprint_sha256": "8fe9776cdded9e6b02d89fbb4d8e0b14f429ff826f6b25bd7f50c5c5b7683f10"
+    },
+    {
+      "case_id": "cve-2026-33310-intake",
+      "portable_case": "cases/cve-2026-33310-intake/case.inference.json",
+      "archive_root": "cases/cve-2026-33310-intake",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": false,
+      "previous_result": {
+        "case_id": "cve-2026-33310-intake",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 6,
+        "ccec_verified": 6,
+        "ctpc_forced": 4
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-33310-intake",
+      "dataset_excluded_files": [
+        "poc/README.md"
+      ],
+      "dataset_fingerprint_sha256": "1428169a927a983d8256963f58406ea0a0bda6c5f2f878cc40343effc4b8679b"
+    },
+    {
+      "case_id": "cve-2026-33509-pyload",
+      "portable_case": "cases/cve-2026-33509-pyload/case.inference.json",
+      "archive_root": "cases/cve-2026-33509-pyload",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": false,
+      "previous_result": {
+        "case_id": "cve-2026-33509-pyload",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 4,
+        "ccec_verified": 1,
+        "ctpc_forced": 4
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-33509-pyload",
+      "dataset_excluded_files": [],
+      "dataset_fingerprint_sha256": "c028af2d4b0a0a8ae28fa5580f1155a4b2240cbbfa926a7dab86166d52a8d2d3"
+    },
+    {
+      "case_id": "cve-2026-40162-bugsink",
+      "portable_case": "cases/cve-2026-40162-bugsink/case.inference.json",
+      "archive_root": "cases/cve-2026-40162-bugsink",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": false,
+      "previous_result": {
+        "case_id": "cve-2026-40162-bugsink",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 2,
+        "ccec_verified": 1,
+        "ctpc_forced": 8
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-40162-bugsink",
+      "dataset_excluded_files": [],
+      "dataset_fingerprint_sha256": "1d7d7f2769c448fc1c72bad16242168c50629b2a341ebe52473249308c7b8728"
+    },
+    {
+      "case_id": "cve-2025-64104-langgraph",
+      "portable_case": "cases/cve-2025-64104-langgraph/case.inference.json",
+      "archive_root": "cases/cve-2025-64104-langgraph",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": false,
+      "previous_result": {
+        "case_id": "cve-2025-64104-langgraph",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 2,
+        "ccec_verified": 2,
+        "ctpc_forced": 2
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2025-64104-langgraph",
+      "dataset_excluded_files": [],
+      "dataset_fingerprint_sha256": "5b08b2d7b868600e3a5cb9177cf9b56130c3f71c45ee134cacb5a4e0895d58e0"
+    },
+    {
+      "case_id": "cve-2026-44018-docling",
+      "portable_case": "cases/cve-2026-44018-docling/case.inference.json",
+      "archive_root": "cases/cve-2026-44018-docling",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": false,
+      "previous_result": {
+        "case_id": "cve-2026-44018-docling",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 6,
+        "ccec_verified": 2,
+        "ctpc_forced": 12
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-44018-docling",
+      "dataset_excluded_files": [],
+      "dataset_fingerprint_sha256": "b9875e206f710dbc33fb8639fd02a15f4b5330ce0ed74349e7e4e41146029578"
+    },
+    {
+      "case_id": "cve-2026-54499-stanza",
+      "portable_case": "cases/cve-2026-54499-stanza/case.inference.json",
+      "archive_root": "cases/cve-2026-54499-stanza",
+      "stage_seeds": {
+        "ccec_contract": "seeds/ccec_contract.json",
+        "ccec_review": "seeds/ccec_review.json",
+        "ccec_evidence": "seeds/ccec_evidence.json",
+        "ctpc_contract": "seeds/ctpc_contract.json",
+        "ctpc_review": "seeds/ctpc_review.json",
+        "ctpc_evidence": "seeds/ctpc_evidence.json"
+      },
+      "ctpc_required": true,
+      "replay_prepared_ctpc": true,
+      "runtime_probe": false,
+      "previous_result": {
+        "case_id": "cve-2026-54499-stanza",
+        "final_result": "finding",
+        "closure_accepted": true,
+        "closure_failures": [],
+        "trace_validation_accepted": true,
+        "strict_actual_trace_accepted": false,
+        "ccec_materialized": 1,
+        "ccec_verified": 1,
+        "ctpc_forced": 3
+      },
+      "benchmark_case_dir": "LAPIS-Experiments/benchmarks/mixed_case/cve-2026-54499-stanza",
+      "dataset_excluded_files": [],
+      "dataset_fingerprint_sha256": "fc53f9b3946925d8daa62dc55b38fa9c4272666ed63f5cb1c495b243a25472a3"
+    }
+  ],
+  "dataset_storage": {
+    "mode": "per_case_pinned_snapshot_or_repository_benchmark",
+    "description": "Replay uses a checksum-pinned full dataset snapshot when a case declares dataset_snapshot_dir. Other cases are reconstructed from the checked-in benchmark source and PoC plus declared overlays and exclusions.",
+    "fingerprint_normalizes_text_line_endings": true
+  },
+  "description": "Each case dataset is reconstructed from the tracked benchmark source and PoC, plus declared overlays and exclusions, then checked against its pinned SHA-256 fingerprint."
+}

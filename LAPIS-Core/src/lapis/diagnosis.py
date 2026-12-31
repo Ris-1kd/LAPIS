@@ -417,9 +417,9 @@ def _reviewed_ccec_path_joined(static_graph: dict[str, Any]) -> bool:
 
     CCEC application proves a call target was materialized; it does not prove
     that a tainted value reaches the sink.  This check only contributes when
-    the independent static graph already has a complete source-to-sink path,
-    and every applied dispatch is either a call transfer on that path or
-    dispatches directly into the method that owns the statically reached sink.
+    the independent static graph already has a complete source-to-sink path
+    ending at the configured sink argument and at least one applied dispatch
+    is on that path or enters the method that owns the reached sink.
     """
     if static_graph.get("path_found") is not True:
         return False
@@ -463,7 +463,10 @@ def _reviewed_ccec_path_joined(static_graph: dict[str, Any]) -> bool:
         and str(edge.get("to") or "") == sink_node_id
         for edge in path_edges
     )
+    if not sink_argument_reached:
+        return False
 
+    matched_path_dispatch_count = 0
     for dispatch in dispatches:
         if not isinstance(dispatch, dict) or int(dispatch.get("runtime_match_count", 0) or 0) < 1:
             return False
@@ -494,9 +497,13 @@ def _reviewed_ccec_path_joined(static_graph: dict[str, Any]) -> bool:
             # already proven by the independent static graph.
             target_identity = str(dispatch.get("target_identity") or "")
             on_static_path = target_identity.endswith(sink_identity_suffix)
-        if not on_static_path:
-            return False
-    return True
+        if on_static_path:
+            matched_path_dispatch_count += 1
+    # A reviewed CCEC contract can include independently valid alternative
+    # branches that do not feed this sink.  Joining one actually materialized
+    # dispatch on the complete static source-to-sink path is sufficient; the
+    # other verified branches do not invalidate that path.
+    return matched_path_dispatch_count > 0
 
 
 def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
@@ -523,7 +530,7 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     )
     corridor_path = corridor.get("path_exists") if corridor_anchored else None
     reviewed_ccec_path_joined = bool(
-        baseline.get("source_hit") and baseline.get("sink_hit")
+        baseline.get("source_hit")
         and corridor_anchored
         and _reviewed_ccec_path_joined(static_graph)
     )
@@ -555,6 +562,7 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
         and corridor_path is False
         and int(corridor.get("source_frontier_dangling_count", 0) or 0) > 0
         and source_rooted_connectivity
+        and not reviewed_ccec_path_joined
     )
     # Global counters only establish that the scan saw both endpoint kinds.
     # Preserve the older input format for callers without a corridor report.
@@ -578,7 +586,7 @@ def _evidence_features(gate: dict[str, Any]) -> dict[str, Any]:
     )
     callgraph_complete = bool(
         baseline.get("source_hit")
-        and baseline.get("sink_hit")
+        and (baseline.get("sink_hit") or reviewed_ccec_path_joined)
         and callgraph_path_supported
         and (
             reviewed_ccec_path_joined
@@ -674,6 +682,15 @@ def _score_evidence(features: dict[str, Any]) -> tuple[dict[str, int], list[str]
     ):
         propagation += 3
         reasons.append("forward and backward slices exist but no complete taint path was reported")
+    if (
+        features["source_hit"]
+        and features.get("static_dataflow_path_proven")
+        and features.get("reviewed_ccec_path_joined")
+    ):
+        propagation += 4
+        reasons.append(
+            "a complete static source-to-configured-sink value path includes an accepted, materialized CCEC dispatch"
+        )
     return {"connectivity": connectivity, "propagation": propagation}, reasons
 
 
@@ -782,7 +799,7 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
         item for item in boundary_diagnostics.get("registered_task_dispatches") or []
         if item.get("source_dispatch_verified") is True and item.get("sink_reachability")
     ]
-    if features["source_hit"] and registered_task_dispatches:
+    if features["source_hit"] and registered_task_dispatches and not features.get("reviewed_ccec_path_joined"):
         features["registered_task_dispatch_count"] = len(registered_task_dispatches)
         features["callgraph_complete_for_taint_path"] = False
         return _result(
@@ -795,7 +812,7 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
                 "source code verifies a registered deferred-task path from the source callsite to a task that directly reaches the configured sink function; CCEC must validate the synthesized edge before use",
             ],
         )
-    if features["source_hit"] and local_reviews:
+    if features["source_hit"] and local_reviews and not features.get("reviewed_ccec_path_joined"):
         # Review a source-reachable local discontinuity without demanding
         # proof of the still-broken downstream corridor. This authorizes
         # synthesis/review only, never automatic edge consumption.
@@ -820,6 +837,7 @@ def diagnose_gap(gate: dict[str, Any]) -> dict[str, Any]:
             features["symbolic_or_dangling_callee"]
             and not features["call_context_reachable"]
             and features.get("source_rooted_connectivity_candidate")
+            and not features.get("reviewed_ccec_path_joined")
         )
         or (
             features.get("source_rooted_connectivity_candidate", False)

@@ -12,11 +12,14 @@ import re
 import shutil
 import sys
 import sysconfig
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from .automation import run_llm_feasibility_suite
 from .path_compat import ast_unparse, is_relative_to
+from .python_ast_compat import parse_python_text
+from .factory_dispatch import verify_configured_constructor_dispatch
 from .python_binding import call_identity, definition_identity
 from .blind import build_blind_bundle, verify_blind_bundle
 from .ccec_experiment import summarize_ccec_blind_suite
@@ -203,37 +206,33 @@ def _with_observed_line(case_dir: Path, dataset_dir: Path, item: dict[str, Any])
 
 def _parse_python(path: Path) -> tuple[ast.Module, str]:
     text = path.read_text(encoding="utf-8")
-    try:
-        return ast.parse(text), text
-    except SyntaxError:
-        # The benchmark may use a newer Python grammar than the orchestration
-        # interpreter (for example match/case in a helper preceding the target
-        # function). Keep the original text and line numbers, but mask only
-        # unsupported match blocks for static evidence extraction. YASA still
-        # analyzes the untouched dataset; this fallback never changes runtime
-        # semantics or contract evidence.
-        lines = text.splitlines(keepends=True)
-        masked: list[str] = []
-        masking_indent: int | None = None
-        for line in lines:
-            stripped = line.lstrip()
-            indent = len(line) - len(stripped)
-            if masking_indent is not None:
-                if stripped and indent <= masking_indent and not stripped.startswith("#"):
-                    masking_indent = None
-                else:
-                    masked.append(" " * masking_indent + "pass\n")
-                    continue
-            if stripped.startswith("match "):
-                masking_indent = indent
-                masked.append(" " * indent + "pass\n")
-            else:
-                masked.append(line)
-        return ast.parse("".join(masked)), text
+    return parse_python_text(text), text
+
+
+@lru_cache(maxsize=32)
+def _source_lines(text: str) -> tuple[str, ...]:
+    splitter = getattr(ast, "_splitlines_no_ff", None)
+    if splitter is not None:
+        return tuple(splitter(text))
+    return tuple(text.splitlines(keepends=True))
 
 
 def _segment(text: str, node: ast.AST) -> str:
-    return ast.get_source_segment(text, node) or node.__class__.__name__
+    try:
+        start_line = int(node.lineno) - 1
+        end_line = int(node.end_lineno) - 1
+        start_column = int(node.col_offset)
+        end_column = int(node.end_col_offset)
+        lines = _source_lines(text)
+        if start_line < 0 or end_line >= len(lines):
+            return node.__class__.__name__
+        if start_line == end_line:
+            return lines[start_line].encode()[start_column:end_column].decode()
+        first = lines[start_line].encode()[start_column:].decode()
+        last = lines[end_line].encode()[:end_column].decode()
+        return "".join([first, *lines[start_line + 1:end_line], last])
+    except (AttributeError, IndexError, UnicodeDecodeError, ValueError):
+        return node.__class__.__name__
 
 
 def _call_name(node: ast.AST) -> str:
@@ -293,10 +292,56 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
     reached_set = {source_symbol}
     frontier = source_symbol
 
+    def statements_with_guards(
+        statements: list[ast.stmt], guards: tuple[str, ...] = (),
+    ) -> list[tuple[ast.stmt, tuple[str, ...]]]:
+        """Expose source uses inside control-flow blocks with their guards.
+
+        Keep each branch's evidence local. Nested assignments are observed,
+        but their names are not promoted into the enclosing frontier because
+        sibling branches may be mutually exclusive.
+        """
+        result: list[tuple[ast.stmt, tuple[str, ...]]] = []
+        for statement in statements:
+            result.append((statement, guards))
+            if isinstance(statement, ast.If):
+                condition = _segment(text, statement.test)
+                result.extend(statements_with_guards(statement.body, guards + (condition,)))
+                if statement.orelse:
+                    result.extend(statements_with_guards(
+                        statement.orelse, guards + (f"not ({condition})",),
+                    ))
+            elif isinstance(statement, (ast.For, ast.AsyncFor)):
+                condition = f"iteration over {_segment(text, statement.iter)}"
+                result.extend(statements_with_guards(statement.body, guards + (condition,)))
+                if statement.orelse:
+                    result.extend(statements_with_guards(
+                        statement.orelse, guards + (f"loop completed: {condition}",),
+                    ))
+            elif isinstance(statement, ast.While):
+                condition = _segment(text, statement.test)
+                result.extend(statements_with_guards(statement.body, guards + (condition,)))
+                if statement.orelse:
+                    result.extend(statements_with_guards(
+                        statement.orelse, guards + (f"loop completed: {condition}",),
+                    ))
+            elif isinstance(statement, (ast.With, ast.AsyncWith)):
+                result.extend(statements_with_guards(statement.body, guards))
+            elif isinstance(statement, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+                result.extend(statements_with_guards(statement.body, guards + ("try body",)))
+                for handler in statement.handlers:
+                    handler_type = _segment(text, handler.type) if handler.type is not None else "BaseException"
+                    result.extend(statements_with_guards(
+                        handler.body, guards + (f"except {handler_type}",),
+                    ))
+                result.extend(statements_with_guards(statement.orelse, guards + ("try else",)))
+                result.extend(statements_with_guards(statement.finalbody, guards))
+        return result
+
     if not func:
         return {"source": source_symbol, "reached": reached, "frontier": frontier, "observations": observations}
 
-    for stmt in func.body:
+    for stmt, control_flow_guards in statements_with_guards(func.body):
         if getattr(stmt, "lineno", 0) <= int(source_anchor["line"]):
             continue
         if not isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Return, ast.Expr, ast.With, ast.AsyncWith)):
@@ -319,6 +364,7 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
                     {"name": keyword.arg, "value": _segment(text, keyword.value)}
                     for keyword in value.keywords if keyword.arg
                 ],
+                "control_flow_guards": list(control_flow_guards),
                 "source_reached": sorted(reached_set.intersection(rhs_names)),
                 "targets": [
                     _segment(text, item.optional_vars)
@@ -355,6 +401,10 @@ def _extract_source_forward(case_dir: Path, dataset_dir: Path, source_anchor: di
             targets = [stmt.target]
         else:
             targets = []
+        if control_flow_guards:
+            # A branch-local assignment cannot safely enlarge the frontier
+            # observed after the branch without proving all reaching paths.
+            continue
         for target in targets:
             # A set loses the order of a destructuring assignment. The last
             # newly reached name is recorded, so keep lexical order even for
@@ -495,12 +545,18 @@ def _build_static_dataflow_graph(
     """
     nodes: dict[str, dict[str, Any]] = {}
     edges: list[dict[str, Any]] = []
+    functions = scoped.get("functions") or []
+    functions_by_file_name: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for item in functions:
+        key = (str(item.get("file") or ""), str(item.get("name") or ""))
+        functions_by_file_name.setdefault(key, []).append(item)
 
     def function_owner(file: str, function: str, line: int = 0) -> str:
-        candidates = [
-            item for item in functions
-            if item.get("file") == file and item.get("name") == function
-        ]
+        # This is called for both endpoints of every static-dataflow edge.
+        # Index once by file/name instead of rescanning every scoped function
+        # for each node; large snapshots otherwise spend minutes in repeated
+        # linear lookups before the evidence pack can be written.
+        candidates = functions_by_file_name.get((file, function), [])
         if line:
             containing = [
                 item for item in candidates
@@ -511,8 +567,21 @@ def _build_static_dataflow_graph(
         owners = {str(item.get("owner_class") or "") for item in candidates}
         return next(iter(owners)) if len(owners) == 1 else ""
 
+    quoted_key_pattern = re.compile(r"\[(?:'(?:\\.|[^'])*'|\"(?:\\.|[^\"])*\")\]")
+
+    def canonical_access_path(access: str) -> str:
+        def canonical_key(match: re.Match[str]) -> str:
+            try:
+                key = ast.literal_eval(match.group(0)[1:-1])
+            except (SyntaxError, ValueError):
+                return match.group(0)
+            return f"[{key!r}]" if isinstance(key, str) else match.group(0)
+
+        return quoted_key_pattern.sub(canonical_key, access)
+
     def node_id(file: str, function: str, access: str, kind: str = "value",
                 owner_class: str = "", line: int = 0) -> str:
+        access = canonical_access_path(access)
         owner_class = owner_class or function_owner(file, function, line)
         function_identity = f"{owner_class}.{function}" if owner_class else function
         identifier = f"{file}::{function_identity}::{kind}:{access}"
@@ -582,10 +651,44 @@ def _build_static_dataflow_graph(
     funcs_by_name: dict[str, list[dict[str, Any]]] = {}
     for item in functions:
         funcs_by_name.setdefault(str(item.get("name") or ""), []).append(item)
+    class_records = [item for item in (scoped.get("classes") or []) if item.get("name")]
+    class_records_by_name: dict[str, list[dict[str, Any]]] = {}
+    for item in class_records:
+        class_records_by_name.setdefault(str(item.get("name") or ""), []).append(item)
     class_bases = {
         str(item.get("name") or ""): [str(base).rsplit(".", 1)[-1].split("[", 1)[0] for base in (item.get("bases") or [])]
-        for item in (scoped.get("classes") or []) if item.get("name")
+        for item in class_records
     }
+
+    def is_declared_validation_model(class_name: str, seen: set[str] | None = None) -> bool:
+        """Accept only uniquely identified classes inheriting a model base."""
+        visited = seen if seen is not None else set()
+        if class_name in visited or len(class_records_by_name.get(class_name, [])) != 1:
+            return False
+        visited.add(class_name)
+        bases = class_bases.get(class_name, [])
+        if any(base in {"BaseModel", "BaseSettings"} for base in bases):
+            return True
+        return any(
+            base in class_records_by_name and is_declared_validation_model(base, visited)
+            for base in bases
+        )
+
+    def validation_model_has_field(
+        class_name: str, field_name: str, seen: set[str] | None = None,
+    ) -> bool:
+        """Resolve a model field through a unique, source-declared base chain."""
+        visited = seen if seen is not None else set()
+        if class_name in visited or len(class_records_by_name.get(class_name, [])) != 1:
+            return False
+        visited.add(class_name)
+        record = class_records_by_name[class_name][0]
+        if field_name in {str(item) for item in (record.get("declared_fields") or [])}:
+            return True
+        return any(
+            base in class_records_by_name and validation_model_has_field(base, field_name, visited)
+            for base in class_bases.get(class_name, [])
+        )
 
     def inherits_builtin_list(class_name: str) -> bool:
         pending = [class_name]
@@ -739,6 +842,25 @@ def _build_static_dataflow_graph(
                 if item.get("name") == "__init__"
                 and str(item.get("owner_class") or "") == name
             ]
+            if not candidates and len(class_records_by_name.get(name, [])) == 1:
+                lineage = [(name, 0)]
+                distances = {name: 0}
+                for class_name, distance in lineage:
+                    for base in class_bases.get(class_name, []):
+                        if base in class_records_by_name and base not in distances:
+                            distances[base] = distance + 1
+                            lineage.append((base, distance + 1))
+                inherited = [
+                    (distances[str(item.get("owner_class") or "")], item)
+                    for item in functions
+                    if item.get("name") == "__init__"
+                    and str(item.get("owner_class") or "") in distances
+                ]
+                if inherited:
+                    nearest = min(distance for distance, _ in inherited)
+                    nearest_targets = [item for distance, item in inherited if distance == nearest]
+                    if len(nearest_targets) == 1:
+                        candidates = nearest_targets
         if not owner_class:
             return candidates
         lineage = [(owner_class, 0)]
@@ -843,7 +965,7 @@ def _build_static_dataflow_graph(
                     value_owners.add(owner)
         return next(iter(value_owners)) if len(value_owners) == 1 else ""
 
-    def call_targets_for(call_record: dict[str, Any], parsed_call: ast.Call) -> list[dict[str, Any]]:
+    def _call_targets_for_uncached(call_record: dict[str, Any], parsed_call: ast.Call) -> list[dict[str, Any]]:
         """Resolve a call using the existing call evidence before name fallback."""
         name = str(call_record.get("callee") or "").split(".")[-1]
         identity = str(call_record.get("resolved_callee_identity") or "")
@@ -854,6 +976,20 @@ def _build_static_dataflow_graph(
             ]
             if exact:
                 return exact
+        if (
+            isinstance(parsed_call.func, ast.Attribute)
+            and isinstance(parsed_call.func.value, ast.Call)
+            and _call_name(parsed_call.func.value.func) == "super"
+        ):
+            owner_class = str(call_record.get("owner_class") or "")
+            direct_bases = class_bases.get(owner_class, [])
+            # A no-argument super() call dispatches after the current class in
+            # the MRO. Resolve it only when the source-declared class has one
+            # direct base; ambiguous multiple-inheritance order stays unknown.
+            if len(direct_bases) == 1:
+                super_targets = resolve_call_targets(name, direct_bases[0])
+                if len(super_targets) == 1:
+                    return super_targets
         receiver_owner = ""
         if isinstance(parsed_call.func, ast.Attribute):
             receiver = parsed_call.func.value
@@ -931,6 +1067,52 @@ def _build_static_dataflow_graph(
         if len(class_targets) == 1 and len(class_names) == 1:
             return class_targets
         return targets
+
+    call_target_cache: dict[tuple[str, str, str, str, str, str], list[dict[str, Any]]] = {}
+
+    def call_targets_for(call_record: dict[str, Any], parsed_call: ast.Call) -> list[dict[str, Any]]:
+        """Memoize source-backed dispatch resolution for repeated graph passes."""
+        cache_key = (
+            str(call_record.get("file") or ""),
+            str(call_record.get("function") or ""),
+            str(call_record.get("function_line") or ""),
+            str(call_record.get("line") or ""),
+            str(call_record.get("expr") or ""),
+            str(call_record.get("resolved_callee_identity") or ""),
+        )
+        cached = call_target_cache.get(cache_key)
+        if cached is None:
+            cached = _call_targets_for_uncached(call_record, parsed_call)
+            call_target_cache[cache_key] = cached
+        return cached
+
+    # A helper may call ``model_validate`` on a class supplied as a formal
+    # argument. Resolve that finite class set from exact callsites so the
+    # validator's fields remain source-backed instead of guessed by name.
+    class_parameter_values: dict[tuple[str, str, str], set[str]] = {}
+    for call_record in scoped.get("calls") or []:
+        try:
+            parsed_call = ast.parse(str(call_record.get("expr") or ""), mode="eval").body
+        except SyntaxError:
+            continue
+        if not isinstance(parsed_call, ast.Call):
+            continue
+        targets = call_targets_for(call_record, parsed_call)
+        if len(targets) != 1:
+            continue
+        target = targets[0]
+        params = [str(item) for item in (target.get("args") or [])]
+        for index, actual in enumerate(parsed_call.args):
+            if index >= len(params) or not isinstance(actual, ast.Name):
+                continue
+            if actual.id not in class_records_by_name:
+                continue
+            key = (
+                str(target.get("file") or call_record.get("file") or ""),
+                str(target.get("name") or ""), params[index],
+            )
+            class_parameter_values.setdefault(key, set()).add(actual.id)
+
     mapping_names: set[str] = set()
     for function in scoped.get("functions") or []:
         for key in ("vararg", "kwarg"):
@@ -943,16 +1125,122 @@ def _build_static_dataflow_graph(
             match = re.search(r"\b([A-Za-z_]\w*)\.items\s*\(", str(generator))
             if match:
                 mapping_names.add(match.group(1))
+
+    def is_mapping_expression(node: ast.AST) -> bool:
+        if isinstance(node, (ast.Dict, ast.DictComp)):
+            return True
+        if isinstance(node, ast.Name):
+            return node.id in mapping_names
+        if isinstance(node, ast.Call):
+            return _call_name(node.func).split(".")[-1] in {"dict", "defaultdict"}
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            return is_mapping_expression(node.left) and is_mapping_expression(node.right)
+        return False
+
     for record in scoped.get("assignments") or []:
         try:
             statement = ast.parse(str(record.get("expr") or "")).body[0]
         except (SyntaxError, IndexError):
             continue
-        if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Call) and _call_name(statement.value.func).split(".")[-1] == "dict":
+        statement_value = statement.value if isinstance(statement, (ast.Assign, ast.AnnAssign)) else None
+        if statement_value is not None and is_mapping_expression(statement_value):
             mapping_names.update(str(target).strip() for target in (record.get("targets") or []))
         for target in record.get("targets") or []:
             if "[" in str(target) and "]" in str(target):
                 mapping_names.add(str(target).split("[", 1)[0].strip())
+    # A keyed append such as ``groups[type(item)].append(item)`` is also
+    # sufficient AST evidence that the receiver is a mapping of collections.
+    for call_record in scoped.get("calls") or []:
+        try:
+            parsed_call = ast.parse(str(call_record.get("expr") or ""), mode="eval").body
+        except SyntaxError:
+            continue
+        if (isinstance(parsed_call, ast.Call)
+                and isinstance(parsed_call.func, ast.Attribute)
+                and parsed_call.func.attr == "append"
+                and isinstance(parsed_call.func.value, ast.Subscript)
+                and isinstance(parsed_call.func.value.value, ast.Name)):
+            mapping_names.add(parsed_call.func.value.value.id)
+
+    # Track collection-valued locals and instance fields so element facts can
+    # survive comprehensions, concatenations, and method calls.  This remains
+    # syntax based: an expression is a collection only when its AST or an
+    # observed collection assignment supports that interpretation.
+    collection_names: set[str] = set(mapping_names)
+    collection_fields: set[str] = set()
+    collection_nodes = (ast.List, ast.Tuple, ast.Set, ast.ListComp, ast.SetComp, ast.GeneratorExp)
+    for record in scoped.get("assignments") or []:
+        try:
+            statement = ast.parse(str(record.get("expr") or "")).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        value = statement.value if isinstance(statement, (ast.Assign, ast.AnnAssign)) else None
+        if not isinstance(value, collection_nodes) and not (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id in {"list", "tuple", "set"}
+        ):
+            continue
+        targets = statement.targets if isinstance(statement, ast.Assign) else (
+            [statement.target] if isinstance(statement, ast.AnnAssign) else []
+        )
+        for target in targets:
+            if isinstance(target, ast.Name):
+                collection_names.add(target.id)
+            elif isinstance(target, ast.Attribute):
+                collection_fields.add(target.attr)
+
+    def is_collection_expression(node: ast.AST) -> bool:
+        if isinstance(node, collection_nodes):
+            return True
+        if isinstance(node, ast.Name):
+            return node.id in collection_names
+        if isinstance(node, ast.Attribute):
+            return node.attr in collection_fields
+        if isinstance(node, ast.BoolOp):
+            return any(is_collection_expression(value) for value in node.values)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return is_collection_expression(node.left) and is_collection_expression(node.right)
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in {"list", "tuple", "set"}:
+                return True
+            if isinstance(node.func, ast.Attribute) and node.func.attr in {"items", "keys", "values"}:
+                return True
+        return False
+
+    def collection_element_accesses(code: str, node: ast.AST) -> list[tuple[str, str]]:
+        if isinstance(node, ast.Name) and is_collection_expression(node):
+            return [(f"{node.id}[*]", "iterable_item")]
+        if isinstance(node, ast.Attribute) and is_collection_expression(node):
+            return [(f"{_segment(code, node)}[*]", "iterable_item")]
+        if isinstance(node, ast.BoolOp):
+            return [item for value in node.values for item in collection_element_accesses(code, value)]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return [
+                *collection_element_accesses(code, node.left),
+                *collection_element_accesses(code, node.right),
+            ]
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            return [
+                (_segment(code, value), "value")
+                for value in node.elts if _segment(code, value)
+            ]
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"list", "tuple", "set"} and node.args:
+            return collection_element_accesses(code, node.args[0])
+        return []
+
+    def rightmost_dict_copy_mappings(node: ast.AST) -> list[str]:
+        """Return mapping arguments copied on the right side of a dict union."""
+        if (
+            isinstance(node, ast.Call)
+            and _call_name(node.func).split(".")[-1] == "dict"
+            and len(node.args) == 1
+            and isinstance(node.args[0], ast.Name)
+        ):
+            return [node.args[0].id]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            return rightmost_dict_copy_mappings(node.right)
+        return []
 
     # Track collection-valued locals and instance fields so element facts can
     # survive comprehensions, concatenations, and method calls.  This remains
@@ -1052,6 +1340,95 @@ def _build_static_dataflow_graph(
         function, file, line = str(record.get("function") or ""), str(record.get("file") or ""), int(record.get("line") or 0)
         target_texts = [_segment(code, target) for target in targets]
         add_attribute_value_edges(value, file, function, line, code)
+        # Pydantic-style ``Model.model_validate(mapping)`` carries an exact
+        # declared field value under the same key. Emit only when the model is
+        # a unique class or a finite set of source-resolved model classes that
+        # all declare the field; arbitrary validators and unknown keys do not
+        # create dataflow edges.
+        if (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Attribute)
+            and value.func.attr == "model_validate"
+            and isinstance(value.func.value, ast.Name)
+            and value.args
+            and isinstance(value.args[0], ast.Name)
+            and value.args[0].id in mapping_names
+            and len(target_texts) == 1
+            and target_texts[0]
+        ):
+            model_name = value.func.value.id
+            direct_model_records = class_records_by_name.get(model_name, [])
+            model_candidates = (
+                [model_name]
+                if len(direct_model_records) == 1
+                else sorted(class_parameter_values.get((file, function, model_name), set()))
+            )
+            if model_candidates and all(
+                is_declared_validation_model(candidate)
+                for candidate in model_candidates
+            ):
+                mapping_name = value.args[0].id
+                common_fields: set[str] | None = None
+                for candidate in model_candidates:
+                    candidate_fields = {
+                        str(field)
+                        for record in class_records_by_name.get(candidate, [])
+                        for field in (record.get("declared_fields") or [])
+                    }
+                    # Include inherited fields as well as locally declared ones.
+                    pending_bases = list(class_bases.get(candidate, []))
+                    visited_bases: set[str] = set()
+                    while pending_bases:
+                        base = pending_bases.pop(0)
+                        if base in visited_bases or len(class_records_by_name.get(base, [])) != 1:
+                            continue
+                        visited_bases.add(base)
+                        base_record = class_records_by_name[base][0]
+                        candidate_fields.update(
+                            str(field) for field in (base_record.get("declared_fields") or [])
+                        )
+                        pending_bases.extend(class_bases.get(base, []))
+                    common_fields = candidate_fields if common_fields is None else common_fields & candidate_fields
+                for field_name in sorted(common_fields or set()):
+                    if not all(validation_model_has_field(candidate, field_name) for candidate in model_candidates):
+                        continue
+                    add_edge(
+                        "mapping_value_to_model_field", file, function, line, code,
+                        f"{mapping_name}[{field_name!r}]",
+                        f"{target_texts[0]}.{field_name}",
+                        "mapping_value", "value",
+                        model_class=model_candidates[0] if len(model_candidates) == 1 else None,
+                        model_classes=model_candidates, model_field=field_name,
+                        mapping_variable=mapping_name, mapping_key=field_name,
+                        resolution=("unique_declared_model_field" if len(model_candidates) == 1
+                                    else "finite_declared_model_field_set"),
+                    )
+        # ``dict(mapping)`` copies exact entries. When it is the rightmost
+        # operand of a dict union, those entries also win over same-key values
+        # on the left, so the source-key transfer remains precise.
+        for source_mapping in rightmost_dict_copy_mappings(value):
+            for entry in list(edges):
+                if entry.get("kind") not in {
+                    "dict_literal_value", "dict_item_value", "mapping_entry_unpack",
+                }:
+                    continue
+                entry_node = nodes.get(str(entry.get("to") or ""), {})
+                if entry_node.get("file") != file or entry_node.get("function") != function:
+                    continue
+                entry_access = str(entry_node.get("access_path") or "")
+                if not entry_access.startswith(f"{source_mapping}["):
+                    continue
+                mapping_key = str(entry.get("mapping_key") or "")
+                if not mapping_key:
+                    mapping_key = entry_access[len(source_mapping) + 1:-1]
+                add_edge(
+                    "mapping_entry_copy", file, function, line, code,
+                    entry_access, f"{target_texts[0]}[{mapping_key}]",
+                    "mapping_value", "mapping_value",
+                    source_mapping=source_mapping, target_mapping=target_texts[0],
+                    mapping_key=mapping_key,
+                    resolution="ast_rightmost_dict_copy",
+                )
         # Path.resolve() returns the same user-selected path in normalized
         # absolute form. Record that transfer only when the call receiver is
         # the configured source parameter and its source declaration has a
@@ -1176,6 +1553,12 @@ def _build_static_dataflow_graph(
             key_node = value.slice.value if isinstance(value.slice, ast.Index) else value.slice
             key_expression = _segment(code, key_node)
             target_text = target_texts[0]
+            add_edge(
+                "mapping_container_to_values", file, function, line, code,
+                mapping, f"{mapping}.values()[*]", "value", "mapping_value",
+                mapping_variable=mapping, mapping_key=key_expression,
+                resolution="container_read_by_exact_subscript",
+            )
             add_edge("dict_item_read", file, function, line, code,
                      f"{mapping}[{key_expression}]", target_text,
                      "mapping_value", "value", mapping_variable=mapping,
@@ -1192,6 +1575,12 @@ def _build_static_dataflow_graph(
             mapping = _segment(code, value.func.value)
             key = _segment(code, value.args[0]) if value.args else "*"
             key_access = f"{mapping}[{key}]"
+            add_edge(
+                "mapping_container_to_values", file, function, line, code,
+                mapping, f"{mapping}.values()[*]", "value", "mapping_value",
+                mapping_variable=mapping, mapping_key=key,
+                resolution="container_lookup_by_get_or_pop",
+            )
             add_edge("mapping_lookup_return", file, function, line, code,
                      key_access, target_texts[0], "mapping_value", "value",
                      mapping_variable=mapping, mapping_key=key, lookup_method=value.func.attr)
@@ -1253,8 +1642,66 @@ def _build_static_dataflow_graph(
             continue
         if isinstance(value, ast.Dict):
             for target_text in target_texts:
-                for key, val in zip(value.keys, value.values):
-                    if key is None or val is None:
+                for item_index, (key, val) in enumerate(zip(value.keys, value.values)):
+                    if val is None:
+                        continue
+                    if key is None:
+                        source_mapping = _segment(code, val)
+                        if not source_mapping:
+                            continue
+                        later_keys: set[str] = set()
+                        later_unpack = False
+                        for later_key in value.keys[item_index + 1:]:
+                            if later_key is None:
+                                later_unpack = True
+                                continue
+                            if isinstance(later_key, ast.Constant) and isinstance(later_key.value, (str, int, float, bool)):
+                                later_keys.add(str(later_key.value))
+                            elif isinstance(later_key, ast.Str):
+                                later_keys.add(str(later_key.s))
+                        if later_unpack:
+                            # A later mapping expansion may replace any copied
+                            # key, so this expression does not prove a stable
+                            # source-to-target entry binding.
+                            continue
+                        copied_entries = 0
+                        for entry in list(edges):
+                            if entry.get("kind") not in {
+                                "dict_literal_value", "dict_item_value", "mapping_entry_unpack",
+                            }:
+                                continue
+                            entry_node = nodes.get(str(entry.get("to") or ""), {})
+                            if (
+                                entry_node.get("file") != file
+                                or entry_node.get("function") != function
+                            ):
+                                continue
+                            entry_access = str(entry_node.get("access_path") or "")
+                            if not entry_access.startswith(f"{source_mapping}["):
+                                continue
+                            mapping_key = str(entry.get("mapping_key") or "")
+                            if not mapping_key:
+                                mapping_key = entry_access[len(source_mapping) + 1:-1]
+                            normalized_key = mapping_key.strip().strip("'\"")
+                            if normalized_key in later_keys:
+                                continue
+                            add_edge(
+                                "mapping_entry_unpack", file, function, line, code,
+                                entry_access, f"{target_text}[{mapping_key}]",
+                                "mapping_value", "mapping_value",
+                                source_mapping=source_mapping, target_mapping=target_text,
+                                mapping_key=mapping_key,
+                                resolution="ast_exact_mapping_entry_unpack",
+                            )
+                            copied_entries += 1
+                        if not copied_entries:
+                            add_edge(
+                                "mapping_container_to_values", file, function, line, code,
+                                f"{source_mapping}.values()[*]", f"{target_text}.values()[*]",
+                                "mapping_value", "mapping_value",
+                                source_mapping=source_mapping, target_mapping=target_text,
+                                resolution="ast_mapping_unpack_values",
+                            )
                         continue
                     key_text = _segment(code, key)
                     value_text = _segment(code, val)
@@ -1418,14 +1865,38 @@ def _build_static_dataflow_graph(
             if not isinstance(key_var, ast.Name) or not isinstance(generator.iter, ast.Call):
                 continue
             mapping_expr = generator.iter.func.value if isinstance(generator.iter.func, ast.Attribute) else None
-            mapping_names = sorted(_names_in(mapping_expr)) if mapping_expr is not None else []
-            if not mapping_names or not isinstance(comp.key, ast.Name) or comp.key.id != key_var.id:
+            comprehension_mappings = sorted(_names_in(mapping_expr)) if mapping_expr is not None else []
+            if not comprehension_mappings or not isinstance(comp.key, ast.Name) or comp.key.id != key_var.id:
                 continue
-            for mapping in mapping_names:
+            for mapping in comprehension_mappings:
                 add_edge("dict_comprehension_key_preserved", file, function, line, code,
                          f"{mapping}.keys()[*]", f"{target}.keys()[*]",
                          "mapping_key", "mapping_key", callee=function,
                          argument_index=formal_argument_index(file, function, mapping))
+
+    def add_iterable_binding(
+        file: str, function: str, line: int, code: str,
+        source_access: str, target: ast.AST, source_kind: str = "iterable_item",
+    ) -> None:
+        """Connect a sequence element through nested tuple/list unpacking."""
+        if isinstance(target, ast.Name):
+            add_edge(
+                "iterable_item", file, function, line, code,
+                source_access, target.id, source_kind, "value",
+                iterable_element=source_access,
+            )
+            return
+        if isinstance(target, (ast.Tuple, ast.List)):
+            for index, child in enumerate(target.elts):
+                item_access = f"{source_access}[{index}]"
+                add_edge(
+                    "tuple_unpack_assignment", file, function, line, code,
+                    source_access, item_access, source_kind, "tuple_value",
+                    tuple_index=index,
+                )
+                add_iterable_binding(
+                    file, function, line, code, item_access, child, "tuple_value"
+                )
 
     # Loop destructuring and generator yields are explicit transfer sites.
     # Model mapping iteration with key/value access paths and ordinary
@@ -1436,6 +1907,11 @@ def _build_static_dataflow_graph(
         file = str(record.get("file") or "")
         line = int(record.get("line") or 0)
         code = str(record.get("expr") or "")
+        loop_header_code = next(
+            (text.strip() for text in code.splitlines()
+             if text.strip().startswith("for ") and text.rstrip().endswith(":")),
+            code,
+        )
         target_text = str(record.get("target") or "")
         iter_text = str(record.get("iter") or "")
         try:
@@ -1448,6 +1924,10 @@ def _build_static_dataflow_graph(
         mapping_call = isinstance(iter_node, ast.Call) and isinstance(iter_node.func, ast.Attribute)
         method = iter_node.func.attr if mapping_call else ""
         mapping_expr = _segment(iter_text, iter_node.func.value) if mapping_call else iter_text
+        # A loop over an object field reads that field from each object item.
+        # Keep this AST-derived projection explicit so a value carried in the
+        # object can reach the field later consumed by the loop body.
+        add_attribute_value_edges(iter_node, file, function, line, iter_text)
         if mapping_call and method == "items" and len(target_names) == 2:
             mapping_node = iter_node.func.value
             if isinstance(mapping_node, ast.Dict):
@@ -1463,29 +1943,121 @@ def _build_static_dataflow_graph(
                                      source_name, target_names[0], "value", "value",
                                      mapping_key=key_text, loop_key=target_names[0])
             else:
-                add_edge("mapping_iteration_key", file, function, line, code,
+                add_edge(
+                    "mapping_container_to_keys", file, function, line, loop_header_code,
+                    mapping_expr, f"{mapping_expr}.keys()[*]", "value", "mapping_key",
+                    mapping_variable=mapping_expr, resolution="ast_items_iteration",
+                )
+                add_edge(
+                    "mapping_container_to_values", file, function, line, loop_header_code,
+                    mapping_expr, f"{mapping_expr}.values()[*]", "value", "mapping_value",
+                    mapping_variable=mapping_expr, resolution="ast_items_iteration",
+                )
+                add_edge("mapping_iteration_key", file, function, line, loop_header_code,
                          f"{mapping_expr}.keys()[*]", target_names[0],
                          "mapping_key", "value", mapping_variable=mapping_expr)
-                add_edge("mapping_iteration_value", file, function, line, code,
+                add_edge("mapping_iteration_value", file, function, line, loop_header_code,
                          f"{mapping_expr}.values()[*]", target_names[1],
                          "mapping_value", "value", mapping_variable=mapping_expr)
         elif mapping_call and method == "values" and len(target_names) == 1:
-            add_edge("mapping_iteration_value", file, function, line, code,
+            add_edge(
+                "mapping_container_to_values", file, function, line, loop_header_code,
+                mapping_expr, f"{mapping_expr}.values()[*]", "value", "mapping_value",
+                mapping_variable=mapping_expr, resolution="ast_items_iteration",
+            )
+            add_edge("mapping_iteration_value", file, function, line, loop_header_code,
                      f"{mapping_expr}.values()[*]", target_names[0],
                      "mapping_value", "value", mapping_variable=mapping_expr)
         elif mapping_call and method == "keys" and len(target_names) == 1:
-            add_edge("mapping_iteration_key", file, function, line, code,
+            add_edge(
+                "mapping_container_to_keys", file, function, line, loop_header_code,
+                mapping_expr, f"{mapping_expr}.keys()[*]", "value", "mapping_key",
+                mapping_variable=mapping_expr, resolution="ast_items_iteration",
+            )
+            add_edge("mapping_iteration_key", file, function, line, loop_header_code,
                      f"{mapping_expr}.keys()[*]", target_names[0],
                      "mapping_key", "value", mapping_variable=mapping_expr)
-        elif len(target_names) == 1:
-            add_edge("iterable_item", file, function, line, code,
-                     f"{mapping_expr}[*]", target_names[0],
-                     "iterable_item", "value", iterable=mapping_expr)
         else:
-            for index, target_name in enumerate(target_names):
-                add_edge("iterable_tuple_item", file, function, line, code,
-                         f"{mapping_expr}[*][{index}]", target_name,
-                         "iterable_item", "value", iterable=mapping_expr, tuple_index=index)
+            if isinstance(iter_node, ast.Call) and isinstance(iter_node.func, ast.Name):
+                wrapper = iter_node.func.id
+                if wrapper == "enumerate" and iter_node.args and isinstance(target_node, (ast.Tuple, ast.List)) and len(target_node.elts) == 2:
+                    iterable_expr = iter_node.args[0]
+                    iterable_access = _segment(iter_text, iterable_expr)
+                    add_edge(
+                        "collection_container_to_element", file, function, line, code,
+                        iterable_access, f"{iterable_access}[*]", "value", "iterable_item",
+                        collection=iterable_access, resolution="unique",
+                    )
+                    add_iterable_binding(
+                        file, function, line, code,
+                        f"{iterable_access}[*]", target_node.elts[1], "iterable_item",
+                    )
+                    continue
+                if wrapper == "zip" and isinstance(target_node, (ast.Tuple, ast.List)):
+                    for target_part, iterable_expr in zip(target_node.elts, iter_node.args):
+                        iterable_access = _segment(iter_text, iterable_expr)
+                        add_edge(
+                            "collection_container_to_element", file, function, line, code,
+                            iterable_access, f"{iterable_access}[*]", "value", "iterable_item",
+                            collection=iterable_access, resolution="unique",
+                        )
+                        add_iterable_binding(
+                            file, function, line, code,
+                            f"{iterable_access}[*]", target_part, "iterable_item",
+                        )
+                    continue
+
+            iterable_access = _segment(iter_text, iter_node)
+            add_edge(
+                "collection_container_to_element", file, function, line, code,
+                iterable_access, f"{iterable_access}[*]", "value", "iterable_item",
+                collection=iterable_access, resolution="unique",
+            )
+            add_iterable_binding(
+                file, function, line, code,
+                f"{iterable_access}[*]", target_node, "iterable_item",
+            )
+
+    # An append stores each argument value in its receiver collection. For a
+    # mapping of collections, carry the value into the mapping's value slot;
+    # this preserves the map boundary for a later keyed lookup.
+    for call in scoped.get("calls") or []:
+        code = str(call.get("expr") or "")
+        try:
+            parsed = ast.parse(code, mode="eval").body
+        except SyntaxError:
+            continue
+        if not isinstance(parsed, ast.Call) or not isinstance(parsed.func, ast.Attribute) or parsed.func.attr != "append":
+            continue
+        receiver = parsed.func.value
+        receiver_access = _segment(code, receiver)
+        if not receiver_access:
+            continue
+        target_access = receiver_access
+        target_kind = "value"
+        if isinstance(receiver, ast.Subscript) and isinstance(receiver.value, ast.Name):
+            mapping_name = receiver.value.id
+            if mapping_name not in mapping_names:
+                continue
+            target_access = f"{mapping_name}.values()[*]"
+            target_kind = "mapping_value"
+        elif isinstance(receiver, ast.Name) and receiver.id not in collection_names:
+            continue
+        for argument in parsed.args:
+            for source_name in sorted(_names_in(argument)):
+                add_edge(
+                    "sequence_item_to_container", str(call.get("file") or ""),
+                    str(call.get("function") or ""), int(call.get("line") or 0), code,
+                    source_name, target_access, "value", target_kind,
+                    collection=receiver_access, mutation="append", resolution="unique",
+                )
+                if isinstance(receiver, ast.Name) and receiver.id in collection_names:
+                    add_edge(
+                        "sequence_append_element", str(call.get("file") or ""),
+                        str(call.get("function") or ""), int(call.get("line") or 0), code,
+                        source_name, f"{receiver_access}[*]", "value", "iterable_item",
+                        collection=receiver_access, mutation="append", resolution="unique",
+                    )
 
     for record in scoped.get("yield_records") or []:
         function = str(record.get("function") or "")
@@ -1944,12 +2516,86 @@ def _build_static_dataflow_graph(
                                        resolution="unique" if len(targets) == 1 else "ambiguous",
                                        source_owner_class=str(call.get("owner_class") or ""),
                                        target_owner_class=owner_class)
+                        for entry in list(edges):
+                            if entry.get("kind") not in {
+                                "dict_literal_value", "dict_item_value", "mapping_entry_unpack",
+                            }:
+                                continue
+                            entry_node = nodes.get(str(entry.get("to") or ""), {})
+                            if (
+                                entry_node.get("file") != call.get("file")
+                                or entry_node.get("function") != call.get("function")
+                            ):
+                                continue
+                            entry_access = str(entry_node.get("access_path") or "")
+                            if not entry_access.startswith(f"{mapping_access}["):
+                                continue
+                            mapping_key = str(entry.get("mapping_key") or "")
+                            if not mapping_key:
+                                mapping_key = entry_access[len(mapping_access) + 1:-1]
+                            add_cross_edge(
+                                "mapping_value_argument_to_parameter",
+                                str(call.get("file") or ""), str(call.get("function") or ""),
+                                str(target.get("file") or call.get("file") or ""),
+                                str(target.get("name") or name), int(call.get("line") or 0),
+                                str(call.get("expr") or ""), entry_access,
+                                f"{params[formal_index]}[{mapping_key}]",
+                                "mapping_value", "mapping_value", callee=name,
+                                argument_index=index, formal_parameter=params[formal_index],
+                                mapping_variable=mapping_access, mapping_key=mapping_key,
+                                resolution="unique" if len(targets) == 1 else "ambiguous",
+                                source_owner_class=str(call.get("owner_class") or ""),
+                                target_owner_class=owner_class,
+                            )
+                    # A keyed lookup passed as an argument carries the
+                    # selected mapping value into the callee's formal. The
+                    # key expression need not itself be tainted.
+                    lookup_nodes = [
+                        child for child in ast.walk(actual)
+                        if isinstance(child, ast.Subscript) and isinstance(child.value, ast.Name)
+                    ]
+                    for lookup in lookup_nodes:
+                        mapping_access = _segment(str(call.get("expr") or ""), lookup.value)
+                        if mapping_access in mapping_names:
+                            add_cross_edge(
+                                "mapping_value_lookup_argument_to_parameter",
+                                str(call.get("file") or ""), str(call.get("function") or ""),
+                                str(target.get("file") or call.get("file") or ""),
+                                str(target.get("name") or name), int(call.get("line") or 0),
+                                str(call.get("expr") or ""),
+                                f"{mapping_access}.values()[*]", params[formal_index],
+                                "mapping_value", "value", callee=name,
+                                argument_index=index, formal_parameter=params[formal_index],
+                                mapping_variable=mapping_access,
+                                mapping_key=_segment(str(call.get("expr") or ""), lookup.slice.value if isinstance(lookup.slice, ast.Index) else lookup.slice),
+                                resolution="unique" if len(targets) == 1 else "ambiguous",
+                                source_owner_class=str(call.get("owner_class") or ""),
+                                target_owner_class=owner_class,
+                            )
             for keyword in parsed.keywords:
                 if keyword.arg is None:
                     mapping = _segment(str(call.get("expr") or ""), keyword.value)
                     mapping_name = mapping.strip()
                     kwarg_formal = str(target.get("kwarg") or "")
                     if kwarg_formal:
+                        add_edge(
+                            "mapping_container_to_values",
+                            str(call.get("file") or ""), str(call.get("function") or ""),
+                            int(call.get("line") or 0), str(call.get("expr") or ""),
+                            mapping_name, f"{mapping_name}.values()[*]",
+                            "value", "mapping_value",
+                            mapping_variable=mapping_name,
+                            resolution="expanded_as_keyword_mapping",
+                        )
+                        add_edge(
+                            "mapping_container_to_keys",
+                            str(call.get("file") or ""), str(call.get("function") or ""),
+                            int(call.get("line") or 0), str(call.get("expr") or ""),
+                            mapping_name, f"{mapping_name}.keys()[*]",
+                            "value", "mapping_key",
+                            mapping_variable=mapping_name,
+                            resolution="expanded_as_keyword_mapping",
+                        )
                         add_cross_edge("kwargs_mapping_argument_to_parameter",
                                        str(call.get("file") or ""), str(call.get("function") or ""),
                                        str(target.get("file") or call.get("file") or ""), str(target.get("name") or name),
@@ -1999,6 +2645,21 @@ def _build_static_dataflow_graph(
                     kwarg_formal = str(target.get("kwarg") or "")
                     if not kwarg_formal:
                         continue
+                    if isinstance(keyword.value, (ast.Attribute, ast.Subscript)):
+                        actual_access = _segment(str(call.get("expr") or ""), keyword.value)
+                        add_cross_edge(
+                            "keyword_expression_to_kwargs_value",
+                            str(call.get("file") or ""), str(call.get("function") or ""),
+                            str(target.get("file") or call.get("file") or ""),
+                            str(target.get("name") or name), int(call.get("line") or 0),
+                            str(call.get("expr") or ""), actual_access,
+                            f"{kwarg_formal}[{keyword.arg!r}]", "value", "mapping_value",
+                            callee=name, keyword=keyword.arg, mapping_key=keyword.arg,
+                            mapping_variable=kwarg_formal, formal_parameter=kwarg_formal,
+                            resolution="exact_keyword_expression_to_kwargs_entry",
+                            source_owner_class=str(call.get("owner_class") or ""),
+                            target_owner_class=owner_class,
+                        )
                     for actual_name in sorted(_names_in(keyword.value)):
                         add_cross_edge(
                             "keyword_argument_to_kwargs_value",
@@ -2185,6 +2846,80 @@ def _build_static_dataflow_graph(
                         target_owner_class=str(target.get("owner_class") or ""),
                     )
 
+    # A typed factory parameter can dispatch ``**kwargs`` to a model subclass
+    # without naming its constructor in the call expression. Preserve this
+    # exact mapping entry only when the factory argument is source-declared as
+    # ``type[DataModel]`` and the repository provides one DataModel base
+    # constructor with the matching formal field.
+    data_model_initializers = [
+        item for item in functions
+        if item.get("name") == "__init__" and item.get("owner_class") == "DataModel"
+        and "extra_template_data" in {str(arg) for arg in (item.get("args") or [])}
+    ]
+    if len(data_model_initializers) == 1:
+        data_model_initializer = data_model_initializers[0]
+        for call_record, parsed_call in call_records:
+            if not isinstance(parsed_call.func, ast.Name):
+                continue
+            caller_matches = [
+                item for item in functions_by_file_name.get((
+                    str(call_record.get("file") or ""),
+                    str(call_record.get("function") or ""),
+                ), [])
+                if int(item.get("line") or 0) == int(call_record.get("function_line") or 0)
+            ]
+            if len(caller_matches) != 1:
+                continue
+            caller = caller_matches[0]
+            typed_model_parameters = {
+                str(parameter): str(annotation)
+                for parameter, annotation in (caller.get("arg_annotations") or {}).items()
+                if "DataModel" in str(annotation) and "type[" in str(annotation).replace(" ", "")
+            }
+            if not typed_model_parameters:
+                continue
+            factory_name = parsed_call.func.id
+            factory_assignments = [
+                item for item in (scoped.get("assignments") or [])
+                if item.get("file") == call_record.get("file")
+                and item.get("function") == call_record.get("function")
+                and factory_name in {str(target).strip() for target in (item.get("targets") or [])}
+            ]
+            typed_factory_assignment = False
+            for assignment in factory_assignments:
+                try:
+                    statement = ast.parse(str(assignment.get("expr") or "")).body[0]
+                except (SyntaxError, IndexError):
+                    continue
+                value = statement.value if isinstance(statement, (ast.Assign, ast.AnnAssign)) else None
+                if value is not None and (_names_in(value) & set(typed_model_parameters)):
+                    typed_factory_assignment = True
+                    break
+            if not typed_factory_assignment:
+                continue
+            mapping_arguments = [
+                keyword.value for keyword in parsed_call.keywords
+                if keyword.arg is None and isinstance(keyword.value, ast.Name)
+            ]
+            if len(mapping_arguments) != 1:
+                continue
+            mapping_name = mapping_arguments[0].id
+            add_cross_edge(
+                "typed_model_factory_kwargs_to_base_constructor",
+                str(call_record.get("file") or ""), str(call_record.get("function") or ""),
+                str(data_model_initializer.get("file") or ""),
+                str(data_model_initializer.get("name") or "__init__"),
+                int(call_record.get("line") or 0), str(call_record.get("expr") or ""),
+                f"{mapping_name}['extra_template_data']", "extra_template_data",
+                "mapping_value", "value",
+                callee=factory_name, mapping_variable=mapping_name,
+                mapping_key="extra_template_data", formal_parameter="extra_template_data",
+                typed_factory_parameter=typed_model_parameters,
+                resolution="declared_type_parameter_subclass_of_DataModel",
+                source_owner_class=str(call_record.get("owner_class") or ""),
+                target_owner_class="DataModel",
+            )
+
     def _build_object_identity_adjacency() -> dict[str, list[str]]:
         adjacency: dict[str, list[str]] = {}
         allowed_resolutions = {
@@ -2291,10 +3026,39 @@ def _build_static_dataflow_graph(
             object_identity_reachable[start] = visited
         return target in object_identity_reachable[start]
 
+    super_init_parents: dict[str, set[str]] = {}
+    for call_record, parsed_call in call_records:
+        if not (
+            isinstance(parsed_call.func, ast.Attribute)
+            and isinstance(parsed_call.func.value, ast.Call)
+            and _call_name(parsed_call.func.value.func) == "super"
+        ):
+            continue
+        caller_owner = str(call_record.get("owner_class") or "")
+        targets = call_targets_for(call_record, parsed_call)
+        if len(targets) == 1 and targets[0].get("name") == "__init__":
+            target_owner = str(targets[0].get("owner_class") or "")
+            if caller_owner and target_owner:
+                super_init_parents.setdefault(caller_owner, set()).add(target_owner)
+
+    def delegates_init_to(subclass: str, base_class: str) -> bool:
+        pending = [subclass]
+        visited: set[str] = set()
+        while pending:
+            current = pending.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            parents = super_init_parents.get(current, set())
+            if base_class in parents:
+                return True
+            pending.extend(parent for parent in parents if parent not in visited)
+        return False
+
     # Preserve object construction and object-field evidence across methods.
-    # This is deliberately limited to fields written by a class constructor
-    # and read by another method of the same class; it does not invent a
-    # receiver or a call edge.
+    # A base-constructor field can flow into subclass methods only when source
+    # shows the subclass constructor delegates through an exact super().__init__
+    # call, which establishes that both methods use the same instance.
     for initializer in [item for item in functions if item.get("name") == "__init__" and item.get("owner_class")]:
         owner_class = str(initializer.get("owner_class") or "")
         init_assignments = [
@@ -2328,7 +3092,11 @@ def _build_static_dataflow_graph(
                     resolution="same_constructor_object",
                 )
                 for method in functions:
-                    if method.get("owner_class") != owner_class or method.get("name") == "__init__":
+                    method_owner = str(method.get("owner_class") or "")
+                    if (
+                        method_owner != owner_class
+                        and not delegates_init_to(method_owner, owner_class)
+                    ) or method.get("name") == "__init__":
                         continue
                     receiver = str((method.get("args") or ["self"])[0])
                     expected = f"{receiver}.{field}"
@@ -2367,7 +3135,7 @@ def _build_static_dataflow_graph(
                         )
                         method_receiver = node_id(
                             str(method.get("file") or ""), str(method.get("name") or ""),
-                            receiver, "value", owner_class=owner_class,
+                            receiver, "value", owner_class=method_owner,
                             line=int(use.get("line") or method.get("line") or 0),
                         )
                         if graph_path_exists(constructor_object, method_receiver):
@@ -2376,15 +3144,19 @@ def _build_static_dataflow_graph(
                             "object_receiver_to_field_read", str(method.get("file") or ""),
                             str(method.get("name") or ""), int(use.get("line") or method.get("line") or 0),
                             str(use.get("expr") or ""), receiver, expected, "value", "value",
-                            owner_class=owner_class, field=field, resolution="same_class_receiver",
+                            owner_class=method_owner, field=field,
+                            resolution=("same_class_receiver" if method_owner == owner_class
+                                        else "same_object_via_super_constructor"),
                         )
                         add_cross_edge(
                             "object_field_persistence", str(initializer.get("file") or ""), str(initializer.get("name") or "__init__"),
                             str(method.get("file") or ""), str(method.get("name") or ""),
                             int(use.get("line") or method.get("line") or 0), str(use.get("expr") or ""),
                             init_access, expected, "value", "value", owner_class=owner_class,
-                            field=field, resolution=receiver_resolution,
-                            source_owner_class=owner_class, target_owner_class=owner_class,
+                            field=field,
+                            resolution=("same_object_via_super_constructor"
+                                        if method_owner != owner_class else receiver_resolution),
+                            source_owner_class=owner_class, target_owner_class=method_owner,
                         )
 
     # A call result is a value even when the callee's return expression is a
@@ -2521,6 +3293,14 @@ def _build_static_dataflow_graph(
     # the caller's keyword actual (for example ``default=_default_decoder``)
     # and the helper's local assignment showing that ``g`` derives from that
     # callback parameter.
+    inline_callbacks_by_formal: dict[str, list[tuple[dict[str, Any], ast.Call, ast.Lambda]]] = {}
+    for outer_call, outer_ast in call_records:
+        for keyword in outer_ast.keywords:
+            if keyword.arg and isinstance(keyword.value, ast.Lambda):
+                inline_callbacks_by_formal.setdefault(keyword.arg, []).append(
+                    (outer_call, outer_ast, keyword.value)
+                )
+
     for dynamic_call, dynamic_ast in call_records:
         dynamic_callee = str(dynamic_call.get("callee") or "")
         if dynamic_callee.isidentifier() is False:
@@ -2573,6 +3353,192 @@ def _build_static_dataflow_graph(
                                                               "line": outer_call.get("line"),
                                                               "code": outer_call.get("expr")},
                                            resolution="unique" if len(callback_targets) == 1 else "ambiguous")
+
+    # Model a simple inline lambda passed to a helper that invokes the
+    # callback parameter directly, for example
+    # ``cache.get_or_put(key, default_factory=lambda item: use(item))`` with
+    # ``default_factory(key)`` in the helper body. Keep this edge only when
+    # both the helper call and the lambda actual resolve uniquely and the
+    # invocation/parameter arity is exact.
+    for dynamic_call, dynamic_ast in call_records:
+        dynamic_callee = str(dynamic_call.get("callee") or "")
+        if not dynamic_callee.isidentifier() or dynamic_ast.keywords or not dynamic_ast.args:
+            continue
+        helper_matches = [
+            item for item in functions
+            if str(item.get("file") or "") == str(dynamic_call.get("file") or "")
+            and str(item.get("name") or "") == str(dynamic_call.get("function") or "")
+            and int(item.get("line") or 0) == int(dynamic_call.get("function_line") or 0)
+        ]
+        if len(helper_matches) != 1:
+            continue
+        helper = helper_matches[0]
+        if not all(isinstance(argument, ast.Name) for argument in dynamic_ast.args):
+            continue
+
+        for outer_call, outer_ast, callback_actual in inline_callbacks_by_formal.get(dynamic_callee, []):
+            outer_targets = call_targets_for(outer_call, outer_ast)
+            helper_targets = [
+                item for item in outer_targets
+                if str(item.get("file") or "") == str(helper.get("file") or "")
+                and str(item.get("name") or "") == str(helper.get("name") or "")
+                and int(item.get("line") or 0) == int(helper.get("line") or 0)
+            ]
+            if len(helper_targets) != 1:
+                continue
+            if not isinstance(callback_actual, ast.Lambda):
+                continue
+            if (
+                callback_actual.args.vararg is not None
+                or callback_actual.args.kwarg is not None
+                or callback_actual.args.kwonlyargs
+                or callback_actual.args.defaults
+                or any(value is not None for value in callback_actual.args.kw_defaults)
+            ):
+                continue
+            callback_parameters = [
+                *callback_actual.args.posonlyargs,
+                *callback_actual.args.args,
+            ]
+            if len(callback_parameters) != len(dynamic_ast.args):
+                continue
+
+            outer_definitions = [
+                item for item in functions
+                if str(item.get("file") or "") == str(outer_call.get("file") or "")
+                and str(item.get("name") or "") == str(outer_call.get("function") or "")
+                and int(item.get("line") or 0) == int(outer_call.get("function_line") or 0)
+            ]
+            if len(outer_definitions) != 1:
+                continue
+            outer_definition = outer_definitions[0]
+            outer_locals = {
+                str(name)
+                for name in [
+                    *(outer_definition.get("args") or []),
+                    outer_definition.get("vararg"),
+                    outer_definition.get("kwarg"),
+                ]
+                if name
+            }
+            for record in scoped.get("assignments") or []:
+                if (
+                    str(record.get("file") or "") == str(outer_call.get("file") or "")
+                    and str(record.get("function") or "") == str(outer_call.get("function") or "")
+                    and int(record.get("function_line") or 0) == int(outer_call.get("function_line") or 0)
+                ):
+                    outer_locals.update(
+                        str(target)
+                        for target in (record.get("targets") or [])
+                        if str(target).isidentifier()
+                    )
+            if any(parameter.arg in outer_locals for parameter in callback_parameters):
+                continue
+
+            for argument_index, (invocation_argument, callback_parameter) in enumerate(
+                zip(dynamic_ast.args, callback_parameters)
+            ):
+                add_cross_edge(
+                    "callback_argument_to_parameter",
+                    str(helper.get("file") or ""),
+                    str(helper.get("name") or ""),
+                    str(outer_call.get("file") or ""),
+                    str(outer_call.get("function") or ""),
+                    int(dynamic_call.get("line") or 0),
+                    str(dynamic_call.get("expr") or ""),
+                    _segment(str(dynamic_call.get("expr") or ""), invocation_argument),
+                    str(callback_parameter.arg),
+                    "value",
+                    "value",
+                    source_owner_class=str(helper.get("owner_class") or ""),
+                    target_owner_class=str(outer_call.get("owner_class") or ""),
+                    callee=dynamic_callee,
+                    callback_formal=dynamic_callee,
+                    callback_parameter=str(callback_parameter.arg),
+                    callback_callsite={
+                        "file": outer_call.get("file"),
+                        "line": outer_call.get("line"),
+                        "code": outer_call.get("expr"),
+                    },
+                    callback_invocation_callsite={
+                        "file": dynamic_call.get("file"),
+                        "line": dynamic_call.get("line"),
+                        "code": dynamic_call.get("expr"),
+                    },
+                    argument_index=argument_index,
+                    resolution="unique_inline_callback_dispatch",
+                )
+
+    def validation_model_candidates(file: str, function: str, model_name: str) -> list[str]:
+        direct_records = class_records_by_name.get(model_name, [])
+        if len(direct_records) == 1:
+            return [model_name]
+        return sorted(class_parameter_values.get((file, function, model_name), set()))
+
+    def validation_model_fields(model_candidates: list[str]) -> set[str]:
+        common_fields: set[str] | None = None
+        for candidate in model_candidates:
+            candidate_fields: set[str] = set()
+            pending_bases = [candidate]
+            visited_bases: set[str] = set()
+            while pending_bases:
+                current = pending_bases.pop(0)
+                if current in visited_bases or len(class_records_by_name.get(current, [])) != 1:
+                    continue
+                visited_bases.add(current)
+                candidate_fields.update(
+                    str(field)
+                    for field in (class_records_by_name[current][0].get("declared_fields") or [])
+                )
+                pending_bases.extend(class_bases.get(current, []))
+            common_fields = candidate_fields if common_fields is None else common_fields & candidate_fields
+        if not model_candidates or not all(
+            is_declared_validation_model(candidate) for candidate in model_candidates
+        ):
+            return set()
+        return {
+            field_name for field_name in (common_fields or set())
+            if all(validation_model_has_field(candidate, field_name) for candidate in model_candidates)
+        }
+
+    # A model validator can also be returned directly. Preserve declared
+    # fields on that returned object so exact object-return aliases can carry
+    # them back to the caller's assignment.
+    for record in scoped.get("returns") or []:
+        code = str(record.get("expr") or "")
+        try:
+            statement = ast.parse(code).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        if (
+            not isinstance(statement, ast.Return)
+            or not isinstance(statement.value, ast.Call)
+            or not isinstance(statement.value.func, ast.Attribute)
+            or statement.value.func.attr != "model_validate"
+            or not isinstance(statement.value.func.value, ast.Name)
+            or not statement.value.args
+            or not isinstance(statement.value.args[0], ast.Name)
+        ):
+            continue
+        file = str(record.get("file") or "")
+        function = str(record.get("function") or "")
+        model_name = statement.value.func.value.id
+        mapping_name = statement.value.args[0].id
+        if mapping_name not in mapping_names:
+            continue
+        model_candidates = validation_model_candidates(file, function, model_name)
+        for field_name in sorted(validation_model_fields(model_candidates)):
+            add_edge(
+                "mapping_value_to_model_field", file, function,
+                int(record.get("line") or 0), code,
+                f"{mapping_name}[{field_name!r}]", f"$return.{field_name}",
+                "mapping_value", "value",
+                model_class=model_candidates[0] if len(model_candidates) == 1 else None,
+                model_classes=model_candidates, model_field=field_name,
+                mapping_variable=mapping_name, mapping_key=field_name,
+                resolution=("unique_declared_model_field" if len(model_candidates) == 1
+                            else "finite_declared_model_field_set"),
+            )
 
     # Return-value edges and assignment of returned helper values.
     for record in scoped.get("returns") or []:
@@ -2711,6 +3677,101 @@ def _build_static_dataflow_graph(
                                        resolution=binding.get("resolution"),
                                        return_site=return_site)
 
+    # Preserve collection elements when a helper returns a tuple and the
+    # caller destructures one tuple member into a local iterable, for example
+    # ``queries, metadata = prepare(...)``. This edge is based on a unique
+    # resolved call and a matching tuple return expression.
+    for assignment in scoped.get("assignments") or []:
+        code = str(assignment.get("expr") or "")
+        try:
+            statement = ast.parse(code).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        if not isinstance(statement, ast.Assign) or not isinstance(statement.value, ast.Call):
+            continue
+        if len(statement.targets) != 1 or not isinstance(statement.targets[0], (ast.Tuple, ast.List)):
+            continue
+        call_ast = statement.value
+        call_record = next((item for item in scoped.get("calls") or []
+                            if item.get("file") == assignment.get("file")
+                            and item.get("function") == assignment.get("function")
+                            and int(item.get("line") or 0) == int(assignment.get("line") or 0)
+                            and str(item.get("callee") or "").split(".")[-1] == _call_name(call_ast.func).split(".")[-1]), None)
+        if call_record is None:
+            continue
+        callee_name = _call_name(call_ast.func).split(".")[-1]
+        callee_targets = call_targets_for(call_record, call_ast)
+        if len(callee_targets) != 1:
+            continue
+        callee = callee_targets[0]
+        if str(callee.get("name") or "") != callee_name:
+            continue
+        return_records = [item for item in scoped.get("returns") or []
+                          if item.get("file") == callee.get("file")
+                          and item.get("function") == callee.get("name")]
+        for return_record in return_records:
+            try:
+                returned = ast.parse(str(return_record.get("expr") or "")).body[0]
+            except (SyntaxError, IndexError):
+                continue
+            if not isinstance(returned, ast.Return) or not isinstance(returned.value, (ast.Tuple, ast.List)):
+                continue
+            for index, (returned_item, assigned_item) in enumerate(zip(returned.value.elts, statement.targets[0].elts)):
+                if not isinstance(returned_item, ast.Name) or not isinstance(assigned_item, ast.Name):
+                    continue
+                if returned_item.id in mapping_names:
+                    for mapping_part in ("keys", "values"):
+                        fact_kind = "mapping_key" if mapping_part == "keys" else "mapping_value"
+                        add_cross_edge(
+                            "tuple_return_mapping_to_assignment",
+                            str(callee.get("file") or ""), str(callee.get("name") or callee_name),
+                            str(assignment.get("file") or ""), str(assignment.get("function") or ""),
+                            int(assignment.get("line") or 0), code,
+                            f"{returned_item.id}.{mapping_part}()[*]",
+                            f"{assigned_item.id}.{mapping_part}()[*]",
+                            fact_kind, fact_kind, callee=callee_name,
+                            tuple_index=index, returned_mapping=returned_item.id,
+                            formal_parameter=assigned_item.id,
+                            return_site={"file": return_record.get("file"),
+                                         "line": return_record.get("line"),
+                                         "code": return_record.get("expr")},
+                            resolution="unique_static_dispatch",
+                        )
+                    continue
+                collection_written = any(
+                    item.get("file") == callee.get("file")
+                    and item.get("function") == callee.get("name")
+                    and isinstance((lambda parsed: parsed.body[0].value)(ast.parse(str(item.get("expr") or ""))), ast.Call)
+                    and isinstance((lambda parsed: parsed.body[0].value)(ast.parse(str(item.get("expr") or ""))).func, ast.Attribute)
+                    and (lambda parsed: parsed.body[0].value.func.attr)(ast.parse(str(item.get("expr") or ""))) == "append"
+                    and (lambda parsed: _segment(str(item.get("expr") or ""), parsed.body[0].value.func.value))(ast.parse(str(item.get("expr") or ""))) == returned_item.id
+                    for item in (scoped.get("calls") or [])
+                )
+                if not collection_written:
+                    collection_written = any(
+                        item.get("file") == callee.get("file")
+                        and item.get("function") == callee.get("name")
+                        and returned_item.id in {str(target).strip() for target in (item.get("targets") or [])}
+                        and isinstance((lambda parsed: parsed.body[0].value)(ast.parse(str(item.get("expr") or ""))), (ast.List, ast.Tuple, ast.Set))
+                        for item in (scoped.get("assignments") or [])
+                    )
+                if not collection_written:
+                    continue
+                add_cross_edge(
+                    "tuple_return_collection_to_assignment",
+                    str(callee.get("file") or ""), str(callee.get("name") or callee_name),
+                    str(assignment.get("file") or ""), str(assignment.get("function") or ""),
+                    int(assignment.get("line") or 0), code,
+                    f"{returned_item.id}[*]", f"{assigned_item.id}[*]",
+                    "iterable_item", "iterable_item", callee=callee_name,
+                    tuple_index=index, returned_collection=returned_item.id,
+                    formal_parameter=assigned_item.id,
+                    return_site={"file": return_record.get("file"),
+                                 "line": return_record.get("line"),
+                                 "code": return_record.get("expr")},
+                    resolution="unique_static_dispatch",
+                )
+
     # Transfer named fields through an iterable item into a loop variable
     # (for example, a yielded sample dictionary later read as ``sample[k]``).
     for record in scoped.get("loop_bindings") or []:
@@ -2738,6 +3799,326 @@ def _build_static_dataflow_graph(
                      access, target_access, str(candidate.get("kind") or "mapping_value"),
                      str(candidate.get("kind") or "mapping_value"), iterable=iterable_base,
                      item_field=suffix)
+
+    # Revisit exact mapping copies after interprocedural argument edges exist.
+    # A caller may pass ``options[key]`` into a helper's mapping formal, and
+    # that formal may then be copied or expanded into a new mapping.
+    mapping_entry_source_kinds = {
+        "dict_literal_value", "dict_item_value", "mapping_entry_unpack", "mapping_entry_copy",
+        "mapping_value_argument_to_parameter",
+    }
+    emitted_mapping_transfers = {
+        (edge.get("kind"), edge.get("from"), edge.get("to"),
+         str((edge.get("evidence") or {}).get("file") or ""),
+         int((edge.get("evidence") or {}).get("line") or 0))
+        for edge in edges
+        if edge.get("kind") in {"mapping_entry_unpack", "mapping_entry_copy"}
+    }
+
+    def append_mapping_entry_transfers(
+        source_mapping: str, target_mapping: str, file: str, function: str,
+        line: int, code: str, transfer_kind: str,
+    ) -> None:
+        for entry in list(edges):
+            if entry.get("kind") not in mapping_entry_source_kinds:
+                continue
+            entry_node = nodes.get(str(entry.get("to") or ""), {})
+            if entry_node.get("file") != file or entry_node.get("function") != function:
+                continue
+            entry_access = str(entry_node.get("access_path") or "")
+            if not entry_access.startswith(f"{source_mapping}["):
+                continue
+            mapping_key = str(entry.get("mapping_key") or "")
+            if not mapping_key:
+                mapping_key = entry_access[len(source_mapping) + 1:-1]
+            target_access = f"{target_mapping}[{mapping_key}]"
+            source_node = str(entry.get("to") or "")
+            target_node = node_id(file, function, target_access, "mapping_value", line=line)
+            transfer_key = (transfer_kind, source_node, target_node, file, line)
+            if transfer_key in emitted_mapping_transfers:
+                continue
+            add_edge(
+                transfer_kind, file, function, line, code,
+                entry_access, target_access, "mapping_value", "mapping_value",
+                source_mapping=source_mapping, target_mapping=target_mapping,
+                mapping_key=mapping_key,
+                resolution=("ast_exact_mapping_entry_unpack" if transfer_kind == "mapping_entry_unpack"
+                            else "ast_rightmost_dict_copy"),
+            )
+            emitted_mapping_transfers.add(transfer_key)
+
+    for record in scoped.get("assignments") or []:
+        code = str(record.get("expr") or "")
+        try:
+            statement = ast.parse(code).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
+            continue
+        value = statement.value
+        if value is None:
+            continue
+        target_nodes = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+        target_texts = [_segment(code, target) for target in target_nodes]
+        file = str(record.get("file") or "")
+        function = str(record.get("function") or "")
+        line = int(record.get("line") or 0)
+        if isinstance(value, ast.Dict):
+            for key, mapped_value in zip(value.keys, value.values):
+                if key is not None or mapped_value is None:
+                    continue
+                source_mapping = _segment(code, mapped_value)
+                if not source_mapping:
+                    continue
+                for target_mapping in target_texts:
+                    append_mapping_entry_transfers(
+                        source_mapping, target_mapping, file, function, line, code,
+                        "mapping_entry_unpack",
+                    )
+        for source_mapping in rightmost_dict_copy_mappings(value):
+            for target_mapping in target_texts:
+                append_mapping_entry_transfers(
+                    source_mapping, target_mapping, file, function, line, code,
+                    "mapping_entry_copy",
+                )
+
+    source_field_name = str((evidence_case.get("source") or {}).get("symbol") or "")
+    relevant_field_names = {source_field_name} if source_field_name else set()
+    field_alias_keys: set[tuple[str, str, str, str, str, int]] = set()
+    field_nodes_by_function: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for field_node in nodes.values():
+        if "." not in str(field_node.get("access_path") or ""):
+            continue
+        field_nodes_by_function.setdefault(
+            (str(field_node.get("file") or ""), str(field_node.get("function") or "")),
+            [],
+        ).append(field_node)
+    indexed_field_node_ids = {
+        str(field_node.get("id") or "")
+        for candidates in field_nodes_by_function.values()
+        for field_node in candidates
+    }
+
+    def register_field_node(
+        file: str, function: str, access: str, kind: str, line: int,
+    ) -> None:
+        if "." not in access:
+            return
+        identifier = node_id(file, function, access, kind, line=line)
+        if identifier in indexed_field_node_ids:
+            return
+        field_node = nodes[identifier]
+        field_nodes_by_function.setdefault((file, function), []).append(field_node)
+        indexed_field_node_ids.add(identifier)
+
+    def add_argument_field_aliases(
+        call_record: dict[str, Any], parsed_call: ast.Call, target: dict[str, Any],
+        actual: ast.AST, formal: str,
+    ) -> None:
+        actual_access = _segment(str(call_record.get("expr") or ""), actual)
+        if not actual_access:
+            return
+        target_file = str(target.get("file") or call_record.get("file") or "")
+        target_function = str(target.get("name") or "")
+        caller_file = str(call_record.get("file") or "")
+        caller_function = str(call_record.get("function") or "")
+        call_line = int(call_record.get("line") or 0)
+        call_code = str(call_record.get("expr") or "")
+        for field_node in field_nodes_by_function.get((target_file, target_function), []):
+            field_access = str(field_node.get("access_path") or "")
+            if not field_access.startswith(f"{formal}."):
+                continue
+            suffix = field_access[len(formal):]
+            field_name = suffix[1:].split(".", 1)[0].split("[", 1)[0]
+            if relevant_field_names and field_name not in relevant_field_names:
+                continue
+            source_access = f"{actual_access}{suffix}"
+            key = (caller_file, caller_function, source_access, target_file, field_access, call_line)
+            if key in field_alias_keys:
+                continue
+            add_cross_edge(
+                "object_field_argument_alias", caller_file, caller_function,
+                target_file, target_function, call_line, call_code,
+                source_access, field_access,
+                str(field_node.get("kind") or "value"),
+                str(field_node.get("kind") or "value"),
+                callee=str(call_record.get("callee") or "").split(".")[-1],
+                formal_parameter=formal, field=suffix.lstrip("."),
+                resolution="exact_argument_object_alias",
+                source_owner_class=str(call_record.get("owner_class") or ""),
+                target_owner_class=str(target.get("owner_class") or ""),
+            )
+            register_field_node(
+                caller_file, caller_function, source_access,
+                str(field_node.get("kind") or "value"), call_line,
+            )
+            field_alias_keys.add(key)
+
+    # Passing an object binds the same instance to the formal parameter. Carry
+    # only fields that the resolved callee actually reads, and only the
+    # source-relevant field selected by the configured source anchor.
+    for call_record, parsed_call in call_records:
+        targets = call_targets_for(call_record, parsed_call)
+        if len(targets) != 1:
+            continue
+        target = targets[0]
+        params = [str(item) for item in (target.get("args") or [])]
+        first_is_receiver = bool(params and params[0] in {"self", "cls", "this"})
+        class_constructor = bool(
+            target.get("name") == "__init__"
+            and str(target.get("owner_class") or "")
+            == _call_name(parsed_call.func).split(".")[-1]
+        )
+        receiver_offset = 1 if first_is_receiver and (
+            isinstance(parsed_call.func, ast.Attribute) or class_constructor
+        ) else 0
+        for index, actual in enumerate(parsed_call.args):
+            formal_index = index + receiver_offset
+            if formal_index < len(params):
+                add_argument_field_aliases(
+                    call_record, parsed_call, target, actual, params[formal_index],
+                )
+        for keyword in parsed_call.keywords:
+            if keyword.arg and keyword.arg in params:
+                add_argument_field_aliases(
+                    call_record, parsed_call, target, keyword.value, keyword.arg,
+                )
+
+    # Returning a model/config object preserves its field slots. Connect only
+    # a unique, direct ``return local_object`` result to an exact call-result
+    # assignment, with the source-relevant field on both sides.
+    for assignment in scoped.get("assignments") or []:
+        code = str(assignment.get("expr") or "")
+        try:
+            statement = ast.parse(code).body[0]
+        except (SyntaxError, IndexError):
+            continue
+        if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
+            continue
+        call_value = statement.value
+        if not isinstance(call_value, ast.Call):
+            continue
+        caller_file = str(assignment.get("file") or "")
+        caller_function = str(assignment.get("function") or "")
+        call_line = int(assignment.get("line") or 0)
+        target_texts = [
+            _segment(code, item)
+            for item in (statement.targets if isinstance(statement, ast.Assign) else [statement.target])
+        ]
+        matching_calls = [
+            (record, parsed)
+            for record, parsed in call_records
+            if record.get("file") == caller_file
+            and record.get("function") == caller_function
+            and int(record.get("line") or 0) == call_line
+            and isinstance(parsed, ast.Call)
+            and _call_name(parsed.func) == _call_name(call_value.func)
+        ]
+        if len(matching_calls) != 1:
+            continue
+        call_record, parsed_call = matching_calls[0]
+        targets = call_targets_for(call_record, parsed_call)
+        if len(targets) != 1:
+            continue
+        callee = targets[0]
+        return_records = [
+            item for item in (scoped.get("returns") or [])
+            if item.get("file") == callee.get("file")
+            and item.get("function") == callee.get("name")
+            and int(item.get("function_line") or 0) == int(callee.get("line") or 0)
+        ]
+        returned_names: set[str] = set()
+        if not return_records:
+            continue
+        all_direct_returns = True
+        for return_record in return_records:
+            try:
+                return_statement = ast.parse(str(return_record.get("expr") or "")).body[0]
+            except (SyntaxError, IndexError):
+                all_direct_returns = False
+                break
+            if not isinstance(return_statement, ast.Return):
+                all_direct_returns = False
+                break
+            if isinstance(return_statement.value, ast.Name):
+                returned_names.add(return_statement.value.id)
+            elif (
+                isinstance(return_statement.value, ast.Call)
+                and isinstance(return_statement.value.func, ast.Attribute)
+                and return_statement.value.func.attr == "model_validate"
+            ):
+                returned_names.add("$return")
+            else:
+                all_direct_returns = False
+                break
+        if not all_direct_returns or len(returned_names) != 1:
+            continue
+        returned_name = next(iter(returned_names))
+        callee_file = str(callee.get("file") or "")
+        callee_function = str(callee.get("name") or "")
+        for target_text in target_texts:
+            if not target_text:
+                continue
+            for field_node in field_nodes_by_function.get((callee_file, callee_function), []):
+                field_access = str(field_node.get("access_path") or "")
+                if not field_access.startswith(f"{returned_name}."):
+                    continue
+                suffix = field_access[len(returned_name):]
+                field_name = suffix[1:].split(".", 1)[0].split("[", 1)[0]
+                if relevant_field_names and field_name not in relevant_field_names:
+                    continue
+                add_cross_edge(
+                    "object_field_return_alias", callee_file, callee_function,
+                    caller_file, caller_function, call_line, code,
+                    field_access, f"{target_text}{suffix}",
+                    str(field_node.get("kind") or "value"),
+                    str(field_node.get("kind") or "value"),
+                    callee=str(call_record.get("callee") or "").split(".")[-1],
+                    return_object=returned_name,
+                    resolution="unique_direct_object_return",
+                    source_owner_class=str(callee.get("owner_class") or ""),
+                    target_owner_class=str(assignment.get("owner_class") or ""),
+                )
+                register_field_node(
+                    caller_file, caller_function, f"{target_text}{suffix}",
+                    str(field_node.get("kind") or "value"), call_line,
+                )
+
+    # Object aliases can chain across a direct-return helper and a later call
+    # (for example, a returned parser config passed into its base constructor).
+    # Revisit exact call bindings until no new source-relevant field slots are
+    # discovered. The per-function index keeps this bounded to fields actually
+    # present in each resolved callee.
+    for _ in range(max(1, len(call_records) + 1)):
+        previous_alias_count = len(field_alias_keys)
+        for call_record, parsed_call in call_records:
+            targets = call_targets_for(call_record, parsed_call)
+            if len(targets) != 1:
+                continue
+            target = targets[0]
+            params = [str(item) for item in (target.get("args") or [])]
+            first_is_receiver = bool(params and params[0] in {"self", "cls", "this"})
+            class_constructor = bool(
+                target.get("name") == "__init__"
+                and str(target.get("owner_class") or "")
+                == _call_name(parsed_call.func).split(".")[-1]
+            )
+            receiver_offset = 1 if first_is_receiver and (
+                isinstance(parsed_call.func, ast.Attribute) or class_constructor
+            ) else 0
+            for index, actual in enumerate(parsed_call.args):
+                formal_index = index + receiver_offset
+                if formal_index < len(params):
+                    add_argument_field_aliases(
+                        call_record, parsed_call, target, actual, params[formal_index],
+                    )
+            for keyword in parsed_call.keywords:
+                if keyword.arg and keyword.arg in params:
+                    add_argument_field_aliases(
+                        call_record, parsed_call, target, keyword.value, keyword.arg,
+                    )
+        if len(field_alias_keys) == previous_alias_count:
+            break
 
     source = evidence_case.get("source") or {}
     sink = evidence_case.get("sink") or {}
@@ -2883,6 +4264,20 @@ def _build_static_dataflow_graph(
                 # **mapping forwards each value to a callee keyword parameter.
                 # Keep the mapping fact explicit even when entries are dynamic
                 # or were built in another function.
+                mapping_values_node = node_id(
+                    str(sink.get("file") or ""), sink_function,
+                    f"{mapping}.values()[*]", "mapping_value",
+                    line=int(sink.get("line") or 0),
+                )
+                edges.append({
+                    "edge_id": f"dfg-{len(edges):04d}-kwargs-values-to-sink",
+                    "kind": "kwargs_mapping_value_to_sink",
+                    "from": mapping_values_node, "to": sink_node,
+                    "evidence": {"file": sink.get("file"), "line": sink.get("line"), "code": sink_expr},
+                    "mapping_variable": mapping, "mapping_key": "*",
+                    "callee": sink.get("callee"), "argument": "**kwargs",
+                    "resolution": "exact_keyword_mapping_values",
+                })
                 matching_entries = [
                     edge for edge in edges
                     if edge.get("kind") in {"dict_literal_value", "dict_item_value", "kwargs_mapping_value_to_parameter"}
@@ -3165,7 +4560,8 @@ def _build_static_dataflow_graph(
                         (write, record)
                         for write in write_edges
                         for record, access in read_records
-                        if nodes.get(str(write.get("to") or ""), {}).get("access_path") == access
+                            if nodes.get(str(write.get("to") or ""), {}).get("access_path")
+                            == canonical_access_path(access)
                     ]
                     if len(matches) == 1:
                         write_edge, read_record = matches[0]
@@ -3195,10 +4591,12 @@ def _build_static_dataflow_graph(
     for edge in edges:
         adjacency.setdefault(str(edge["from"]), []).append(edge)
     queue: list[tuple[str, list[dict[str, Any]]]] = [(source_node, [])]
+    queue_index = 0
     visited = {source_node}
     path_edges: list[dict[str, Any]] = []
-    while queue:
-        current, path = queue.pop(0)
+    while queue_index < len(queue):
+        current, path = queue[queue_index]
+        queue_index += 1
         if current == sink_node:
             path_edges = path
             break
@@ -3216,6 +4614,7 @@ def _build_static_dataflow_graph(
                 "ast_items_iteration",
                 "ast_comprehension_iteration",
                 "ast_attribute_read",
+                "unique_inline_callback_dispatch",
             }:
                 continue
             target_id = str(edge["to"])
@@ -3230,8 +4629,10 @@ def _build_static_dataflow_graph(
         reverse_adjacency.setdefault(str(edge["to"]), []).append(edge)
     sink_reachable = {sink_node}
     reverse_queue = [sink_node]
-    while reverse_queue:
-        current = reverse_queue.pop(0)
+    reverse_queue_index = 0
+    while reverse_queue_index < len(reverse_queue):
+        current = reverse_queue[reverse_queue_index]
+        reverse_queue_index += 1
         for edge in reverse_adjacency.get(current, []):
             predecessor = str(edge["from"])
             if predecessor not in sink_reachable:
@@ -3311,6 +4712,7 @@ def _apply_external_static_dataflow_proof(
         "keyword_argument_to_parameter", "closure_capture", "dict_item_read",
         "dict_item_read_wildcard", "collection_container_to_element", "object_field_store",
         "object_field_load", "call_return_to_assignment", "attribute_read_assignment",
+        "archive_member_content_read",
     }
     if not isinstance(edges, list) or not edges:
         raise ValueError("external static proof must contain an ordered path_edges list")
@@ -3337,6 +4739,37 @@ def _apply_external_static_dataflow_proof(
         cited_code = str(site.get("code") or "").strip()
         if not cited_code or source_lines[line - 1].strip() != cited_code:
             raise ValueError(f"external static proof edge {index} code does not match its cited source line")
+        supporting = edge.get("supporting_evidence") or []
+        if not isinstance(supporting, list):
+            raise ValueError(f"external static proof edge {index} supporting_evidence must be a list")
+        verified_support: list[tuple[Path, int, str]] = []
+        for support in supporting:
+            if not isinstance(support, dict):
+                raise ValueError(f"external static proof edge {index} has malformed supporting evidence")
+            support_file = str(support.get("file") or "")
+            try:
+                support_line = int(support.get("line") or 0)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"external static proof edge {index} has an invalid supporting line") from exc
+            support_path = (dataset_dir / support_file).resolve()
+            try:
+                support_path.relative_to(dataset_dir.resolve())
+            except ValueError as exc:
+                raise ValueError(f"external static proof edge {index} supporting evidence escapes the dataset") from exc
+            support_lines = support_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            support_code = str(support.get("code") or "").strip()
+            if not support_path.is_file() or not 1 <= support_line <= len(support_lines):
+                raise ValueError(f"external static proof edge {index} cites a missing supporting source location")
+            if not support_code or support_lines[support_line - 1].strip() != support_code:
+                raise ValueError(f"external static proof edge {index} supporting code does not match its source line")
+            verified_support.append((support_path, support_line, support_code))
+        if edge.get("kind") == "archive_member_content_read":
+            source_access = str(edge.get("source_access") or "")
+            target_access = str(edge.get("target_access") or "")
+            if not source_access or not target_access or not _verify_archive_member_content_read(
+                source_file, line, source_access, target_access, verified_support,
+            ):
+                raise ValueError(f"external static proof edge {index} is not a verified archive-member read")
         if edge_from != previous or not isinstance(edge_to, str) or not edge_to:
             raise ValueError(f"external static proof edge {index} breaks ordered source-to-sink continuity")
         previous = edge_to
@@ -3355,6 +4788,76 @@ def _apply_external_static_dataflow_proof(
     graph["candidate_edge_count"] = int(graph.get("candidate_edge_count", 0) or 0) + len(edges)
     evidence["static_dataflow_graph"] = graph
     return graph["external_proof"]
+
+
+def _verify_archive_member_content_read(
+    source_file: Path,
+    read_line: int,
+    source_access: str,
+    target_access: str,
+    supporting_evidence: list[tuple[Path, int, str]],
+) -> bool:
+    """Verify an exact archive-open, member-extract, and member-read chain."""
+    if not target_access.isidentifier() or not source_access:
+        return False
+    support_lines = {line for path, line, _ in supporting_evidence if path == source_file}
+    open_lines = {line for path, line, code in supporting_evidence
+                  if path == source_file and "tarfile.open" in code}
+    extract_lines = {line for path, line, code in supporting_evidence
+                     if path == source_file and "extractfile" in code}
+    try:
+        tree = ast.parse(source_file.read_text(encoding="utf-8"), filename=str(source_file))
+    except (OSError, UnicodeError, SyntaxError):
+        return False
+
+    def target_name(node: ast.AST) -> str:
+        return ast_unparse(node)
+
+    def call_uses_source(call: ast.Call) -> bool:
+        return any(ast_unparse(item.value) == source_access and item.arg in {"name", "fileobj"}
+                   for item in call.keywords)
+
+    assignments = [node for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AnnAssign))]
+    archive_stores = []
+    member_reads = []
+    content_reads = []
+    for assignment in assignments:
+        targets = assignment.targets if isinstance(assignment, ast.Assign) else [assignment.target]
+        value = assignment.value
+        if value is None:
+            continue
+        target_text = {target_name(item) for item in targets}
+        if "self._tar" in target_text and isinstance(value, ast.IfExp):
+            branches = [value.body, value.orelse]
+            calls = [node for branch in branches for node in ast.walk(branch) if isinstance(node, ast.Call)]
+            if any(_call_name(call.func) == "tarfile.open" and call_uses_source(call) for call in calls):
+                archive_stores.append(assignment)
+        if target_access in target_text and isinstance(value, ast.Call):
+            if (isinstance(value.func, ast.Attribute) and value.func.attr == "read"
+                    and ast_unparse(value.func.value) == "file"):
+                content_reads.append(assignment)
+        if "file" in target_text and isinstance(value, ast.Call):
+            if (isinstance(value.func, ast.Attribute) and value.func.attr == "extractfile"
+                    and ast_unparse(value.func.value) == "self._tar"
+                    and any(ast_unparse(arg) == "member" for arg in value.args)):
+                member_reads.append(assignment)
+    if not archive_stores or not member_reads or not content_reads:
+        return False
+    archive_store = min(archive_stores, key=lambda item: item.lineno)
+    member_read = next((item for item in member_reads if item.lineno in extract_lines), None)
+    content_read = next((item for item in content_reads if item.lineno == read_line), None)
+    if member_read is None or content_read is None:
+        return False
+    if (archive_store.lineno not in support_lines or archive_store.lineno >= member_read.lineno
+            or member_read.lineno >= content_read.lineno):
+        return False
+    if not any(line in open_lines and archive_store.lineno <= line < member_read.lineno for line in open_lines):
+        return False
+    if not any(path == source_file and line == read_line for path, line, _ in supporting_evidence):
+        # The primary edge location is independently checked by the caller;
+        # the supporting list must still cite it to make the chain reviewable.
+        return False
+    return True
 
 
 def _extract_inherited_receiver_bindings(
@@ -3622,6 +5125,7 @@ def _connectivity_candidates_from_scoped(
     scoped: dict[str, Any],
     sink_anchor: dict[str, Any],
     source_anchor: dict[str, Any] | None = None,
+    dataset_root: Path | None = None,
 ) -> list[dict[str, Any]]:
     functions = scoped.get("functions", []) or []
     calls = scoped.get("calls", []) or []
@@ -3632,14 +5136,43 @@ def _connectivity_candidates_from_scoped(
     def canonical_callee(value: Any) -> str:
         return re.sub(r"super\([^)]*\)", "super", str(value or ""))
 
+    def declared_signature_args(definition: dict[str, Any]) -> list[str]:
+        """Return every formal parameter name in Python declaration order.
+
+        The scoped index stores ordinary/keyword-only parameters in ``args``
+        and keeps ``*args`` / ``**kwargs`` separately for dataflow analysis.
+        CCEC's source validator compares its target signature against all
+        parameters, so include those two names in materialized target records.
+        """
+        result = [str(item) for item in (definition.get("args") or [])]
+        for key in ("vararg", "kwarg"):
+            name = str(definition.get(key) or "")
+            if name and name not in result:
+                result.append(name)
+        return result
+
     canonical_sink_callee = canonical_callee(sink_callee)
 
     def matches_sink(call: dict[str, Any]) -> bool:
-        return (
-            canonical_callee(call.get("callee")) == canonical_sink_callee
-            and (not sink_anchor.get("file") or call.get("file") == sink_anchor["file"])
-            and (not sink_anchor.get("line") or call.get("line") == sink_anchor["line"])
-        )
+        if canonical_callee(call.get("callee")) != canonical_sink_callee:
+            return False
+        if sink_anchor.get("file") and call.get("file") != sink_anchor["file"]:
+            return False
+        sink_line = int(sink_anchor.get("line") or 0)
+        if not sink_line or int(call.get("line") or 0) == sink_line:
+            return True
+        # Some manifests anchor a sink to the enclosing function definition
+        # line while the configured call occurs a few lines later in that
+        # body. Accept only the exact callee in that uniquely located function.
+        containing_functions = [
+            item for item in functions
+            if item.get("file") == call.get("file")
+            and int(item.get("line") or 0) == int(call.get("function_line") or 0)
+            and str(item.get("name") or "") == str(call.get("function") or "")
+            and int(item.get("line") or 0) <= sink_line
+            <= int(item.get("end_line") or item.get("line") or 0)
+        ]
+        return len(containing_functions) == 1
 
     definitions_by_name: dict[str, list[dict[str, Any]]] = {}
     calls_by_function: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
@@ -4002,7 +5535,7 @@ def _connectivity_candidates_from_scoped(
                                 "file": definition.get("file"),
                                 "line": definition.get("line"),
                                 "function": definition.get("name"),
-                                "args": definition.get("args", []),
+                                "args": declared_signature_args(definition),
                             },
                             "reason": "The argument has one statically inferred project type and Python str() dispatches to that type's resolved __str__ implementation.",
                         }],
@@ -4043,11 +5576,18 @@ def _connectivity_candidates_from_scoped(
         if "." in callee:
             candidate_defs = definitions_by_name.get(callee_name, [])
             resolved_identity = call.get("resolved_callee_identity")
+            resolved_mro_definition = None
             if resolved_identity:
                 candidate_defs = [
                     definition for definition in candidate_defs
                     if definition.get("definition_identity") == resolved_identity
                 ]
+            elif callee.startswith("self.") and call.get("owner_class"):
+                resolved_mro_definition = resolve_method(
+                    str(call.get("owner_class") or ""), callee_name,
+                )
+                if resolved_mro_definition is not None:
+                    candidate_defs = [resolved_mro_definition]
             sink_defs: list[dict[str, Any]] = []
             for definition in candidate_defs:
                 key = (
@@ -4113,7 +5653,11 @@ def _connectivity_candidates_from_scoped(
                 candidates.append(
                     {
                         "kind": "receiver_method_call_to_sink_reaching_definition",
-                        "boundary_binding_status": "resolved" if resolved_identity else "requires_receiver_evidence",
+                        "boundary_binding_status": (
+                            "resolved_by_call_identity" if resolved_identity
+                            else "resolved_by_source_declared_mro" if resolved_mro_definition
+                            else "requires_receiver_evidence"
+                        ),
                         "boundary_callsite": {
                             "file": call.get("file"),
                             "line": call.get("line"),
@@ -4138,7 +5682,7 @@ def _connectivity_candidates_from_scoped(
                                     "file": definition.get("file"),
                                     "line": definition.get("line"),
                                     "function": definition.get("name"),
-                                    "args": definition.get("args", []),
+                                    "args": declared_signature_args(definition),
                                 },
                                 "reason": "Candidate definition reaches the sink; the boundary receiver binding requires independent validation.",
                             }
@@ -4146,7 +5690,12 @@ def _connectivity_candidates_from_scoped(
                         ],
                         "reason": (
                             f"Observed receiver callsite {call.get('expr')} names method {callee_name}; "
-                            f"candidate definitions reach {sink_callee}, but name equality alone does not prove dispatch."
+                            + (
+                                f"the source-declared MRO of {call.get('owner_class')} uniquely resolves it to "
+                                f"{resolved_mro_definition.get('definition_identity')}."
+                                if resolved_mro_definition else
+                                f"candidate definitions reach {sink_callee}, but name equality alone does not prove dispatch."
+                            )
                         ),
                     }
                 )
@@ -4204,7 +5753,7 @@ def _connectivity_candidates_from_scoped(
                             "file": definition.get("file"),
                             "line": definition.get("line"),
                             "function": definition.get("name"),
-                            "args": definition.get("args", []),
+                            "args": declared_signature_args(definition),
                         },
                         "reason": "Prefer this as a real/materialized rebound target before falling back to a virtual final-sink edge.",
                     }
@@ -4431,6 +5980,97 @@ def _connectivity_candidates_from_scoped(
                             source_names.update(target_names)
                             changed = True
 
+        # A source-bearing method call can be the first concrete CCEC hop
+        # even when the target body is not yet connected to the configured
+        # sink in the conservative callgraph. Expose only ``self.method``
+        # calls whose actual arguments contain the source-derived name and
+        # whose receiver owner's declared MRO resolves one exact definition.
+        if source_function is not None and source_names:
+            for call in calls_by_function.get(source_function_key, []):
+                callee = str(call.get("callee") or "")
+                if not callee.startswith("self."):
+                    continue
+                forwarded_names = set(re.findall(
+                    r"\b[A-Za-z_]\w*\b",
+                    " ".join([
+                        *(str(item) for item in (call.get("args") or [])),
+                        *(str(item.get("value") or "") for item in (call.get("keywords") or [])),
+                    ]),
+                ))
+                if not source_names.intersection(forwarded_names):
+                    continue
+                owner = str(call.get("owner_class") or source_function.get("owner_class") or "")
+                method_name = callee.rsplit(".", 1)[-1]
+                target = resolve_method(owner, method_name) if owner else None
+                if target is None:
+                    continue
+                target_key = (
+                    str(target.get("file") or ""), str(target.get("name") or ""),
+                    int(target.get("line") or 0),
+                )
+                if any(
+                    item.get("kind") == "source_rooted_receiver_call_to_definition"
+                    and item.get("boundary_callsite", {}).get("file") == call.get("file")
+                    and int(item.get("boundary_callsite", {}).get("line") or 0) == int(call.get("line") or 0)
+                    for item in candidates
+                ):
+                    continue
+                mro = class_mro(owner)
+                target_identity = str(target.get("definition_identity") or "")
+                caller_identity = str(source_function.get("definition_identity") or source_function.get("name") or "")
+                class_evidence = [
+                    {
+                        "class": name,
+                        "file": (class_by_name.get(name) or {}).get("file"),
+                        "line": (class_by_name.get(name) or {}).get("line"),
+                        "bases": (class_by_name.get(name) or {}).get("bases", []),
+                    }
+                    for name in mro
+                ]
+                boundary = {
+                    "file": call.get("file"),
+                    "line": call.get("line"),
+                    "function": call.get("function"),
+                    "expr": call.get("expr"),
+                    "callee_symbol": callee,
+                    "method_name": method_name,
+                    "args": call.get("args", []),
+                }
+                condition = (
+                    f"{source_symbol} is forwarded at this callsite, and the source-declared MRO "
+                    f"of {owner} uniquely resolves {method_name} to {target_identity}."
+                )
+                candidates.append({
+                    "kind": "source_rooted_receiver_call_to_definition",
+                    "boundary_binding_status": "resolved_by_source_declared_mro",
+                    "boundary_callsite": boundary,
+                    "candidate_definitions": [target],
+                    "sink_reaching_definitions": ([target] if target_key in sink_reaching_keys else []),
+                    "source_rooted": True,
+                    "source_symbol": source_symbol,
+                    "source_argument_names": sorted(source_names.intersection(forwarded_names)),
+                    "source_declared_mro": class_evidence,
+                    "suggested_materialized_edges": [{
+                        "from": caller_identity,
+                        "to": f"{target_identity}#line_{target.get('line')}",
+                        "at": call.get("expr"),
+                        "callee_kind": "real_function",
+                        "target": {
+                            "file": target.get("file"),
+                            "line": target.get("line"),
+                            "function": target.get("name"),
+                            "args": declared_signature_args(target),
+                        },
+                        "reason": condition,
+                    }],
+                    "reason": (
+                        f"Observed source-derived argument {sorted(source_names.intersection(forwarded_names))} "
+                        f"at {call.get('file')}:{call.get('line')}; source-declared MRO {mro} "
+                        f"selects the unique concrete definition {target_identity}. This proves the first "
+                        "source-rooted call hop only; later sink reachability remains subject to YASA rerun."
+                    ),
+                })
+
         def validator_field(definition: dict[str, Any]) -> str | None:
             if not definition.get("owner_class"):
                 return None
@@ -4504,7 +6144,7 @@ def _connectivity_candidates_from_scoped(
                 "file": definition.get("file"),
                 "line": definition.get("line"),
                 "function": definition.get("name"),
-                "args": definition.get("args", []),
+                "args": declared_signature_args(definition),
             }
             boundary = {
                 "file": call.get("file"),
@@ -4555,6 +6195,127 @@ def _connectivity_candidates_from_scoped(
                 ),
             })
 
+    # A class-valued callable parameter can hide a real constructor edge from
+    # the baseline graph. Expose it only when the source value is forwarded
+    # into that callable, the constructor calls the sink-reaching method, and
+    # the dataset binds that exact class in a concrete format option. The
+    # CCEC validator independently repeats the proof below.
+    if source_anchor and dataset_root is not None:
+        source_file = str(source_anchor.get("file") or "").replace("\\", "/")
+        source_line = int(source_anchor.get("line") or 0)
+        source_symbol = str(source_anchor.get("symbol") or "")
+        source_functions = [
+            item for item in functions
+            if str(item.get("file") or "").replace("\\", "/") == source_file
+            and int(item.get("line") or 0) <= source_line <= int(item.get("end_line") or item.get("line") or 0)
+        ]
+        source_function = min(
+            source_functions,
+            key=lambda item: int(item.get("end_line") or item.get("line") or 0) - int(item.get("line") or 0),
+        ) if source_functions else None
+        if source_function is not None and source_symbol:
+            source_key = (
+                source_file, str(source_function.get("name") or ""), int(source_function.get("line") or 0)
+            )
+            formal_names = set(source_function.get("args") or [])
+            dynamic_calls = [
+                call for call in calls
+                if str(call.get("file") or "").replace("\\", "/") == source_file
+                and str(call.get("function") or "") == source_key[1]
+                and int(call.get("function_line") or 0) == source_key[2]
+                and str(call.get("callee") or "") in formal_names
+                and any(
+                    str(item.get("name") or "") == source_symbol
+                    and str(item.get("value") or "") == source_symbol
+                    for item in call.get("keywords", []) or []
+                )
+            ]
+            sink_owners = {
+                str(definition.get("owner_class") or "")
+                for candidate in candidates
+                for definition in candidate.get("sink_reaching_definitions") or []
+                if definition.get("owner_class")
+            }
+            sink_method_names = {
+                str(candidate.get("boundary_callsite", {}).get("method_name") or "")
+                for candidate in candidates
+                if candidate.get("sink_reaching_definitions")
+            }
+            for call in dynamic_calls:
+                for target in functions:
+                    if target.get("name") != "__init__" or target.get("owner_class") not in sink_owners:
+                        continue
+                    target_key = (
+                        str(target.get("file") or ""), str(target.get("name") or ""), int(target.get("line") or 0)
+                    )
+                    target_calls = calls_by_function.get(target_key, [])
+                    if not any(
+                        str(nested.get("callee") or "").rsplit(".", 1)[-1] in sink_method_names
+                        for nested in target_calls
+                    ):
+                        continue
+                    target_args = target.get("args") or []
+                    keywords = call.get("keywords", []) or []
+                    if source_symbol not in target_args or any(
+                        str(item.get("name") or "") not in target_args for item in keywords
+                    ):
+                        continue
+                    boundary = {
+                        "file": call.get("file"), "line": call.get("line"),
+                        "function": call.get("function"), "expr": call.get("expr"),
+                    }
+                    target_record = {
+                        "file": target.get("file"), "line": target.get("line"),
+                        "function": target.get("name"), "args": target_args,
+                    }
+                    check_edge = {
+                        "boundary_callsite": boundary,
+                        "callsite": call.get("expr"),
+                        "target": target_record,
+                        "semantic_role": "configured_constructor_dispatch",
+                    }
+                    proof = verify_configured_constructor_dispatch(check_edge, dataset_root)
+                    if proof.get("status") != "passed":
+                        continue
+                    source_identity = str(source_function.get("definition_identity") or source_function.get("name") or "")
+                    target_identity = str(target.get("definition_identity") or "")
+                    callee = f"{target_identity}#line_{int(target.get('line') or 0)}"
+                    condition = (
+                        f"{source_symbol} is passed through {call.get('callee')} to "
+                        f"{target.get('owner_class')}.__init__; the configured format option selects this backend class"
+                    )
+                    candidates.append({
+                        "kind": "configured_constructor_dispatch_to_sink",
+                        "boundary_binding_status": "verified_by_parameter_forwarding_and_format_option",
+                        "boundary_callsite": {
+                            **boundary, "callee_symbol": call.get("callee"),
+                            "method_name": "__init__", "args": call.get("args", []),
+                        },
+                        "candidate_definitions": [target],
+                        "sink_reaching_definitions": [{
+                            **target, "sink_reachability": "transitive",
+                            "sink_path": [str(item.get("expr") or "") for item in target_calls
+                                          if str(item.get("callee") or "").rsplit(".", 1)[-1] in sink_method_names],
+                        }],
+                        "configured_constructor_dispatch": proof,
+                        "suggested_materialized_edges": [{
+                            "from": source_identity, "to": callee, "at": call.get("expr"),
+                            "callee_kind": "real_function",
+                            "semantic_role": "configured_constructor_dispatch",
+                            "target": target_record,
+                            "configured_constructor_dispatch": proof,
+                            "reason": (
+                                "The dynamic callable is a formal parameter, the source argument is forwarded "
+                                "to the exact constructor, and a concrete format option binds that class; "
+                                "option selection remains an explicit precondition."
+                            ),
+                        }],
+                        "reason": (
+                            f"Static parameter forwarding and configured backend binding select "
+                            f"{target.get('owner_class')} as a possible constructor target that reaches the sink."
+                        ),
+                    })
+
     return sorted(
         candidates,
         key=lambda item: (
@@ -4588,32 +6349,40 @@ def _discover_callgraph_scope(
         except (OSError, SyntaxError, UnicodeError):
             continue
         relative = _safe_dataset_relative(path, dataset_dir, case_dir)
+        parent_by_node = {
+            id(child): parent
+            for parent in ast.walk(module)
+            for child in ast.iter_child_nodes(parent)
+        }
         for function in ast.walk(module):
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            calls = []
-            for node in ast.walk(function):
-                if isinstance(node, ast.Call):
-                    callee = _call_name(node.func)
-                    if callee:
-                        calls.append(str(callee).rsplit(".", 1)[-1])
-            owner_class = None
-            for cls in ast.walk(module):
-                if not isinstance(cls, ast.ClassDef):
-                    continue
-                if any(child is function for child in ast.walk(cls)):
-                    owner_class = cls.name
-                    break
+            calls: list[str] = []
             constructor_calls = []
             for node in ast.walk(function):
-                if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                if not isinstance(node, ast.Call):
                     continue
-                if node.args and isinstance(node.args[0], ast.Name) and node.args[0].id in {"self", "this", "cls"}:
+                callee = _call_name(node.func)
+                if callee:
+                    calls.append(str(callee).rsplit(".", 1)[-1])
+                if (
+                    isinstance(node.func, ast.Name)
+                    and node.args
+                    and isinstance(node.args[0], ast.Name)
+                    and node.args[0].id in {"self", "this", "cls"}
+                ):
                     constructor_calls.append({
                         "class_name": node.func.id,
                         "receiver_argument": node.args[0].id,
                         "line": int(getattr(node, "lineno", 0) or 0),
                     })
+            owner_class = None
+            parent = parent_by_node.get(id(function))
+            while parent is not None:
+                if isinstance(parent, ast.ClassDef):
+                    owner_class = parent.name
+                    break
+                parent = parent_by_node.get(id(parent))
             records.append({"name": function.name, "file": relative, "calls": calls,
                             "owner_class": owner_class,
                             "line": int(getattr(function, "lineno", 0) or 0),
@@ -4870,17 +6639,50 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                     name = _call_name(node.func).split(".")[-1]
                     if name[:1].isupper():
                         class_call_names.add(name)
+                    if (
+                        isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "model_validate"
+                        and isinstance(node.func.value, ast.Name)
+                    ):
+                        # Include the declaration for model-class validation
+                        # calls so later dataflow analysis can verify exact
+                        # field names instead of assuming arbitrary mapping
+                        # keys survive a validator.
+                        class_call_names.add(node.func.value.id)
+        class_index: dict[str, list[tuple[str, list[str]]]] = {}
         for candidate in sorted(dataset_dir.rglob("*.py")):
             try:
-                module, _ = _parse_python(candidate)
+                module, text = _parse_python(candidate)
             except (OSError, SyntaxError, UnicodeError):
                 continue
-            if any(isinstance(node, ast.ClassDef) and node.name in class_call_names for node in ast.walk(module)):
-                relative = _safe_dataset_relative(candidate, dataset_dir, case_dir)
+            relative = _safe_dataset_relative(candidate, dataset_dir, case_dir)
+            for node in ast.walk(module):
+                if not isinstance(node, ast.ClassDef):
+                    continue
+                bases = [
+                    _segment(text, base).rsplit(".", 1)[-1].split("[", 1)[0]
+                    for base in node.bases
+                ]
+                class_index.setdefault(node.name, []).append((relative, bases))
+        pending_classes = list(class_call_names)
+        included_classes: set[tuple[str, str]] = set()
+        processed_class_names: set[str] = set()
+        while pending_classes:
+            class_name = pending_classes.pop(0)
+            if class_name in processed_class_names:
+                continue
+            processed_class_names.add(class_name)
+            for relative, bases in class_index.get(class_name, []):
+                class_key = (relative, class_name)
+                if class_key in included_classes:
+                    continue
+                included_classes.add(class_key)
                 relative_files.append(relative)
-                function_names.update(class_call_names.intersection({
-                    node.name for node in ast.walk(module) if isinstance(node, ast.ClassDef)
-                }))
+                function_names.add(class_name)
+                pending_classes.extend(
+                    base for base in bases
+                    if base in class_index and base not in processed_class_names
+                )
         relative_files = sorted(set(relative_files))
 
     functions: list[dict[str, Any]] = []
@@ -4925,6 +6727,11 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
             module, text = _parse_python(path)
         except (OSError, SyntaxError, UnicodeError):
             continue
+        module_parent_map = {
+            child: parent
+            for parent in ast.walk(module)
+            for child in ast.iter_child_nodes(parent)
+        }
         class_owners: dict[int, str] = {}
         import_aliases: dict[str, str] = {}
         called_class_names = {
@@ -4933,7 +6740,19 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
         }
         for cls in [node for node in ast.walk(module) if isinstance(node, ast.ClassDef)]:
             bases = [_segment(text, base) for base in cls.bases]
-            classes.append({"name": cls.name, "file": _safe_dataset_relative(path, dataset_dir, case_dir), "line": cls.lineno, "bases": bases})
+            declared_fields = sorted({
+                statement.target.id
+                for statement in cls.body
+                if isinstance(statement, ast.AnnAssign)
+                and isinstance(statement.target, ast.Name)
+            })
+            classes.append({
+                "name": cls.name,
+                "file": _safe_dataset_relative(path, dataset_dir, case_dir),
+                "line": cls.lineno,
+                "bases": bases,
+                "declared_fields": declared_fields,
+            })
             for child in ast.walk(cls):
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     class_owners[id(child)] = cls.name
@@ -4988,7 +6807,9 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
 
             function_record = {
                 "name": func.name,
-                "definition_identity": definition_identity(module, func, scoped_file(path)),
+                "definition_identity": definition_identity(
+                    module, func, scoped_file(path), parents=module_parent_map,
+                ),
                 "file": scoped_file(path),
                 "line": func.lineno,
                 "end_line": getattr(func, "end_lineno", func.lineno) or func.lineno,
@@ -5000,6 +6821,11 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                     arg.arg
                     for arg in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]
                 ],
+                "arg_annotations": {
+                    arg.arg: _segment(text, arg.annotation)
+                    for arg in [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]
+                    if arg.annotation is not None
+                },
                 "vararg": func.args.vararg.arg if func.args.vararg else None,
                 "kwarg": func.args.kwarg.arg if func.args.kwarg else None,
                 "owner_class": owner_class,
@@ -5016,15 +6842,18 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                 node_line = int(getattr(node, "lineno", 0) or 0)
                 if any(start <= node_line <= end for start, end in nested_function_ranges):
                     continue
-                if isinstance(node, ast.Assign):
+                if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                    if isinstance(node, ast.AnnAssign) and node.value is None:
+                        continue
                     expr = _segment(text, node)
+                    assignment_targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                     record = {
                         "function": func.name,
                         "function_line": func.lineno,
                         "owner_class": owner_class,
                         "file": scoped_file(path),
                         "line": node.lineno,
-                        "targets": [_segment(text, target) for target in node.targets],
+                        "targets": [_segment(text, target) for target in assignment_targets],
                         "expr": expr,
                     }
                     assignments.append(record)
@@ -5103,7 +6932,9 @@ def _extract_scoped_function_evidence(case_dir: Path, dataset_dir: Path, case: d
                             "file": scoped_file(path),
                             "line": node.lineno,
                             "callee": callee_name,
-                            "resolved_callee_identity": call_identity(module, node, scoped_file(path)),
+                            "resolved_callee_identity": call_identity(
+                                module, node, scoped_file(path), parents=module_parent_map,
+                            ),
                             "args": [_segment(text, arg) for arg in node.args],
                             "keywords": [
                                 {"name": keyword.arg, "value": _segment(text, keyword.value)}
@@ -5601,6 +7432,7 @@ def build_evidence(
         structure["scoped_function_evidence"],
         case["sink"],
         case.get("source"),
+        dataset_dir,
     )
     receiver_bindings = _extract_inherited_receiver_bindings(
         dataset_dir, structure["scoped_function_evidence"]

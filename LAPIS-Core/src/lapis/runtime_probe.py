@@ -327,6 +327,18 @@ def _worker(config_path: Path) -> dict[str, Any]:
         raise ValueError("sink endpoint does not identify one exact call argument")
 
     entrypoint = str(config["entrypoint"])
+    invocation = config.get("invocation") or {}
+    if not isinstance(invocation, dict):
+        raise ValueError("runtime invocation must be a JSON object")
+    module_search_paths = invocation.get("module_search_paths") or []
+    if not isinstance(module_search_paths, list):
+        raise ValueError("runtime module_search_paths must be a JSON list")
+    for relative_path in module_search_paths:
+        search_path = (dataset_dir / str(relative_path)).resolve()
+        if not is_relative_to(search_path, dataset_dir) or not search_path.is_dir():
+            raise ValueError("runtime module search path must be an existing directory inside the dataset")
+        if str(search_path) not in sys.path:
+            sys.path.insert(0, str(search_path))
     relative_module = source_path.relative_to(dataset_dir).with_suffix("")
     module_name = ".".join(relative_module.parts)
     module_candidates = [dataset_dir, source_path.parent]
@@ -344,14 +356,52 @@ def _worker(config_path: Path) -> dict[str, Any]:
             break
     if not callable(entry):
         raise ValueError("configured entrypoint is not callable in the source module")
-    invocation = config.get("invocation") or {}
     entrypoint_args = invocation.get("entrypoint_args") or []
     entrypoint_kwargs = invocation.get("entrypoint_kwargs") or {}
     if not isinstance(entrypoint_args, list) or not isinstance(entrypoint_kwargs, dict):
         raise ValueError("runtime entrypoint arguments must be a JSON list and object")
+    receiver_context = None
+    receiver_factory = invocation.get("receiver_factory")
+    if receiver_factory is not None:
+        if not isinstance(receiver_factory, dict):
+            raise ValueError("runtime receiver_factory must be a JSON object")
+        factory_module_name = str(receiver_factory.get("module") or "")
+        factory_class_name = str(receiver_factory.get("class") or "")
+        factory_method_name = str(receiver_factory.get("method") or "")
+        factory_args = receiver_factory.get("args") or []
+        factory_kwargs = receiver_factory.get("kwargs") or {}
+        if not factory_module_name or not factory_class_name or not factory_method_name:
+            raise ValueError("runtime receiver_factory needs module, class, and method")
+        if not isinstance(factory_args, list) or not isinstance(factory_kwargs, dict):
+            raise ValueError("runtime receiver_factory args must be a list and kwargs must be an object")
+        factory_module = importlib.import_module(factory_module_name)
+        factory_class: Any = factory_module
+        for component in factory_class_name.split("."):
+            factory_class = getattr(factory_class, component, None)
+            if factory_class is None:
+                break
+        factory_method = getattr(factory_class, factory_method_name, None)
+        if not callable(factory_method):
+            raise ValueError("runtime receiver factory method is not callable")
+        receiver_context = factory_method(*factory_args, **factory_kwargs)
+        if not callable(getattr(receiver_context, "__enter__", None)):
+            raise ValueError("runtime receiver factory method must return a context manager")
+        receiver = receiver_context.__enter__()
+        setup_method_name = str(receiver_factory.get("setup_method") or "")
+        if setup_method_name:
+            setup_method = getattr(receiver, setup_method_name, None)
+            if not callable(setup_method):
+                receiver_context.__exit__(None, None, None)
+                raise ValueError("runtime receiver setup method is not callable")
+            setup_method()
+        call_entrypoint_args = [receiver, *entrypoint_args]
+    else:
+        call_entrypoint_args = entrypoint_args
     try:
-        bound_entrypoint = inspect.signature(entry).bind(*entrypoint_args, **entrypoint_kwargs)
+        bound_entrypoint = inspect.signature(entry).bind(*call_entrypoint_args, **entrypoint_kwargs)
     except TypeError as exc:
+        if receiver_context is not None:
+            receiver_context.__exit__(None, None, None)
         raise ValueError(f"configured runtime entrypoint arguments do not match its signature: {exc}") from exc
 
     source_frame_parents: dict[int, int] = {}
@@ -542,12 +592,14 @@ def _worker(config_path: Path) -> dict[str, Any]:
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             try:
-                result_value = entry(*entrypoint_args, **entrypoint_kwargs)
+                result_value = entry(*call_entrypoint_args, **entrypoint_kwargs)
             except StopAtObservedSink:
                 stopped_at_sink = True
                 result_value = None
     finally:
         sys.settrace(None)
+        if receiver_context is not None:
+            receiver_context.__exit__(None, None, None)
 
     source_file_rel = source_path.relative_to(dataset_dir).as_posix()
     sink_file_rel = sink_path.relative_to(dataset_dir).as_posix()
@@ -599,7 +651,14 @@ def _worker(config_path: Path) -> dict[str, Any]:
         },
         "identity_path_observations": path_observations,
         "identity_transforms": identity_transforms,
-        "entrypoint_arguments": {"positional_count": len(entrypoint_args), "keyword_names": sorted(entrypoint_kwargs)},
+        "entrypoint_arguments": {
+            "positional_count": len(call_entrypoint_args),
+            "keyword_names": sorted(entrypoint_kwargs),
+            "receiver_factory": (
+                f"{receiver_factory.get('module')}.{receiver_factory.get('class')}"
+                if isinstance(receiver_factory, dict) else None
+            ),
+        },
         "result_type": type(result_value).__name__,
         "stopped_at_sink": stopped_at_sink,
         "sink_call_prevented": stopped_at_sink,

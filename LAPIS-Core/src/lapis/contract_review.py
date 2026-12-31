@@ -50,7 +50,10 @@ path_found=true and contains one exact source-to-sink path edge whose kind equal
 operator, whose endpoints equal the proposed from/to expressions, and whose file, line, and code
 match the current dataset source. Supported operators include collection and mapping element
 transfers, sequence concatenation, object-field reads and receiver aliases, and mapping lookup
-defaults. This is a source-located AST witness, not permission to infer adjacent or generic edges.
+defaults. The archive_member_content_read operator additionally requires Core's exact AST proof
+that the configured archive field feeds tarfile.open, the same archive yields an extracted member,
+and file.read() assigns that member's bytes to the cited local. This is a source-located AST witness,
+not permission to infer adjacent or generic edges.
 For every proposed edge, construct one concrete positive example that should exercise the edge and
 one nearby negative example that should not exercise it. Check receiver/owner identity, argument or
 return binding, object/field identity, guards, and whether the cited source text supports the edge.
@@ -475,9 +478,10 @@ _STATIC_PATH_TRANSFER_OPERATORS = {
     "comprehension_mapping_value", "comprehension_mapping_key",
     "comprehension_iterable_element", "sequence_concatenation_element",
     "object_field_receiver_alias", "object_field_value_read", "mapping_lookup_default",
-    "call_result_to_assignment",
-    # Legacy reviewed CTPCs name a local call-result assignment this way.
-    "call_return_from_local",
+    "archive_member_content_read", "mapping_value_to_model_field",
+    "mapping_entry_unpack", "mapping_entry_copy", "mapping_value_argument_to_parameter",
+    "object_field_argument_alias", "object_field_return_alias",
+    "call_result_to_assignment", "call_return_from_local",
 }
 
 
@@ -485,6 +489,20 @@ def _matching_static_path_transfer(
     edge: dict[str, Any], evidence: dict[str, Any], dataset_root: Path | None,
 ) -> dict[str, Any] | None:
     """Match a CTPC transfer to one exact edge on Core's AST source-to-sink path."""
+
+    def same_expression(left: str, right: str) -> bool:
+        """Compare Python access expressions by AST, independent of quote style."""
+        if left == right:
+            return True
+        try:
+            left_node = ast.parse(left, mode="eval").body
+            right_node = ast.parse(right, mode="eval").body
+        except (SyntaxError, ValueError, TypeError):
+            return False
+        return ast.dump(left_node, include_attributes=False) == ast.dump(
+            right_node, include_attributes=False
+        )
+
     pattern = edge.get("pattern") if isinstance(edge.get("pattern"), dict) else {}
     source = edge.get("from") if isinstance(edge.get("from"), dict) else {}
     target = edge.get("to") if isinstance(edge.get("to"), dict) else {}
@@ -512,7 +530,10 @@ def _matching_static_path_transfer(
     cited_code = str(cited.get("code") or "").strip()
     if not cited_file or cited_line < 1 or not cited_code:
         return None
-    expected_event = "function_call" if operator == "object_field_receiver_alias" else "assignment"
+    expected_event = "function_call" if operator in {
+        "object_field_receiver_alias", "mapping_value_argument_to_parameter",
+        "object_field_argument_alias",
+    } else "assignment"
     if edge.get("event") != expected_event:
         return None
 
@@ -583,18 +604,43 @@ def _matching_static_path_transfer(
             or not code_matches
         ):
             continue
-        expected_source = str(path_edge.get("source_symbol") or from_node.get("access_path") or "")
-        expected_target = str(path_edge.get("target_access_path") or to_node.get("access_path") or "")
+        uses_external_access_aliases = (
+            "source_access" in path_edge or "target_access" in path_edge
+        )
+        if uses_external_access_aliases:
+            external_proof = graph.get("external_proof") or {}
+            if external_proof.get("source_lines_verified") is not True:
+                continue
+        expected_source = str(
+            path_edge.get("source_symbol")
+            or path_edge.get("source_access")
+            or from_node.get("access_path")
+            or ""
+        )
+        expected_target = str(
+            path_edge.get("target_access_path")
+            or path_edge.get("target_access")
+            or to_node.get("access_path")
+            or ""
+        )
         source_expr = str(source.get("expr") or "")
         target_expr = str(target.get("access_path") or target.get("expr") or "")
-        if source_expr != expected_source or target_expr != expected_target:
+        if not same_expression(source_expr, expected_source) or not same_expression(
+            target_expr, expected_target
+        ):
             continue
 
         file_path = (dataset_root / cited_file).resolve()
         try:
             file_path.relative_to(dataset_root.resolve())
             source_tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
-            cited_tree = ast.parse(cited_code, mode="exec")
+            try:
+                cited_tree = ast.parse(cited_code, mode="exec")
+            except SyntaxError:
+                # A loop transfer is anchored to the exact source header line;
+                # adding a synthetic body makes that header parseable without
+                # changing the source-location comparison below.
+                cited_tree = ast.parse(cited_code + "\n    pass", mode="exec")
         except (OSError, UnicodeError, SyntaxError, ValueError, TypeError):
             continue
         cited_nodes = [node for stmt in cited_tree.body for node in ast.walk(stmt)]
@@ -781,7 +827,13 @@ def _parse_reviews(
                 review["core_static_path_witness"] = static_call_result
             elif runtime_source_assignment is not None:
                 review = dict(review)
-                review["core_runtime_source_assignment_witness"] = runtime_source_assignment
+                review["core_runtime_source_assignment_witness"] = {
+                    "file": runtime_source_assignment.get("file"),
+                    "line": runtime_source_assignment.get("line"),
+                    "symbol": runtime_source_assignment.get("symbol"),
+                    "call": runtime_source_assignment.get("call"),
+                    "sha256": runtime_source_assignment.get("sha256"),
+                }
             elif static_path_transfer is not None:
                 review = dict(review)
                 review["core_static_path_witness"] = static_path_transfer
