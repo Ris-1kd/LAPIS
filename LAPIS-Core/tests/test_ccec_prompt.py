@@ -111,3 +111,42 @@ class CcecPromptEvidenceTests(TestCase):
         self.assertEqual(edges[0]["callee_kind"], "materialized_factory_method")
         self.assertEqual(edges[1]["callee"], "pickle.loads")
         self.assertEqual(edges[1]["callee_kind"], "builtin_sink")
+
+    def test_dynamic_getattr_scan_stays_inside_source_scope_when_declared(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dataset = root / "dataset"
+            dataset.mkdir()
+            (dataset / "source.py").write_text("def source(value):\n    return value\n", encoding="utf-8")
+            (dataset / "sink.py").write_text("def sink(value):\n    return value\n", encoding="utf-8")
+            (dataset / "unrelated.py").write_text(
+                "def coerce(obj):\n"
+                "    array_callback = getattr(obj, '__array__')\n"
+                "    return array_callback()\n",
+                encoding="utf-8",
+            )
+            (dataset / "factory.py").write_text(
+                "import pickle\n"
+                "def make(name):\n"
+                "    if name == '__array__':\n"
+                "        def __array__(self):\n"
+                "            return pickle.loads(blob)\n"
+                "        return __array__\n"
+                "def class_factory(methods):\n"
+                "    return type('T', (), {name: make(name) for name in methods})\n",
+                encoding="utf-8",
+            )
+            rule_file = root / "rules.json"
+            rule_file.write_text(
+                json.dumps([{"sinks": {"FuncCallTaintSink": [{"fsig": "pickle.loads", "args": ["0"]}]}}]),
+                encoding="utf-8",
+            )
+            case = {
+                "dataset_dir": str(dataset),
+                "rule_file": str(rule_file),
+                "analysis_scope": {"source_files": ["source.py"], "sink_files": ["sink.py"]},
+            }
+
+            evidence = _static_ccec_evidence(case)
+
+        self.assertIsNone(evidence)

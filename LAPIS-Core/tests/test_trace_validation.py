@@ -7,6 +7,68 @@ from lapis.trace_validation import validate_finding_trace
 
 
 class TraceValidationTests(TestCase):
+    def test_static_route_follows_chained_reviewed_ccec_dispatches(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "case.py").write_text(
+                "value = source()\n"
+                "def outer(value):\n"
+                "    inner(value)\n"
+                "def inner(value):\n"
+                "    items = []\n"
+                "    items.append(value)\n"
+                "    sink(items)\n"
+                "outer(value)\n",
+                encoding="utf-8",
+            )
+            locations = [
+                {"location": {"physicalLocation": {"artifactLocation": {"uri": "file:///case.py"}, "region": {"startLine": 3, "snippet": {"affectedNodeName": "LAPIS CTPC transfer"}}}}},
+                {"location": {"physicalLocation": {"artifactLocation": {"uri": "file:///case.py"}, "region": {"startLine": 1}}, "message": {"text": "SOURCE"}, "kinds": ["source"]}},
+                {"location": {"physicalLocation": {"artifactLocation": {"uri": "file:///case.py"}, "region": {"startLine": 7}}, "message": {"text": "SINK"}, "kinds": ["sink"]}},
+            ]
+            sarif = root / "report.sarif"
+            sarif.write_text(json.dumps({"runs": [{"results": [{"codeFlows": [{"threadFlows": [{"locations": locations}]}]}]}]}), encoding="utf-8")
+            evidence = {
+                "runtime_probe": {},
+                "static_dataflow_path_proven": True,
+                "ctpc_static_path_covered": True,
+                "static_path_edges": [
+                    {"kind": "source_anchor", "evidence": {"file": "case.py", "line": 1}},
+                    {"kind": "call_argument_to_parameter", "evidence": {"file": "case.py", "line": 8}},
+                    {"kind": "call_argument_to_parameter", "evidence": {"file": "case.py", "line": 3}},
+                    {"kind": "sequence_append_element", "evidence": {"file": "case.py", "line": 6}},
+                    {"kind": "sink_argument", "evidence": {"file": "case.py", "line": 7}},
+                ],
+                "ccec_review_accepted": True,
+                "ccec_application_reliable": True,
+                "ccec_verified_materialized_edge_count": 2,
+                "reviewed_ccec_path_joined": True,
+                "ccec_dispatches": [
+                    {"edge_id": "entry", "callsite_file": "case.py", "callsite_line": 8,
+                     "runtime_match_count": 1, "target_file": "case.py", "target_line": 2,
+                     "target_function": "outer"},
+                    {"edge_id": "nested", "callsite_file": "case.py", "callsite_line": 3,
+                     "runtime_match_count": 1, "target_file": "case.py", "target_line": 4,
+                     "target_function": "inner"},
+                ],
+                "yasa_source_count": 1,
+                "yasa_sink_count": 1,
+                "yasa_post_ccec_sink_reached": True,
+                "ctpc_review_accepted": True,
+                "ctpc_forced_findings": 1,
+                "ctpc_final_run_finding": True,
+            }
+            report = validate_finding_trace(
+                sarif,
+                root,
+                expected_source={"file": "case.py", "line": 1, "symbol": "value", "expr": "value = source()"},
+                expected_sink={"file": "case.py", "line": 7, "callee": "sink", "argument": "items"},
+                runtime_path_evidence=evidence,
+            )
+
+        self.assertTrue(report["accepted"], report["findings"][0]["thread_flows"][0]["failures"])
+        self.assertEqual(report["acceptance_basis"], "static_dataflow_graph_plus_reviewed_ccec_and_ctpc_path")
+
     def test_accepts_adjacent_executable_source_anchor(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

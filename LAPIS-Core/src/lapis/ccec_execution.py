@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .path_compat import ast_unparse
+from .source_scope import parse_source_scope
 
 
 def boundary_parts(edge: dict[str, Any]) -> tuple[str, int, str]:
@@ -208,6 +209,21 @@ def check_engine_boundary(edge: dict[str, Any], index: dict[str, Any], root: Pat
         error for error in index['errors']
         if str(error.get('file') or '').replace('\\', '/') == filename
     ]
+    if relevant_errors and root is not None:
+        scoped_tree = parse_source_scope(root / filename, line)
+        if scoped_tree is not None:
+            scoped_matches = [
+                node for node in ast.walk(scoped_tree)
+                if isinstance(node, ast.Call)
+                and int(getattr(node, 'lineno', 0) or 0) == line
+                and ast.dump(node) == expected
+            ]
+            intended = [
+                {'file': filename, 'line': line, 'identity': ast.dump(node),
+                 'expr': ast_unparse(node)}
+                for node in scoped_matches
+            ]
+            relevant_errors = []
     passed = len(intended) == 1 and not relevant_errors
     return {'status': 'passed' if passed else 'rejected',
             'reason': 'no_known_callsite_collision' if passed else 'ambiguous_engine_callsite' if collisions else 'callsite_scope_unverified',
@@ -945,14 +961,15 @@ def actual_callsite_check(row: dict[str, Any], edge: dict[str, Any], root: Path 
         try:
             source_path = (root / filename).resolve()
             source_path.relative_to(root.resolve())
-            source_tree = ast.parse(source_path.read_text(encoding='utf-8'))
-            source_matches = [
-                node for node in ast.walk(source_tree)
-                if isinstance(node, ast.Call)
-                and int(node.lineno) == int(line)
-                and ast.dump(node) == expected
-            ]
-            source_match_count = len(source_matches)
+            source_tree = parse_source_scope(source_path, int(line))
+            if source_tree is not None:
+                source_matches = [
+                    node for node in ast.walk(source_tree)
+                    if isinstance(node, ast.Call)
+                    and int(node.lineno) == int(line)
+                    and ast.dump(node) == expected
+                ]
+                source_match_count = len(source_matches)
         except (OSError, UnicodeError, SyntaxError, ValueError, TypeError):
             source_match_count = None
 

@@ -30,6 +30,38 @@ def _safe_bundle_path(relative: str) -> Path:
     return candidate
 
 
+def _normalized_artifact_bytes(data: bytes, path_hint: str = "") -> bytes:
+    """Normalize checkout newlines for source/report text, preserving data fixtures."""
+    name = Path(path_hint).name.lower()
+    suffix = Path(path_hint).suffix.lower()
+    line_ending_sensitive_suffixes = {".http"}
+    if suffix in line_ending_sensitive_suffixes:
+        return data
+    text_names = {
+        ".dockerignore", ".gitignore", ".trivyignore", ".zarray", ".zattrs",
+        ".zgroup", "dockerfile", "license", "makefile", "manifest.in",
+        "messages.po", "not-zip-safe", "pkg-info",
+    }
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    if "\x00" in text:
+        return data
+    if not suffix and name not in text_names:
+        return data
+    return text.replace("\r\n", "\n").encode("utf-8")
+
+
+def _artifact_sha256(data: bytes, path_hint: str = "") -> str:
+    return hashlib.sha256(_normalized_artifact_bytes(data, path_hint)).hexdigest()
+
+
+def _artifact_hash_matches(data: bytes, expected: str, path_hint: str = "") -> bool:
+    raw_hash = hashlib.sha256(data).hexdigest()
+    return raw_hash == expected or _artifact_sha256(data, path_hint) == expected
+
+
 def _case_input_fingerprint(case: dict[str, Any]) -> str:
     """Hash every portable input so a cached success cannot cross source changes."""
     case_path = _safe_bundle_path(str(case["portable_case"]))
@@ -40,7 +72,7 @@ def _case_input_fingerprint(case: dict[str, Any]) -> str:
         if item.is_file() and item.suffix != ".pyc" and "__pycache__" not in item.parts
     ):
         relative = path.relative_to(case_root).as_posix().encode("utf-8")
-        content = path.read_bytes()
+        content = _normalized_artifact_bytes(path.read_bytes(), path.name)
         digest.update(len(relative).to_bytes(8, "big"))
         digest.update(relative)
         digest.update(len(content).to_bytes(8, "big"))
@@ -60,8 +92,7 @@ def _verify_checksums() -> list[str]:
         if not path.is_file():
             failures.append(f"missing artifact: {relative}")
             continue
-        actual = hashlib.sha256(path.read_bytes()).hexdigest()
-        if actual != expected:
+        if not _artifact_hash_matches(path.read_bytes(), expected, path.name):
             failures.append(f"SHA-256 mismatch: {relative}")
     packaged = {
         path.relative_to(BUNDLE).as_posix()
@@ -226,7 +257,8 @@ def main() -> int:
                 failures.append(f"{case.get('case_id', '<unknown>')}: successful run artifacts are incomplete")
                 continue
             expected_report_hash = record.get("report_sha256")
-            if expected_report_hash and hashlib.sha256(record_report.read_bytes()).hexdigest() != expected_report_hash:
+            if expected_report_hash and not _artifact_hash_matches(
+                    record_report.read_bytes(), expected_report_hash, record_report.name):
                 failures.append(f"{case.get('case_id', '<unknown>')}: successful run report hash changed")
                 continue
             if record.get("input_fingerprint") != _case_input_fingerprint(case):

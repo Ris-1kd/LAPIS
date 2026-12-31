@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -5,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from lapis.contract_review import review_contract
+from lapis.contract_review import _parse_reviews, review_contract
 from lapis.e2e import (
     _deduplicate_ctpc_edges,
     _ensure_ctpc_from_static_candidates,
@@ -35,6 +36,141 @@ def ccec_review(edge_id, verdict="supported", file="pkg/a.py", line=4, function=
 
 
 class ContractReviewTests(unittest.TestCase):
+    def test_runtime_proven_source_assignment_does_not_require_static_path_edge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_text = "payload = source()\nSink(payload)\n"
+            source_path = root / "case.py"
+            source_path.write_text(source_text, encoding="utf-8")
+            probe = {
+                "schema_version": "lapis.runtime_identity_probe.v1",
+                "status": "accepted",
+                "accepted": True,
+                "source": {
+                    "kind": "assignment_call",
+                    "file": "case.py",
+                    "line": 1,
+                    "symbol": "payload",
+                    "call": "source",
+                    "assignment_observed": True,
+                    "call_return_identity_matches_assignment": True,
+                    "selected_identity_observed": True,
+                    "sha256": hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+                },
+                "sink": {
+                    "source_identity_at_argument": True,
+                    "invocation_count": 1,
+                },
+            }
+            edge = {
+                "edge_id": "runtime-source-assignment",
+                "event": "assignment",
+                "pattern": {
+                    "kind": "static_evidence_transfer",
+                    "operator": "call_result_to_assignment",
+                    "source_symbol": "source()",
+                    "target_access_path": "payload",
+                },
+                "from": {"fact": "generic_fact", "expr": "source()"},
+                "to": {
+                    "fact": "generic_fact",
+                    "expr": "payload",
+                    "access_path": "payload",
+                },
+                "evidence": {
+                    "file": "case.py",
+                    "line": 1,
+                    "code": "payload = source()",
+                },
+            }
+            review = {
+                "status": "accepted",
+                "reviews": [{
+                    "edge_id": edge["edge_id"],
+                    "positive_example": {
+                        "scenario": "the configured source call result is assigned to payload",
+                        "expected": "link_or_flow",
+                    },
+                    "negative_example": {
+                        "scenario": "payload is assigned an unrelated value",
+                        "expected": "no_link_or_flow",
+                    },
+                    "evidence_refs": ["case.py:1"],
+                    "verdict": "supported",
+                    "reason": "the accepted runtime probe observes this exact assignment and source identity at the sink",
+                }],
+            }
+
+            checked, missing = _parse_reviews(
+                review,
+                [edge],
+                kind="ctpc",
+                evidence={"runtime_probe": probe},
+                dataset_root=root,
+            )
+
+        self.assertEqual(missing, [])
+        self.assertEqual(checked[0]["verdict"], "supported")
+        self.assertEqual(
+            checked[0]["core_runtime_source_assignment_witness"]["file"],
+            "case.py",
+        )
+
+    def test_call_result_assignment_without_runtime_or_static_witness_stays_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_text = "payload = source()\nSink(payload)\n"
+            (root / "case.py").write_text(source_text, encoding="utf-8")
+            edge = {
+                "edge_id": "unwitnessed-source-assignment",
+                "event": "assignment",
+                "pattern": {
+                    "kind": "static_evidence_transfer",
+                    "operator": "call_result_to_assignment",
+                    "source_symbol": "source()",
+                    "target_access_path": "payload",
+                },
+                "from": {"fact": "generic_fact", "expr": "source()"},
+                "to": {
+                    "fact": "generic_fact",
+                    "expr": "payload",
+                    "access_path": "payload",
+                },
+                "evidence": {
+                    "file": "case.py",
+                    "line": 1,
+                    "code": "payload = source()",
+                },
+            }
+            review = {
+                "status": "accepted",
+                "reviews": [{
+                    "edge_id": edge["edge_id"],
+                    "positive_example": {
+                        "scenario": "the configured source call result is assigned to payload",
+                        "expected": "link_or_flow",
+                    },
+                    "negative_example": {
+                        "scenario": "payload is assigned an unrelated value",
+                        "expected": "no_link_or_flow",
+                    },
+                    "evidence_refs": ["case.py:1"],
+                    "verdict": "supported",
+                    "reason": "the source assignment must have an independent witness",
+                }],
+            }
+
+            checked, missing = _parse_reviews(
+                review,
+                [edge],
+                kind="ctpc",
+                evidence={"static_dataflow_graph": {"path_found": False}},
+                dataset_root=root,
+            )
+
+        self.assertEqual(missing, [])
+        self.assertEqual(checked[0]["verdict"], "unknown")
+
     def test_static_candidate_kind_must_match_cited_syntax(self):
         self.assertFalse(_static_candidate_matches_kind({
             "kind": "percent_mapping_key",
