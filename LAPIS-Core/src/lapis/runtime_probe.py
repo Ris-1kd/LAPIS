@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .path_compat import ast_unparse, is_relative_to
+from .source_hash import source_file_sha256
 
 
 def _name(node: ast.AST) -> str | None:
@@ -605,8 +606,8 @@ def _worker(config_path: Path) -> dict[str, Any]:
     sink_file_rel = sink_path.relative_to(dataset_dir).as_posix()
     identity_at_sink = any(hit["source_identity_at_argument"] for hit in sink_hits)
     primitive_value_at_sink = any(hit["source_value_contained_at_argument"] for hit in sink_hits)
-    source_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
-    sink_hash = hashlib.sha256(sink_path.read_bytes()).hexdigest()
+    source_hash = source_file_sha256(source_path)
+    sink_hash = source_file_sha256(sink_path)
     source_binding_proven = (
         captured_source["parameter_binding_matches_entrypoint_argument"]
         if source_kind == "entrypoint_parameter"

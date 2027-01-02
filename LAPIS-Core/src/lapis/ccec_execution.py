@@ -14,6 +14,7 @@ from typing import Any
 
 from .path_compat import ast_unparse
 from .source_scope import parse_source_scope
+from .source_hash import source_file_sha256
 
 
 def boundary_parts(edge: dict[str, Any]) -> tuple[str, int, str]:
@@ -419,7 +420,7 @@ def runtime_callback_binding_from_probe(
     try:
         call_path.relative_to(root.resolve())
         target_path.relative_to(root.resolve())
-        current_sha256 = hashlib.sha256(call_path.read_bytes()).hexdigest()
+        current_sha256 = source_file_sha256(call_path)
     except (OSError, ValueError):
         return None
     # The identity probe's sink hash describes the same source file on this
@@ -436,7 +437,7 @@ def runtime_callback_binding_from_probe(
     source_path = source_path.resolve() if source_path.is_absolute() else (root / source_path).resolve()
     try:
         source_path.relative_to(root.resolve())
-        if hashlib.sha256(source_path.read_bytes()).hexdigest() != source.get("sha256"):
+        if source_file_sha256(source_path) != source.get("sha256"):
             return None
     except (OSError, ValueError):
         return None
@@ -614,7 +615,7 @@ def _runtime_proven_nested_callback_engine_call(
             source_path = (root / filename).resolve()
             return (
                 engine_expression == (_uast_spread_expression_from_source(source_expression) or "")
-                and hashlib.sha256(source_path.read_bytes()).hexdigest() == proof.get("source_file_sha256")
+                and source_file_sha256(source_path) == proof.get("source_file_sha256")
                 and check_callback_arguments(edge, root).get("status") == "passed"
             )
         except (OSError, ValueError, TypeError):
@@ -630,7 +631,7 @@ def _runtime_proven_nested_callback_engine_call(
         if not nested:
             return False
         source_path = (root / filename).resolve()
-        if hashlib.sha256(source_path.read_bytes()).hexdigest() != proof.get("source_file_sha256"):
+        if source_file_sha256(source_path) != proof.get("source_file_sha256"):
             return False
         if check_callback_arguments(edge, root).get("status") != "passed":
             return False

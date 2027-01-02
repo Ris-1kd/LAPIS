@@ -37,6 +37,7 @@ from .prompt import build_ccec_prompt, build_ctpc_prompt, prompt_json
 from .trace_validation import has_validated_finding, validate_finding_trace
 from .runtime_probe import run_python_runtime_probe
 from .path_compat import ast_unparse
+from .source_hash import source_file_sha256, source_sha256
 from .yasa_runner import run_yasa_case
 
 
@@ -4809,7 +4810,7 @@ def _runtime_source_assignment_ctpc_edge(
         file_path = (dataset_dir / file_name).resolve()
         file_path.relative_to(dataset_dir.resolve())
         content = file_path.read_bytes()
-        if hashlib.sha256(content).hexdigest() != source.get("sha256"):
+        if source_sha256(content) != source.get("sha256"):
             return None
         lines = content.decode("utf-8").splitlines()
     except (OSError, UnicodeError, TypeError, ValueError):
@@ -4930,7 +4931,7 @@ def _load_runtime_probe_seed(
         expected_hash = str(endpoint.get("sha256") or "")
         if not expected_hash:
             raise ValueError("runtime probe seed is missing its {} file hash".format(label))
-        actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        actual_hash = source_file_sha256(path)
         if actual_hash != expected_hash:
             raise ValueError("runtime probe seed {} file hash does not match the dataset".format(label))
 
