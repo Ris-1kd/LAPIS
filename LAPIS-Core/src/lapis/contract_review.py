@@ -13,6 +13,7 @@ from .ccec_execution import runtime_callback_binding_from_probe
 from .task_queue_dispatch import TASK_QUEUE_DISPATCH_ROLE, verify_registered_task_dispatch_edge
 from .llm import LLMConfig, LLMRequestLog, chat_text, extract_json_object, write_llm_artifacts
 from .prompt import prompt_json
+from .source_hash import source_sha256
 
 
 REVIEW_PROMPT = """You are LLM-B, an independent reviewer of a proposed static-analysis contract.
@@ -220,7 +221,7 @@ def _matching_runtime_callback_binding(
         try:
             file_path.relative_to(dataset_root.resolve())
             content = file_path.read_bytes()
-            if hashlib.sha256(content).hexdigest() != binding.get("source_file_sha256"):
+            if source_sha256(content) != binding.get("source_file_sha256"):
                 continue
             lines = content.decode("utf-8").splitlines()
         except (OSError, UnicodeError, ValueError):
@@ -291,7 +292,7 @@ def _matching_runtime_source_assignment(
     try:
         file_path.relative_to(dataset_root.resolve())
         content = file_path.read_bytes()
-        if hashlib.sha256(content).hexdigest() != source.get("sha256"):
+        if source_sha256(content) != source.get("sha256"):
             return None
         lines = content.decode("utf-8").splitlines()
     except (OSError, UnicodeError, ValueError):

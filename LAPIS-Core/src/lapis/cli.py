@@ -18,6 +18,7 @@ from typing import Any
 
 from .automation import run_llm_feasibility_suite
 from .path_compat import ast_unparse, is_relative_to
+from .source_hash import source_file_sha256
 from .python_ast_compat import parse_python_text
 from .factory_dispatch import verify_configured_constructor_dispatch
 from .python_binding import call_identity, definition_identity
@@ -5046,7 +5047,7 @@ def _load_runtime_factory_probe_evidence(
     if not source_path.is_file():
         raise ValueError("runtime factory probe source file is missing")
     source_text = source_path.read_text(encoding="utf-8", errors="replace")
-    source_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
+    source_hash = source_file_sha256(source_path)
     if probe.get("source_sha256") != source_hash:
         raise ValueError("runtime factory probe source hash does not match the dataset")
     try:
